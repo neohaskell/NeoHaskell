@@ -114,7 +114,10 @@ def run_change_detection(
             "  exit 0\n"
             "fi\n"
             "[ \"$1\" = diff ] || exit 2\n"
-            "printf '%s\\n' \"$TEST_CHANGED_PATHS\"\n",
+            "case \" $* \" in\n"
+            "  *' -z '*) printf '%s\\n' \"$TEST_CHANGED_PATHS\" | tr '\\n' '\\000' ;;\n"
+            "  *) printf '%s\\n' \"$TEST_CHANGED_PATHS\" ;;\n"
+            "esac\n",
             encoding="utf-8",
         )
         fake_git.chmod(0o755)
@@ -125,6 +128,8 @@ def run_change_detection(
             {
                 "ACTION": action,
                 "BASE_REF": "main",
+                "BASE_SHA": "3" * 40,
+                "RUNNER_TEMP": str(temporary),
                 "EVENT": event,
                 "FULL_CI_LABEL_EVENT": str(label_event).lower(),
                 "FULL_CI_LABEL_PRESENT": str(label_present).lower(),
@@ -189,7 +194,7 @@ def selected_values(name: str, selected: bool) -> dict[str, str]:
         return {"COMPILED": str(selected).lower()}
     if name == "neo-ci.yml":
         value = str(selected).lower()
-        return {"TOUCHED": value, "CONTRACT": value, "TOOLCHAIN": value}
+        return {"TOUCHED": value, "CONSUMER": value, "TOOLCHAIN": value}
     return {"TOUCHED": str(selected).lower()}
 
 
@@ -426,7 +431,7 @@ class CiVerificationTests(unittest.TestCase):
         for job in ("rust", "ide", "nix-package"):
             self.assertFalse(job_runs("neo-ci.yml", job, outputs))
 
-    def test_neo_consumer_runs_for_every_pr_admission_case(self) -> None:
+    def test_neo_consumer_selects_relevant_changes_even_on_drafts(self) -> None:
         for case in ADMISSION_CASES:
             result, outputs = run_change_detection(
                 "neo-ci.yml",
@@ -438,7 +443,74 @@ class CiVerificationTests(unittest.TestCase):
             )
             with self.subTest(case=case.name):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertTrue(job_runs("neo-ci.yml", "consumer-contract", outputs))
+                self.assertEqual(job_runs("neo-ci.yml", "consumer-contract", outputs), case.selects_component)
+
+    def test_consumer_paths_include_shipped_markdown_and_combined_job_inputs(self):
+        cases = {
+            ("AGENTS.md", ".agents/skills/principle-reuse-ci-build-outputs/SKILL.md"): False,
+            ("docs/guide.md", "neo/README.md"): False,
+            (".agents/skills/neohaskell-consumer-verification/SKILL.md",): False,
+            ("docs/agent/index.md",): True,
+            ("neo/starter/AGENTS.md",): True,
+            ("neoctl/tests/Spec.hs",): True,
+            ("integrations/Integration/Ocr.hs",): True,
+            ("neo/assets/templates/flake.nix.j2",): True,
+            ("neo/assets/ide/dist/index.html",): True,
+            ("neo/assets/ide/src/model/event-model.schema.json",): True,
+            ("neo/lifecycle/contract/registry.json",): True,
+            ("flake.lock",): True,
+            (".github/workflows/neo-ci.yml",): True,
+            (".agents/skills/neohaskell-consumer-verification/scripts/neo-consumer-contract",): True,
+            (".agents/skills/neohaskell-release/scripts/cache-prime",): True,
+            (".agents/skills/neohaskell-release/scripts/neo-release",): True,
+        }
+        for paths, expected in cases.items():
+            with self.subTest(paths=paths):
+                result, outputs = run_change_detection(
+                    "neo-ci.yml", action="synchronize", draft=False, label_event=False,
+                    label_present=False, changed_paths=paths,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(job_runs("neo-ci.yml", "consumer-contract", outputs), expected)
+
+    def test_consumer_diff_uses_pr_base_and_includes_removed_paths(self):
+        with tempfile.TemporaryDirectory(dir=temp_root()) as directory:
+            root = Path(directory) / "repo"
+            root.mkdir()
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-c", "user.name=CI", "-c", "user.email=ci@example.invalid",
+                     "-c", "commit.gpgSign=false", *args], cwd=root, text=True,
+                ).strip()
+
+            def commit(message):
+                git("add", "-A")
+                git("commit", "-qm", message)
+
+            git("init", "-q")
+            guide = root / "docs/agent/old\\nguide.md"
+            guide.parent.mkdir(parents=True)
+            guide.write_text("shipped guidance")
+            commit("Parent branch adds a shipped page")
+            base = git("rev-parse", "HEAD")
+            output = Path(directory) / "github-output"
+            env = dict(os.environ, EVENT="pull_request", IS_DRAFT="false",
+                       FULL_CI_LABEL_PRESENT="false", BASE_SHA=base, GITHUB_OUTPUT=str(output),
+                       RUNNER_TEMP=str(root.parent))
+            script = shell_script(workflow("neo-ci.yml"), "changes")
+
+            def assert_selected(expected):
+                output.write_text("")
+                subprocess.run(["bash", "-c", script], cwd=root, env=env, check=True)
+                self.assertIn(f"consumer={expected}", output.read_text().splitlines())
+
+            (root / "README.md").write_text("contributor notes")
+            commit("Edit only contributor notes on the child branch")
+            assert_selected("false")
+            guide.rename(root / "archived.md")
+            commit("Move the shipped page outside the guidance directory")
+            assert_selected("true")
 
     def test_push_event_keeps_existing_test_workflow_full_run_behavior(self) -> None:
         result, outputs = run_change_detection(
@@ -477,12 +549,12 @@ class CiVerificationTests(unittest.TestCase):
                 self.assertEqual(outputs.get("run_expensive"), "true")
                 self.assertEqual(outputs.get("touched"), touched)
                 self.assertEqual(outputs.get("contract"), contract)
-                self.assertTrue(job_runs("neo-ci.yml", "consumer-contract", outputs))
+                self.assertEqual(job_runs("neo-ci.yml", "consumer-contract", outputs), contract == "true")
                 for job in ("rust", "ide", "nix-package"):
                     self.assertEqual(job_runs("neo-ci.yml", job, outputs), touched == "true", job)
                 self.assertEqual(
                     outputs["_git_calls"],
-                    [f"cat-file -e {before}^{{commit}}", f"diff --name-only {before}..HEAD"],
+                    [f"cat-file -e {before}^{{commit}}", f"diff --no-renames --name-only -z {before}..HEAD"],
                 )
 
         cache_condition = job_block(workflow("neo-ci.yml"), "cache-populate")
@@ -536,8 +608,6 @@ class CiVerificationTests(unittest.TestCase):
                 self.assertNotEqual(labelled.returncode, 0)
             with self.subTest(workflow=name, state="source unrelated"):
                 unrelated_results = {job: "skipped" for job in jobs}
-                if name == "neo-ci.yml":
-                    unrelated_results["consumer-contract"] = "success"
                 unrelated = run_gate(name, run_expensive=True, selected=selected_values(name, False), changes_result="success", job_results=unrelated_results)
                 self.assertEqual(unrelated.returncode, 0, unrelated.stdout + unrelated.stderr)
             for job in jobs:
@@ -553,7 +623,7 @@ class CiVerificationTests(unittest.TestCase):
 
     def test_neo_contract_gate_requires_a_selected_consumer_run(self) -> None:
         all_skipped = {job: "skipped" for job in CI_GATES["neo-ci.yml"][1]}
-        contract_only = {"TOUCHED": "false", "CONTRACT": "true", "TOOLCHAIN": "false"}
+        contract_only = {"TOUCHED": "false", "CONSUMER": "true", "TOOLCHAIN": "false"}
         skipped = run_gate("neo-ci.yml", run_expensive=True, selected=contract_only, changes_result="success", job_results=all_skipped)
         self.assertNotEqual(skipped.returncode, 0)
         completed = run_gate(
@@ -565,14 +635,14 @@ class CiVerificationTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
 
-    def test_neo_gate_requires_consumer_success_independent_of_selectors_or_cache(self) -> None:
+    def test_neo_gate_accepts_only_an_unselected_consumer_skip(self) -> None:
         gate = job_block(workflow("neo-ci.yml"), "neo-ci-gate")
         needs = re.search(r"(?m)^    needs: \[(.*?)\]$", gate)[1]
         self.assertIn("consumer-contract", needs)
         self.assertNotIn("cache-populate", needs)
 
         for run_expensive in (False, True):
-            for contract in ("false", "true"):
+            for contract in ("false", "true", ""):
                 for consumer_result in ("skipped", "failure", "cancelled"):
                     with self.subTest(
                         run_expensive=run_expensive,
@@ -582,7 +652,7 @@ class CiVerificationTests(unittest.TestCase):
                         result = run_gate(
                             "neo-ci.yml",
                             run_expensive=run_expensive,
-                            selected={"TOUCHED": "false", "CONTRACT": contract, "TOOLCHAIN": "false"},
+                            selected={"TOUCHED": "false", "CONSUMER": contract, "TOOLCHAIN": "false"},
                             changes_result="success",
                             job_results={
                                 "rust": "skipped",
@@ -592,8 +662,11 @@ class CiVerificationTests(unittest.TestCase):
                                 "cache-populate": "success",
                             },
                         )
-                        self.assertNotEqual(result.returncode, 0)
-                        self.assertIn("consumer-contract did not pass", result.stdout + result.stderr)
+                        if contract == "false" and consumer_result == "skipped":
+                            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        else:
+                            self.assertNotEqual(result.returncode, 0)
+                            self.assertIn("consumer-contract did not pass", result.stdout + result.stderr)
 
     def test_toolchain_proof_runs_for_relevant_ready_prs_only(self) -> None:
         for event, draft, path, runs in (

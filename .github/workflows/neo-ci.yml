@@ -21,6 +21,7 @@ jobs:
       touched: ${{ steps.detect.outputs.touched }}
       run_expensive: ${{ steps.detect.outputs.run_expensive }}
       contract: ${{ steps.detect.outputs.contract }}
+      consumer: ${{ steps.detect.outputs.consumer }}
       toolchain: ${{ steps.detect.outputs.toolchain }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -30,7 +31,7 @@ jobs:
       - id: detect
         env:
           EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           IS_DRAFT: ${{ github.event.pull_request.draft }}
           FULL_CI_LABEL_PRESENT: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-full-ci') }}
           PUSH_BEFORE: ${{ github.event.before }}
@@ -50,32 +51,44 @@ jobs:
               {
                 echo "touched=true"
                 echo "contract=true"
+                echo "consumer=true"
                 echo "toolchain=false"
               } >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            CHANGED="$(git diff --name-only "${PUSH_BEFORE}..HEAD")"
+            range="${PUSH_BEFORE}..HEAD"
           else
-            CHANGED="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
+            range="${BASE_SHA}...HEAD"
           fi
           PATTERN='^(neo/|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(neo-release|cache-prime)$|\.agents/skills/neohaskell-consumer-verification/|\.github/workflows/neo-ci\.yml)'
           CONTRACT='^(neo/|core/|integrations/|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(neo-release|cache-prime)$|\.agents/skills/neohaskell-consumer-verification/|\.github/workflows/neo-ci\.yml)'
-          if echo "$CHANGED" | grep -qE "$PATTERN"; then
-            echo "touched=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "touched=false" >> "$GITHUB_OUTPUT"
-          fi
-          if echo "$CHANGED" | grep -qE "$CONTRACT"; then
-            echo "contract=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "contract=false" >> "$GITHUB_OUTPUT"
-          fi
           TOOLCHAIN='^(neo/(starter/|lifecycle/src/|assets/templates/flake\.nix\.j2)|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(semantic-release|releases/(installer_platform|assemble_candidate)\.py)$|\.agents/skills/neohaskell-consumer-verification/scripts/neo-toolchain-smoke$|\.github/workflows/neo-ci\.yml)'
-          if [[ "$EVENT" == "pull_request" ]] && echo "$CHANGED" | grep -qE "$TOOLCHAIN"; then
-            echo "toolchain=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "toolchain=false" >> "$GITHUB_OUTPUT"
-          fi
+          git diff --no-renames --name-only -z "$range" > "$RUNNER_TEMP/neo-ci-paths"
+          touched=false
+          contract=false
+          toolchain=false
+          consumer=false
+          while IFS= read -r -d '' path; do
+            if [[ $path =~ $PATTERN ]]; then touched=true; fi
+            if [[ $path =~ $CONTRACT ]]; then contract=true; fi
+            if [[ $EVENT == pull_request && $path =~ $TOOLCHAIN ]]; then toolchain=true; fi
+            case "$path" in
+              core/*|integrations/*|neoctl/*|docs/agent/*|\
+              neo/Cargo.toml|neo/Cargo.lock|neo/build.rs|neo/src/*|neo/starter/*|\
+              neo/lifecycle/Cargo.toml|neo/lifecycle/build.rs|neo/lifecycle/src/*|neo/lifecycle/contract/*|\
+              neo/assets/templates/*|neo/assets/ide/dist/*|neo/assets/ide/src/model/event-model.schema.json|\
+              .cargo/*|neo/.cargo/*|flake.nix|flake.lock|nix/neo-package.nix|\
+              .agents/skills/neohaskell-release/scripts/neo-release|.agents/skills/neohaskell-release/scripts/cache-prime|\
+              .agents/skills/neohaskell-consumer-verification/scripts/neo-consumer-contract|.github/workflows/neo-ci.yml)
+                consumer=true ;;
+            esac
+          done < "$RUNNER_TEMP/neo-ci-paths"
+          {
+            echo "touched=$touched"
+            echo "contract=$contract"
+            echo "consumer=$consumer"
+            echo "toolchain=$toolchain"
+          } >> "$GITHUB_OUTPUT"
 
   rust:
     needs: changes
@@ -205,6 +218,8 @@ jobs:
 
   consumer-contract:
     needs: changes
+    if: >-
+      needs.changes.outputs.consumer == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -356,6 +371,7 @@ jobs:
         env:
           RUN_EXPENSIVE: ${{ needs.changes.outputs.run_expensive }}
           TOUCHED: ${{ needs.changes.outputs.touched }}
+          CONSUMER: ${{ needs.changes.outputs.consumer }}
           TOOLCHAIN: ${{ needs.changes.outputs.toolchain }}
           CHANGES_RESULT: ${{ needs.changes.result }}
         run: |
@@ -367,6 +383,8 @@ jobs:
           if [[ "$RUN_EXPENSIVE" != "true" || "$TOUCHED" != "true" ]]; then
             allow_skip_component=true
           fi
+          allow_skip_consumer=false
+          if [[ "$CONSUMER" == "false" ]]; then allow_skip_consumer=true; fi
           allow_skip_toolchain=false
           if [[ "$RUN_EXPENSIVE" != "true" || "$TOOLCHAIN" != "true" ]]; then
             allow_skip_toolchain=true
@@ -379,7 +397,7 @@ jobs:
             "rust=${{ needs.rust.result }}=$allow_skip_component"
             "ide=${{ needs.ide.result }}=$allow_skip_component"
             "nix-package=${{ needs.nix-package.result }}=$allow_skip_package"
-            "consumer-contract=${{ needs.consumer-contract.result }}=false"
+            "consumer-contract=${{ needs.consumer-contract.result }}=$allow_skip_consumer"
             "toolchain=${{ needs.toolchain.result }}=$allow_skip_toolchain"
           )
           for entry in "${results[@]}"; do
