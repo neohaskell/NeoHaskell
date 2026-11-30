@@ -76,6 +76,7 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 
 **Verification**
 
+- **Reuse CI build outputs.** When changing CI or release jobs, apply [the build reuse principle](.agents/skills/principle-reuse-ci-build-outputs/SKILL.md) to environment acquisition, compilation and artifact handoffs.
 - **Prove It Works.** Before declaring done, exercise the real contract. Compiler acceptance or rejection can prove a typechecking, diagnostic or generated-consumer contract. Runtime behavior needs demanded behavior, Task/service execution or the relevant maintained test harness. Read the principle for the required evidence.
 - **Fix Root Causes.** Debugging. Trace each symptom back to the first place the system went wrong and fix it there. A guard is a fix only when the state it handles is legitimate.
 - **Sequence Work into Verifiable Units** (**principle-sequence-verifiable-units**). Multi-step work (sweeps, migrations, runs of similar edits) and how you stack commits and PRs. Break work into small units that each end in a check, verify each before the next, and order delivery so the sequence proves itself.
