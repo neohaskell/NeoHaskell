@@ -508,6 +508,14 @@ class CiVerificationTests(unittest.TestCase):
             (root / "README.md").write_text("contributor notes")
             commit("Edit only contributor notes on the child branch")
             assert_selected("false")
+            for unavailable in ("", "f" * 40):
+                output.write_text("")
+                result = subprocess.run(
+                    ["bash", "-c", script], cwd=root, env={**env, "BASE_SHA": unavailable},
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("consumer=false", output.read_text().splitlines())
             guide.rename(root / "archived.md")
             commit("Move the shipped page outside the guidance directory")
             assert_selected("true")

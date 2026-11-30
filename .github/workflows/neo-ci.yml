@@ -58,7 +58,7 @@ jobs:
             fi
             range="${PUSH_BEFORE}..HEAD"
           else
-            range="${BASE_SHA}...HEAD"
+            range="${BASE_SHA:?missing pull_request.base.sha}...HEAD"
           fi
           PATTERN='^(neo/|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(neo-release|cache-prime)$|\.agents/skills/neohaskell-consumer-verification/|\.github/workflows/neo-ci\.yml)'
           CONTRACT='^(neo/|core/|integrations/|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(neo-release|cache-prime)$|\.agents/skills/neohaskell-consumer-verification/|\.github/workflows/neo-ci\.yml)'
