@@ -1,0 +1,12 @@
+---
+name: principle-reuse-ci-build-outputs
+description: Apply when designing or reviewing CI and release jobs that acquire a Nix environment, compile a project, test a generated consumer, or pass build outputs between jobs.
+---
+
+# Reuse CI build outputs
+
+1. Trace the consumer's actual command. Identify the environment it enters, the packages it builds and which earlier job or trusted cache already produces each input. Schedule checks for changes to the component and its consumed contracts. Preserve the checks that exercise the installed CLI and generated project where those contracts matter.
+2. Reuse the complete matching Nix environment. Keep the installer or CI profile and its closure together, including tool sources, plans and documentation required by that profile. Check the platform, locked inputs and selected store path. Enter that environment for the actual command. A nested invocation of Nix can select a different shell. Have the trusted publisher verify acquisition in an empty store with builders disabled. Route intentional environment changes through a producer that can build the new closure.
+3. Share compiled libraries separately. For a Cabal consumer, compare the resolved dependency plan, compiler, platform, flags and package source identities. Reuse compatible Cabal store outputs or an existing build artifact whose layout the consumer supports. A matching Git SHA alone does not establish compatibility between a monorepo build directory and a generated project's Git dependencies. Let incompatible or changed packages build from the selected source.
+4. Preserve the revision and behavior under test. For example, a fresh starter can restore its environment and compiled framework libraries, then run its normal build, tests and startup check against the PR revision. A release should promote the verified output for its target. Keep shared cache publication with trusted producers and keep candidate artifacts scoped to their verified inputs.
+5. Check the time until required checks finish. Count producer work, waiting and artifact transfer as well as consumer build time. Add a producer when another consumer or later run can reuse its output. Verify from a fresh runner that unchanged tools and libraries with compatible published outputs were reused, and that a changed input rebuilt the affected output. Keep the source revision and cache-hit or build evidence with the run.

@@ -1,8 +1,11 @@
 # CI verification
 
-Every pull request runs the generated-project consumer contract against its own
-framework revision, including drafts and documentation changes. Its aggregate
-gate rejects failure, cancellation and skipped execution. See
+The Neo CLI workflow selects the consumer contract when a change affects its
+installed CLI, starter, framework packages, neoctl, shipped agent guidance or
+verification inputs. On a selected pull request, including a draft, the job
+tests the PR revision. The aggregate gate accepts a skip only when change
+detection explicitly leaves the contract unselected. It rejects failed or
+cancelled jobs and failed change detection. See
 [NeoHaskell consumer verification](../../neohaskell-consumer-verification/SKILL.md)
 for starter and testbed freshness and same-PR migration requirements.
 
@@ -14,7 +17,7 @@ publication authority. Each aggregate gate requires its selected jobs to succeed
 
 Each subscribed pull-request event runs those selected jobs when the pull request
 is ready or when a draft has `run-full-ci`. Removing `run-full-ci` stops them on
-later draft events. The generated-project contract continues to run.
+later draft events. Selected consumer checks run regardless of the draft label.
 Push behavior and cache, secret, publication, checkout-credential,
 immutable-tool-reference and security gates remain owned by their workflows.
 
