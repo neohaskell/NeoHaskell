@@ -120,8 +120,12 @@ jobs:
           persist-credentials: false
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
         if: matrix.reuse != true && matrix.target != 'x86_64-apple-darwin'
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # 31.11.5; supports Intel macOS
+      # Nix 2.36 dropped Intel macOS support.
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
         if: matrix.reuse != true && matrix.target == 'x86_64-apple-darwin'
+        with:
+          install_url: https://releases.nixos.org/nix/nix-2.35.6/install
+          install_sha256: 6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e
       - uses: dtolnay/rust-toolchain@1.94.0
         if: matrix.reuse != true
         with:
