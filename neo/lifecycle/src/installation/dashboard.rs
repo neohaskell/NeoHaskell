@@ -337,24 +337,31 @@ fn drive(
                         };
                         if let Some(decision) = decision {
                             let review = offer.take().ok_or(Failure::Setup)?;
+                            let repair = repair_requested(review.summary());
                             if matches!(decision, ReviewDecision::Accept)
-                                && cache_change(review.summary()).is_some()
+                                && (repair || cache_change(review.summary()).is_some())
                             {
                                 let tty = terminal.as_mut().ok_or(Failure::Setup)?;
                                 if !tty.restore() {
                                     return Err(Failure::Input);
                                 }
-                                let authorized = std::process::Command::new("/usr/bin/sudo")
-                                    .arg("-v")
-                                    .env_clear()
-                                    .env("PATH", "/usr/bin:/bin")
-                                    .status()
-                                    .is_ok_and(|status| status.success());
+                                let authorized = authorize_administrator(true);
                                 tty.activate().map_err(|_| Failure::Setup)?;
+                                let (cancel, resized) = signals.drain();
+                                if cancel {
+                                    owner.request_cancel();
+                                }
+                                if resized {
+                                    viewport = Some(tty.size().map_err(|_| Failure::Input)?);
+                                }
                                 if !authorized {
-                                    return Ok(Err(TransactionError::NixBlocked(
-                                        super::nix::NixBlock::CacheConfiguration,
-                                    )));
+                                    return Ok(Err(if repair {
+                                        TransactionError::StoreRepairAuthorization
+                                    } else {
+                                        TransactionError::NixBlocked(
+                                            super::nix::NixBlock::CacheConfiguration,
+                                        )
+                                    }));
                                 }
                             }
                             match owner.answer(review, decision) {
@@ -394,6 +401,12 @@ fn drive(
                 crate::write_review(&mut std::io::stdout().lock(), review.summary())
                     .and_then(|_| std::io::stdout().flush())
                     .map_err(|_| Failure::Output)?;
+                if options.yes
+                    && repair_requested(review.summary())
+                    && !authorize_administrator(false)
+                {
+                    return Ok(Err(TransactionError::StoreRepairAuthorization));
+                }
                 owner
                     .answer(
                         review,
@@ -540,6 +553,18 @@ fn drive(
     }
 }
 
+fn authorize_administrator(interactive: bool) -> bool {
+    let mut sudo = std::process::Command::new("/usr/bin/sudo");
+    if !interactive {
+        sudo.arg("-n");
+    }
+    sudo.arg("-v")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
 fn wait_owner(
     owner: &Coordinator,
     signals: &Signals,
@@ -635,8 +660,26 @@ fn cache_change(summary: &super::ReviewSummary) -> Option<(&str, &str)> {
     })
 }
 
+fn candidate_paths(summary: &super::ReviewSummary) -> Option<(usize, usize, usize, bool)> {
+    summary.changes.iter().find_map(|change| match change {
+        super::ReviewedChange::CandidatePaths {
+            valid,
+            missing,
+            mismatched,
+            offline,
+        } => Some((*valid, *missing, *mismatched, *offline)),
+        _ => None,
+    })
+}
+
+fn repair_requested(summary: &super::ReviewSummary) -> bool {
+    candidate_paths(summary).is_some_and(|(_, _, mismatched, offline)| mismatched != 0 && !offline)
+}
+
 fn install_review(summary: &super::ReviewSummary) -> bool {
-    summary.operation == super::ReviewOperation::Install || cache_change(summary).is_some()
+    summary.operation == super::ReviewOperation::Install
+        || cache_change(summary).is_some()
+        || candidate_paths(summary).is_some()
 }
 
 struct ReviewPage {
@@ -670,23 +713,30 @@ fn review_pages(
     let active = summary
         .changes
         .contains(&super::ReviewedChange::AlreadyActive);
-    let action = if active {
-        "Check"
-    } else if summary.operation == super::ReviewOperation::Update {
-        "Update to"
-    } else {
-        "Install"
+    let action = match (active, summary.operation) {
+        (true, _) => "Check",
+        (_, super::ReviewOperation::Update) => "Update to",
+        (_, super::ReviewOperation::Rollback) => "Roll back to",
+        _ => "Install",
     };
     let version = summary.version.as_deref().unwrap_or("");
     let mut text = format!("{action} NeoHaskell {version}?\n");
     if active {
         text.push_str("This version is already active.\n");
     }
+    let paths = candidate_paths(summary);
+    if let Some((valid, missing, mismatched, _)) = paths {
+        text.push_str(&crate::candidate_paths_summary(valid, missing, mismatched));
+        text.push('\n');
+    }
     text.push_str("\nAfter you approve, the installer will:");
     let cache = cache_change(summary);
+    let repairs = repair_requested(summary);
     let mut steps = Vec::new();
-    if let Some((target, additions)) = cache {
+    if cache.is_some() || repairs {
         text.push_str("\n\nFor everyone using Nix on this machine");
+    }
+    if let Some((target, additions)) = cache {
         let mut settings = Vec::new();
         for line in additions.lines() {
             if let Some((name, values)) = line.split_once(" = ") {
@@ -704,13 +754,21 @@ fn review_pages(
         ));
         steps.push("Restart Nix to load the settings.".to_owned());
     }
+    if repairs {
+        steps.push(crate::STORE_REPAIR_SCOPE.to_owned());
+    }
     let system_steps = steps.len();
     if summary.changes.contains(&super::ReviewedChange::Recovery)
         || !matches!(summary.recovery, super::RecoveryPending::None)
     {
         steps.push("Finish the interrupted installation changes.".to_owned());
     }
-    if !active {
+    if paths.is_some_and(|(_, missing, _, offline)| missing > 0 && !offline) {
+        steps.push("Fetch the missing paths from the release caches.".to_owned());
+    }
+    if paths.is_some() {
+        steps.push("Verify the release packages.".to_owned());
+    } else if !active {
         steps.push("Get neo and neoctl and verify both packages.".to_owned());
     }
     steps.push("Set up both commands in ~/.local/bin and update PATH if needed.".to_owned());
@@ -732,8 +790,14 @@ fn review_pages(
     } else {
         section(
             &text,
-            if active {
+            if repairs {
+                "[I] Authorize repair    [Esc] Cancel"
+            } else if active {
                 "[I] Check setup    [Esc] Cancel"
+            } else if summary.operation == super::ReviewOperation::Update {
+                "[I] Update    [Esc] Cancel"
+            } else if summary.operation == super::ReviewOperation::Rollback {
+                "[I] Roll back    [Esc] Cancel"
             } else {
                 "[I] Install    [Esc] Cancel"
             },

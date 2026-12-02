@@ -241,7 +241,7 @@ impl InstallationOwner {
             ));
         }
 
-        self.verify_remote(&self.effects, &prepared.candidate, system, false)
+        self.verify_release_signatures(&self.effects, &prepared.candidate, system)
             .await?;
         self.effects.admit_project_retention()?;
         let directory = self

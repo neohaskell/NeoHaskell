@@ -194,6 +194,16 @@ pub(super) fn path_info(
     bytes: &[u8],
     requested: &[OutputPath],
 ) -> Result<BTreeMap<OutputPath, ObservedNar>> {
+    local_path_info(bytes, requested)?
+        .into_iter()
+        .map(|(path, observed)| Ok((path, observed.ok_or(MetadataError::Shape)?)))
+        .collect()
+}
+
+pub(super) fn local_path_info(
+    bytes: &[u8],
+    requested: &[OutputPath],
+) -> Result<BTreeMap<OutputPath, Option<ObservedNar>>> {
     if requested.is_empty() || requested.len() > 64 {
         return Err(MetadataError::Bounds);
     }
@@ -205,9 +215,12 @@ pub(super) fn path_info(
     }
     let mut result = BTreeMap::new();
     for path in requested {
-        let row = rows[path.as_str()]
-            .as_object()
-            .ok_or(MetadataError::Shape)?;
+        let row = &rows[path.as_str()];
+        if row.is_null() {
+            result.insert(path.clone(), None);
+            continue;
+        }
+        let row = row.as_object().ok_or(MetadataError::Shape)?;
         let hash = row
             .get("narHash")
             .and_then(|value| value.as_str())
@@ -233,11 +246,11 @@ pub(super) fn path_info(
         }
         result.insert(
             path.clone(),
-            ObservedNar {
+            Some(ObservedNar {
                 hash: hash.into(),
                 size,
                 references: observed,
-            },
+            }),
         );
     }
     Ok(result)
@@ -299,6 +312,27 @@ mod tests {
         }
         let duplicate = format!("{{{0:?}:{1},{0:?}:{1}}}", path.as_str(), row);
         assert!(path_info(duplicate.as_bytes(), expected).is_err());
+    }
+
+    #[test]
+    fn local_metadata_distinguishes_unregistered_paths_from_malformed_results() {
+        let valid = OutputPath::parse("/nix/store/00000000000000000000000000000000-valid").unwrap();
+        let missing =
+            OutputPath::parse("/nix/store/11111111111111111111111111111111-missing").unwrap();
+        let paths = [valid.clone(), missing.clone()];
+        let row = serde_json::json!({
+            "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "narSize": 1,
+            "references": []
+        });
+        let complete = serde_json::json!({valid.as_str(): row.clone(), missing.as_str(): null});
+        let bytes = serde_json::to_vec(&complete).unwrap();
+        let observed = local_path_info(&bytes, &paths).unwrap();
+        assert_eq!(observed[&valid].as_ref().unwrap().size, 1);
+        assert_eq!(observed[&missing], None);
+        assert!(path_info(&bytes, &paths).is_err());
+        let omitted = serde_json::json!({valid.as_str(): row});
+        assert!(local_path_info(&serde_json::to_vec(&omitted).unwrap(), &paths).is_err());
     }
 
     #[test]

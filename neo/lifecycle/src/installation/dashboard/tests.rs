@@ -948,6 +948,54 @@ fn cache_review_at_eighty_columns_preserves_every_setting_across_pages() {
 }
 
 #[test]
+fn update_review_reports_candidate_paths_before_authorizing_shared_store_repair() {
+    let mut summary = super::super::ReviewSummary {
+        operation: super::super::ReviewOperation::Update,
+        version: Some("0.19.6".into()),
+        recovery: super::super::RecoveryPending::None,
+        changes: vec![super::super::ReviewedChange::CandidatePaths {
+            valid: 1245,
+            missing: 2,
+            mismatched: 62,
+            offline: false,
+        }],
+    };
+    for size in [(80, 24), (42, 24)] {
+        let pages = review_pages(size, &summary).unwrap();
+        let text = pages
+            .iter()
+            .flat_map(|page| page.text.split_whitespace())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(text.contains("1245 valid, 2 missing, 62 mismatched."));
+        assert!(text.contains("Repair mismatched paths in the shared Nix store."));
+        assert!(text.contains("administrator authorization"));
+        assert_eq!(
+            pages.last().unwrap().controls,
+            "[I] Authorize repair    [Esc] Cancel"
+        );
+    }
+
+    let mut plain = Vec::new();
+    crate::write_review(&mut plain, &summary).unwrap();
+    let plain = String::from_utf8(plain).unwrap();
+    assert!(plain.contains("1245 valid, 2 missing, 62 mismatched."));
+    assert!(plain.contains("Repair mismatched paths in the shared Nix store."));
+
+    let super::super::ReviewedChange::CandidatePaths { offline, .. } = &mut summary.changes[0]
+    else {
+        unreachable!();
+    };
+    *offline = true;
+    assert!(!repair_requested(&summary));
+    let mut plain = Vec::new();
+    crate::write_review(&mut plain, &summary).unwrap();
+    let plain = String::from_utf8(plain).unwrap();
+    assert!(plain.contains("1245 valid, 2 missing, 62 mismatched."));
+    assert!(!plain.contains("administrator authorization"));
+}
+
+#[test]
 fn progress_shows_the_known_daemon_and_the_next_user_action() {
     let mut observation = PresentationObservation::new();
     observation.rows[0] = Row::Existing;

@@ -89,6 +89,12 @@ pub(crate) enum ReviewOperation {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ReviewedChange {
+    CandidatePaths {
+        valid: usize,
+        missing: usize,
+        mismatched: usize,
+        offline: bool,
+    },
     CacheSetup {
         target: &'static str,
         additions: String,

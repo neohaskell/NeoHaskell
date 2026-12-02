@@ -201,6 +201,11 @@ pub(crate) enum TransactionError {
         pair: String,
         toolchain: String,
     },
+    StorePathRecovery {
+        path: String,
+        step: &'static str,
+    },
+    StoreRepairAuthorization,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
