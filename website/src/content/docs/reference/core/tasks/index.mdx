@@ -69,7 +69,7 @@ observedQuote :: Bool -> Task Text (Result Text Int)
 observedQuote available = quote available |> Task.asResult
 ```
 
-Executing `fallbackQuote False` produces `Ok 0`. `recover` runs its callback only for a typed failure; a successful quote stays unchanged. In a real shop, silently replacing an unavailable quote with zero could be misleading, so inspect that policy when reviewing code from your AI agent.
+Executing `fallbackQuote False` produces `Ok 0`. `recover` runs its callback only for a typed failure; a successful quote stays unchanged. In a real shop, silently replacing an unavailable quote with zero could be misleading, so choose the fallback deliberately.
 
 Executing `observedQuote False` instead produces `Ok (Err "Stock unavailable")`. The outer task succeeded in obtaining an answer; the inner `Result` retains the failed quote. A following `case` can inspect that result and choose further work. `Task.asResult` has signature `Task e a -> Task f (Result e a)`; `Task.recover` has signature `(e -> Task f a) -> Task e a -> Task f a`.
 

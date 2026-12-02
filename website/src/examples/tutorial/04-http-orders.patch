@@ -1,0 +1,166 @@
+diff --git a/tests/integration/http-orders.hurl b/tests/integration/http-orders.hurl
+new file mode 100644
+--- /dev/null
++++ b/tests/integration/http-orders.hurl
+@@ -0,0 +1,121 @@
++POST http://localhost:8080/commands/open-shop
++Content-Type: application/json
++{"entityId":"91f8e98f-bf30-4c8f-a01a-7535d999a001"}
++HTTP 200
++[Asserts]
++jsonpath "$.tag" == "Accepted"
++jsonpath "$.entityId" == "91f8e98f-bf30-4c8f-a01a-7535d999a001"
++
++GET http://localhost:8080/queries/available-stock/91f8e98f-bf30-4c8f-a01a-7535d999a001
++[Options]
++retry: 10
++retry-interval: 200
++HTTP 200
++[Asserts]
++jsonpath "$.shopId" == "91f8e98f-bf30-4c8f-a01a-7535d999a001"
++jsonpath "$.availableMugs" == 3
++
++POST http://localhost:8080/commands/open-shop
++Content-Type: application/json
++{"entityId":"91f8e98f-bf30-4c8f-a01a-7535d999a001"}
++HTTP 400
++[Asserts]
++jsonpath "$.tag" == "Rejected"
++jsonpath "$.reason" == "Shop already exists"
++
++GET http://localhost:8080/queries/available-stock/91f8e98f-bf30-4c8f-a01a-7535d999a001
++[Options]
++retry: 10
++retry-interval: 200
++HTTP 200
++[Asserts]
++jsonpath "$.shopId" == "91f8e98f-bf30-4c8f-a01a-7535d999a001"
++jsonpath "$.availableMugs" == 3
++
++POST http://localhost:8080/commands/place-order
++Content-Type: application/json
++{"entityId":"91f8e98f-bf30-4c8f-a01a-7535d999a001"}
++HTTP 200
++[Asserts]
++jsonpath "$.tag" == "Accepted"
++jsonpath "$.entityId" == "91f8e98f-bf30-4c8f-a01a-7535d999a001"
++
++GET http://localhost:8080/queries/available-stock/91f8e98f-bf30-4c8f-a01a-7535d999a001
++[Options]
++retry: 10
++retry-interval: 200
++HTTP 200
++[Asserts]
++jsonpath "$.shopId" == "91f8e98f-bf30-4c8f-a01a-7535d999a001"
++jsonpath "$.availableMugs" == 2
++
++POST http://localhost:8080/commands/place-order
++Content-Type: application/json
++{"entityId":"91f8e98f-bf30-4c8f-a01a-7535d999a001"}
++HTTP 200
++[Asserts]
++jsonpath "$.tag" == "Accepted"
++jsonpath "$.entityId" == "91f8e98f-bf30-4c8f-a01a-7535d999a001"
++
++GET http://localhost:8080/queries/available-stock/91f8e98f-bf30-4c8f-a01a-7535d999a001
++[Options]
++retry: 10
++retry-interval: 200
++HTTP 200
++[Asserts]
++jsonpath "$.shopId" == "91f8e98f-bf30-4c8f-a01a-7535d999a001"
++jsonpath "$.availableMugs" == 1
++
++POST http://localhost:8080/commands/place-order
++Content-Type: application/json
++{"entityId":"91f8e98f-bf30-4c8f-a01a-7535d999a001"}
++HTTP 200
++[Asserts]
++jsonpath "$.tag" == "Accepted"
++jsonpath "$.entityId" == "91f8e98f-bf30-4c8f-a01a-7535d999a001"
++
++GET http://localhost:8080/queries/available-stock/91f8e98f-bf30-4c8f-a01a-7535d999a001
++[Options]
++retry: 10
++retry-interval: 200
++HTTP 200
++[Asserts]
++jsonpath "$.shopId" == "91f8e98f-bf30-4c8f-a01a-7535d999a001"
++jsonpath "$.availableMugs" == 0
++
++POST http://localhost:8080/commands/place-order
++Content-Type: application/json
++{"entityId":"91f8e98f-bf30-4c8f-a01a-7535d999a001"}
++HTTP 400
++[Asserts]
++jsonpath "$.tag" == "Rejected"
++jsonpath "$.reason" == "Sold out"
++
++GET http://localhost:8080/queries/available-stock/91f8e98f-bf30-4c8f-a01a-7535d999a001
++[Options]
++retry: 10
++retry-interval: 200
++HTTP 200
++[Asserts]
++jsonpath "$.shopId" == "91f8e98f-bf30-4c8f-a01a-7535d999a001"
++jsonpath "$.availableMugs" == 0
++
++POST http://localhost:8080/commands/place-order
++Content-Type: application/json
++{"entityId":"91f8e98f-bf30-4c8f-a01a-7535d999a002"}
++HTTP 400
++[Asserts]
++jsonpath "$.tag" == "Rejected"
++jsonpath "$.reason" == "Shop not found"
++
++GET http://localhost:8080/queries/available-stock/91f8e98f-bf30-4c8f-a01a-7535d999a001
++[Options]
++retry: 10
++retry-interval: 200
++HTTP 200
++[Asserts]
++jsonpath "$.shopId" == "91f8e98f-bf30-4c8f-a01a-7535d999a001"
++jsonpath "$.availableMugs" == 0
++
++GET http://localhost:8080/queries/available-stock/91f8e98f-bf30-4c8f-a01a-7535d999a002
++HTTP 404
+diff --git a/src/Shop/Commands/OpenShop.hs b/src/Shop/Commands/OpenShop.hs
+--- a/src/Shop/Commands/OpenShop.hs
++++ b/src/Shop/Commands/OpenShop.hs
+@@ -7,7 +7,7 @@
+ import Service.Auth (RequestContext)
+ import Service.Command.Core (TransportsOf)
+ import Service.CommandExecutor.TH (command)
+-import Service.Transport.Internal (InternalTransport)
++import Service.Transport.Web (WebTransport)
+ import Shop.Core
+ import Shop.Events.ShopOpened qualified as ShopOpened
+
+@@ -33,6 +33,6 @@
+     ]
+
+ type instance EntityOf OpenShop = ShopEntity
+-type instance TransportsOf OpenShop = '[InternalTransport]
++type instance TransportsOf OpenShop = '[WebTransport]
+
+ command ''OpenShop
+diff --git a/src/Shop/Commands/PlaceOrder.hs b/src/Shop/Commands/PlaceOrder.hs
+--- a/src/Shop/Commands/PlaceOrder.hs
++++ b/src/Shop/Commands/PlaceOrder.hs
+@@ -7,7 +7,7 @@
+ import Service.Auth (RequestContext)
+ import Service.Command.Core (TransportsOf)
+ import Service.CommandExecutor.TH (command)
+-import Service.Transport.Internal (InternalTransport)
++import Service.Transport.Web (WebTransport)
+ import Shop.Core
+ import Shop.Events.OrderPlaced qualified as OrderPlaced
+
+@@ -34,6 +34,6 @@
+       else Decider.reject "Sold out"
+
+ type instance EntityOf PlaceOrder = ShopEntity
+-type instance TransportsOf PlaceOrder = '[InternalTransport]
++type instance TransportsOf PlaceOrder = '[WebTransport]
+
+ command ''PlaceOrder

@@ -5,7 +5,7 @@ The homepage and documentation contents are approved for publication. Preserve t
 ## Work by task
 
 - For page creation, revision or removal, use [content review](.agents/skills/neohaskell-content-review/SKILL.md). Its authoring and voice references govern investigation, progression and independent review. Use [page delivery](.agents/skills/neohaskell-content-review/references/page-delivery.md) for the Plane queue, one-page sessions and verified Orca handoff.
-- For product claims, use the installed neohaskell-positioning skill and [source-backed positioning](.agents/skills/neohaskell-content-review/references/positioning.md). Use the neohaskell-terminology skill and [glossary](GLOSSARY.md) for domain language.
+- For product claims, use the installed neohaskell-positioning skill with the current homepage promise, “Building software should be a pleasure.” The website’s [source-backed positioning](.agents/skills/neohaskell-content-review/references/positioning.md) governs current copy. Use the neohaskell-terminology skill and [glossary](GLOSSARY.md) for domain language.
 - For visual work or reference comparisons, use [visual language](.agents/skills/neohaskell-visual-language/SKILL.md). Use design-feedback when reconciling a rejected or ambiguous direction.
 - For teaching examples, use minimal-teaching-visuals, neohaskell-code-examples, neohaskell-diagram-colors and neohaskell-event-model-diagrams as applicable. Materially changed examples require the learning-example-review skill and a fresh independent visual review.
 - Translate only explicitly requested pages and languages using the [translation workflow](.agents/skills/neohaskell-content-review/references/translation.md). Report missing translations when CI detects them.

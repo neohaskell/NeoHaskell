@@ -8,11 +8,13 @@ prev: true
 next: true
 ---
 
+import { Code } from '@astrojs/starlight/components';
+import tutorialPatch from '../../../../examples/tutorial/01-first-feature.patch?raw';
 import TutorialMechanisms from '@components/learn/TutorialMechanisms.astro';
 
 The mug shop starts with three ceramic mugs. In [Plan the mug shop](../), we agreed that opening the shop records how many mugs came into stock and each accepted order removes one. We'll give those two facts a place in the code, then check how the shop's stock changes when we apply them in order.
 
-Use the working Counter project from [Set up your agent](../../getting-started/). We'll add the shop beside Counter so we can compare our changes with a feature we already know.
+Use the pinned working Counter copy from [Plan the mug shop](../). It contains the same Counter feature introduced in [Find your project files](../../getting-started/project-files/). We'll add the shop beside Counter so we can compare our changes with a feature we already know.
 
 ## Where a feature lives
 
@@ -43,22 +45,27 @@ The shop needs an equivalent starting point. We'll use an internal setup command
 
 <TutorialMechanisms kind="replay" />
 
-If the Counter app is still running, stop it with Ctrl+C in its terminal. The test suite starts its own copy to check Counter, and the IDE can stay open. Give your agent the shop plan and this task from the project root.
+If the Counter app is still running, stop it with Ctrl+C in its terminal. The test suite starts its own copy to check Counter, and the IDE can stay open.
 
-```text wrap
-Read the project's active NeoHaskell guidance. Use Counter as the pattern for a new feature under src/Shop/. Keep Counter working.
+The shop's data shape is one `ShopEntity`, two recorded payloads, and a `ShopEvent` with one constructor for each payload. The patch adds the seven Shop modules, a fresh-store test helper, and complete opening and replay checks. In `src/App.hs`, it imports `shopFlow` and adds that flow immediately after `counterFlow`.
 
-Give ShopEntity a shopId and availableMugs starting at zero. Group ShopOpened and OrderPlaced in ShopEvent, with their data under Events/. Re-export Entity and Event from Core.hs.
+<a href="/examples/tutorial/01-first-feature.patch" download>Download 01-first-feature.patch</a> and save it in the project root. Inspect the complete patch below, then apply it from that directory.
 
-Add internal OpenShop to record ShopOpened with the new entityId and openingStock = 3. Wire the command in Feature.hs and include shopFlow in App.hs.
-
-Apply openingStock on ShopOpened and subtract one on OrderPlaced. Defer PlaceOrder, the stock query, and HTTP exposure.
-
-Run neo test and show two passing checks:
-- OpenShop records ShopOpened with three mugs in a fresh store.
-- Replay applies supplied events and gives 0, 3, 2, 1, 0.
-Show the opening event data and the two update cases.
+```sh
+git apply --check 01-first-feature.patch
+git apply 01-first-feature.patch
+git add src tests
+neo test
 ```
+
+`git add src tests` makes the new source visible to the Git-based Nix project. It stages the files without committing them. `git apply --check` checks the expected starting files without changing them. If it reports a mismatch, compare the named file with the preceding lesson before applying the patch. Keep your dependency pin and unrelated changes.
+
+<details>
+<summary>Complete opening feature and tests</summary>
+
+<Code code={tutorialPatch} lang="diff" />
+
+</details>
 
 With the Counter diagram saved as `event-model.json`, run `neo inspect sync` from the project root to refresh it from the edited source. Reload the IDE and open **Ungrouped**. Use **Fit View** to locate `OpenShop`, then select its command node to highlight the arrow to `ShopOpened`.
 
@@ -71,7 +78,9 @@ ShopOpened.Event {
 }
 ```
 
-Review the opening test with your agent. It should run `OpenShop` for a new shop in an empty event store and read back the recorded `ShopOpened` event to check that it contains three mugs. Running the test is what invokes the setup command in this lesson.
+Open `tests/Shop/OpenShopSpec.hs`. It runs `OpenShop` for a new shop in an empty event store and read back the recorded `ShopOpened` event and checks that it contains three mugs. Running the test is what invokes the setup command in this lesson. The same test opens the UUID again, expects `Shop already exists`, and compares the stored payloads before and after. `getEntityId` returns the supplied UUID so the executor loads that stream. `acceptNew` also requires a new stream at append time; an opening command cannot reset an existing shop to three mugs.
+
+The commands declare `publicAccess` for this public tutorial. That explicit policy also lets the later browser exercise run without a token. It is not a suitable default for a private shop administration operation.
 
 ## Stock after an accepted order
 

@@ -1,74 +1,74 @@
 ---
-title: Agent einrichten
-description: Bereite deine Entwicklungsumgebung vor, installiere die NeoHaskell-Agent-Skills und entwickle ein erstes überprüfbares Verhalten.
+title: KI-Agent optional einrichten
+description: Installiere bei Bedarf Workflow-Skills und prüfe die Anleitung für die Framework-Version deines Projekts.
 tableOfContents:
   minHeadingLevel: 2
   maxHeadingLevel: 2
-prev: true
-next: false
+prev: false
+next:
+  link: /de/guides/ai-workflow/
+  label: Mit einem Agenten arbeiten
 ---
 
-<p class="docs-lead">Bereite deine Umgebung vor und gib deinem KI-Agenten eine kleine, klar umrissene erste Aufgabe.</p>
+import SetupDiagram from '@components/learn/SetupDiagram.astro';
 
-Beginne mit [Die Arbeit hinter dem Code](../introduction/), wenn Kommandos, Entscheidungen, Ereignisse und Abfragen neu für dich sind. Dieser Leitfaden verwendet dasselbe Ladenbeispiel: Eine Bestellung wird angenommen, wenn Bestand verfügbar ist, und abgelehnt, wenn der Laden ausverkauft ist.
+Diese Einrichtung ist optional. Du kannst die Anwendung und das Tutorial ohne KI-Agenten bearbeiten. Wenn du Unterstützung möchtest, öffne das bestehende Counter-Projekt im Stammverzeichnis mit `neo.json`. [Projektdateien erkunden](./project-files/) zeigt den Ausgangspunkt.
 
-## Umgebung vorbereiten <a id="prepare-your-environment" />
+<a id="page-plan" />
 
-Die **Neo-CLI** erstellt, baut, startet und testet eine Anwendung. Die [Voraussetzungen und Installationsanweisungen](https://github.com/neohaskell/NeoHaskell/blob/cacc8069070721539ae0aac53286ce9492e906a5/neo/README.md#prerequisites) nennen Nix und Git. Die dokumentierte Installation aus dem Quellcode verwendet außerdem Rusts Cargo. Folge der [Anleitung zum Erstellen und Ausführen eines Projekts](https://github.com/neohaskell/NeoHaskell/blob/cacc8069070721539ae0aac53286ce9492e906a5/docs/agent/project-and-cli.md#create-and-run-an-application), um dein Anwendungs-Repository zu erstellen, bevor du Agent-Skills installierst.
+<SetupDiagram kind="agent" />
 
-Wenn du zuerst die Counter-Anwendung ansehen möchtest, lies die [Anforderungen und den Schnellstart des Starters](https://github.com/neohaskell/NeoHaskell/blob/cacc8069070721539ae0aac53286ce9492e906a5/neo/starter/README.md#requirements). Der standardmäßige Ereignisspeicher liegt im Arbeitsspeicher: Aufgezeichnete Ereignisse verschwinden, wenn der Prozess endet. Der [Speicherleitfaden](https://github.com/neohaskell/NeoHaskell/blob/cacc8069070721539ae0aac53286ce9492e906a5/docs/agent/storage.md) erklärt Optionen für dauerhafte Speicherung.
+## Workflow-Skills installieren <a id="install-agent-skills" />
 
-Diese Links beschreiben die untersuchte Framework-Revision. Verwende die Anleitungen, die zur von deiner Anwendung festgelegten Version passen. Das Installationsprogramm für Agent-Skills benötigt separat **Node.js 22.20 oder neuer**.
+Skills geben einem Programmieragenten Arbeitsanweisungen. Die [NeoHaskell-Sammlung](https://github.com/neohaskell/skills) enthält Anleitungen für Entwicklung und Prüfung. Die Installation ändert das Verhalten deiner Anwendung nicht. Neo 0.18.0 bietet diesen Installer. Führe ihn im Projektverzeichnis aus.
 
-Öffne vor dem Weitermachen dein Anwendungs-Repository und halte deinen Coding-Agenten bereit, darin zu arbeiten. Die aktuelle Skill-Sammlung unterstützt **Claude Code** und **Codex**.
-
-## Agent-Skills installieren <a id="install-agent-skills" />
-
-Die NeoHaskell-Skills geben deinem Coding-Agenten projektspezifische Hinweise. Führe dieses Kommando im Git-Stammverzeichnis deiner Anwendung aus:
-
-```sh title="Terminal" wrap
-npx skills add neohaskell/skills --skill '*'
+```sh
+neo skills setup --tool codex --ci
 ```
 
-Das Installationsprogramm fragt, welchen Agenten und Installationsbereich du verwenden möchtest. Wähle die vollständige Sammlung, damit verwandte Skills und Ressourcen gemeinsam verfügbar sind. Bewahre die installierten Dateien und die Lockdatei in deinem Projekt auf.
+Der Befehl wählt Codex ohne Rückfragen, benötigt eine Netzwerkverbindung und installiert ohne `--skill`-Filter die gesamte Sammlung samt Ressourcen. Neo unterstützt auch Claude Code, Kiro und Cursor. Die Sammlung hat außerdem [eigene Installationsanweisungen](https://github.com/neohaskell/skills#install). Verwende einen Installationsweg.
 
-Das Kommando und die Installationsvoraussetzungen stammen aus der [NeoHaskell-Skills-README](https://github.com/neohaskell/skills/blob/0ff0872d554e79d955f4c92f9b905056b908e9ae/README.md), geprüft am 9. November 2026. Aktuelle Änderungen findest du in den [Installationsanweisungen](https://github.com/neohaskell/skills#readme).
+Öffne `.agents/skills/neohaskell-feature-pipeline/SKILL.md`. Die Metadaten enthalten den folgenden Namen. Behalte die installierten Skills in der Versionsverwaltung und prüfe spätere Updates als eigene Änderung.
 
-## Erste Aufgabe beschreiben <a id="describe-a-first-task" />
-
-Beschreibe dem Agenten das gewünschte Verhalten und was passieren soll, wenn das Kommando nicht angenommen werden kann. Für das Ladenbeispiel kannst du diese Aufgabe verwenden:
-
-```text title="Beispielaufgabe für deinen Agenten" wrap
-Ein Kunde soll eine Keramiktasse bestellen können.
-
-Nimm die Bestellung nur an, wenn die Menge positiv ist und genügend Bestand verfügbar ist.
-
-Zeichne eine angenommene Bestellung als OrderPlaced auf und stelle eine Abfrage für den verbleibenden Bestand bereit.
-
-Wenn nicht genügend Bestand vorhanden ist, lehne das Kommando ab, ohne ein Ereignis für eine angenommene Bestellung aufzuzeichnen.
-
-Prüfe sowohl angenommene als auch abgelehnte Ergebnisse.
+```yaml
+name: neohaskell-feature-pipeline
 ```
 
-Beginne mit diesem einen Verhalten. Ergänze Zahlungen, Versand und weitere Bedingungen als eigene Änderungen, sobald du das erste Ergebnis prüfen kannst.
+## Anleitung für die Framework-Version prüfen <a id="prepare-your-environment" />
 
-## Ergebnis prüfen <a id="check-the-result" />
+Öffne die erzeugte `AGENTS.md` und danach `.neo/agent-guidance/active.md`. Diese Datei verweist auf die API-Anleitung für die Framework-Version deines Projekts. Wenn sie verfügbar ist, steht in den Metadaten Folgendes.
 
-Bitte den Agenten, sowohl eine angenommene als auch eine abgelehnte Bestellung vorzuführen. Beginne in beiden Fällen mit dem unten gezeigten Bestand und vergleiche das Ergebnis mit dem Modell.
+```yaml
+status: ready
+```
 
-| Anfangsbestand | Kommando | Erwartetes Ereignis | Bestand danach |
-| --- | --- | --- | --- |
-| 3 Tassen | 1 Tasse bestellen | `OrderPlaced` | 2 Tassen |
-| 0 Tassen | 1 Tasse bestellen | Kein Ereignis für eine angenommene Bestellung | 0 Tassen |
+Das Feld `source-sha` nennt den Framework-Commit. Öffne den verlinkten Index. Diese Version ist unabhängig von der Skills-Sammlung. Neo synchronisiert die Anleitung bei `neo build`, `neo run` und `neo test`. Falls sie nicht verfügbar ist, behebe das genannte Quell- oder Netzwerkproblem, führe `neo guidance retry` aus und prüfe den Index erneut. Ein erfolgreicher Wiederholungsversuch ersetzt keinen Build.
 
-Prüfe außerdem, dass Mengen von null oder weniger abgelehnt werden. Technische Prüfungen helfen dir, Implementierungsfehler zu finden. Du entscheidest weiterhin, ob das Verhalten dem entspricht, was deine Anwendung tun soll.
+## Eine begrenzte erste Aufgabe beschreiben <a id="describe-a-first-task" />
 
-Falls ein Ergebnis unerwartet ist, beschreibe dem Agenten den Unterschied mit denselben Begriffen: Kommando, Entscheidung, Ereignis und Abfrage. So kannst du das zu korrigierende Verhalten konkret benennen.
+Für den späteren Tassenladen kannst du dem Agenten diese Aufgabe geben. Ändere Counter während der Einrichtung nicht. Der benannte Workflow umfasst sonst auch die Oberfläche, deshalb begrenzt die Aufgabe den Umfang.
 
-<section class="docs-plan" data-pagefind-ignore>
+```text wrap
+Verwende neohaskell-feature-pipeline nur für Backend-Verhalten.
+Lass einen Kunden Keramiktassen in einer angegebenen Menge bestellen.
+Akzeptiere nur positive Mengen bei ausreichendem Bestand.
+Zeichne angenommene Bestellungen als OrderPlaced auf und stelle eine Bestandsabfrage bereit.
+Lehne andere Mengen ohne OrderPlaced und ohne Bestandsänderung ab.
+Prüfe Annahme, unzureichenden Bestand, null und negative Mengen.
+Lass Zahlung, Versand und Frontend außerhalb dieser Änderung.
+```
 
-## Seitenplan <a id="page-plan" />
+## Den Nachweis prüfen <a id="check-the-result" />
 
-Diese Seite behält ihre vorhandenen Hinweise zur Agenteninstallation, die Ladenaufgabe und die Prüfungen für angenommene und abgelehnte Bestellungen bei. Hinweise zur Umgebungsvorbereitung und zum ersten Start werden auf eigene Seiten verlinkt. Sie unterscheidet gemeinsame Workflow-Skills von Hinweisen, die zur Framework-Revision der Anwendung passen, erklärt die unterstützten Agenten für die dokumentierte CLI-Version und zeigt, wie sich die installierten Anleitungen im Projekt überprüfen lassen. Die erste Anfrage bleibt klein genug, um sie beurteilen zu können, bevor das Anwendungstutorial beginnt.
+Prüfe jeden Fall unabhängig mit dem angegebenen Anfangsbestand.
 
-</section>
+Eine Annahme zeichnet `OrderPlaced` auf. Eine Ablehnung zeichnet kein `OrderPlaced` auf und ändert den Bestand nicht.
+
+| Bestand vorher | Menge | Ergebnis und Bestand danach |
+| --- | --- | --- |
+| 3 Tassen | 1 | Annahme, 2 Tassen |
+| 0 Tassen | 1 | Ablehnung, 0 Tassen |
+| 3 Tassen | 4 | Ablehnung, 3 Tassen |
+| 3 Tassen | 0 oder negativ | Ablehnung, 3 Tassen |
+
+Lass dir die Entscheidung, ihre Tests und die beobachteten Abfrageergebnisse zeigen. Du entscheidest, ob diese Fälle das Versprechen des Ladens ausdrücken.

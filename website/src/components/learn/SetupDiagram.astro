@@ -1,14 +1,17 @@
 ---
+import { messages } from '../../i18n/runtime';
+
 interface Props {
   kind: 'pin' | 'process' | 'response' | 'source' | 'agent' | 'failure';
 }
 const { kind } = Astro.props;
+const t = messages(Astro.locals.starlightRoute.locale ?? 'en');
 const descriptions = {
   pin: 'The project settings pin one framework revision. Later framework revisions do not move that pin. Neo combines the selected revision with project settings to generate build configuration.',
   process: 'Counter keeps events inside its running process. Stopping the process loses those events. Starting a new process leaves the source files intact but starts with no counters.',
   response: 'One accepted increment records CounterIncremented, then updates the query to value one. Reading the query again returns the value without sending another increment.',
   source: 'IncrementCounter decides whether to accept. An accepted CounterIncremented event reaches Entity.update and the CounterView query. Zero is rejected before any increment event is recorded.',
-  agent: 'Shared workflow skills tell the agent how to work. Project settings select a framework revision whose API guidance tells it which APIs to use. Both inform the same agent task.',
+  agent: t('lesson.agent-setup-description'),
   failure: 'Setup reaches successive boundaries: the shell finds Neo, Neo finds the project, settings parse, then preparation and startup. A failure at an earlier boundary prevents reaching later boundaries. Correct the named boundary, then retry.',
 };
 ---
@@ -99,14 +102,14 @@ const descriptions = {
 
       {kind === 'agent' && <>
         <path d={narrow ? 'M24 21H260L276 37V94H24ZM260 21V37H276' : 'M20 25H243L259 41V102H20ZM243 25V41H259'} class="paper" />
-        <text x={narrow ? 44 : 40} y="56">Shared skills</text>
-        <text x={narrow ? 44 : 40} y="82">How to approach the work</text>
+        <text x={narrow ? 44 : 40} y="56">{t('lesson.agent-setup-shared-skills')}</text>
+        <text x={narrow ? 44 : 40} y="82">{t('lesson.agent-setup-method')}</text>
         <path d={narrow ? 'M24 145H260L276 161V218H24ZM260 145V161H276' : 'M381 25H604L620 41V102H381ZM604 25V41H620'} class="paper" />
-        <text x={narrow ? 44 : 401} y={narrow ? 178 : 56}>Project API guidance</text>
-        <text x={narrow ? 44 : 401} y={narrow ? 204 : 82}>Which APIs are available</text>
+        <text x={narrow ? 44 : 401} y={narrow ? 178 : 56}>{t('lesson.agent-setup-api-guidance')}</text>
+        <text x={narrow ? 44 : 401} y={narrow ? 204 : 82}>{t('lesson.agent-setup-apis')}</text>
         <path d={narrow ? 'M284 58H306V291H160M150 228V291H160M160 291V315' : 'M139 112V173H320M500 112V173H320M320 173V202'} class="wire" marker-end={`url(#setup-arrow-${suffix})`} />
         <path d={narrow ? 'M126 324H194V377H126ZM137 337H183M137 349H183M137 361H164' : 'M286 211H354V264H286ZM297 224H343M297 236H343M297 248H324'} class="paper" />
-        <text x={w / 2} y={narrow ? 412 : 295} text-anchor="middle">One bounded agent task</text>
+        <text x={w / 2} y={narrow ? 412 : 295} text-anchor="middle">{t('lesson.agent-setup-task')}</text>
       </>}
 
       {kind === 'failure' && <>

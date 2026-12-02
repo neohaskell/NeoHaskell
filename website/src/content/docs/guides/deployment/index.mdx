@@ -22,16 +22,7 @@ The event directory survives the process. In this configuration, query rows live
 
 The application source and its dependency pins together identify the release. Keep `neo.json`, `cabal.project`, `flake.nix` and `flake.lock` with that source. In the project used here, the framework revision is `414602b9510a92dfac647bc68d6afadfb594502c`: `neo.json` records it, the two source-package tags in `cabal.project` select it, and the Nix input selects the same revision. Preserve the pins in your existing project rather than upgrading dependencies during deployment.
 
-Ask your agent to prepare the existing mug-shop composition for a local deployment check:
-
-```text wrap
-Preserve all deployed commands, events, queries and their tests.
-Keep the Web transport and the existing mug-shop Features.
-Use one persistent SimpleEventStore with an unused directory named
-.neo/deployment-events, and bind HTTP to 127.0.0.1:8080.
-Keep all other configuration and history untouched.
-Show me the focused App.hs changes before building.
-```
+In `src/App.hs`, configure the existing Web application for this local deployment check. Preserve deployed commands, events, queries, tests and dependency pins. Keep the existing Features.
 
 The directory name is an example you choose for this new exercise. If it already contains history, choose another unused directory. Moving to a different directory does not migrate an existing shop. For an actual release replacement, retain the existing configured directory and its contents.
 

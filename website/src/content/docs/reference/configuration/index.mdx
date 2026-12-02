@@ -78,7 +78,7 @@ An event-store factory receives the loaded configuration through `Application.wi
 
 ## Integration selection and argument ownership <a id="integrations" />
 
-Application startup loads the configuration before it parses integration selection. The selection parser reads the same process argument list; it does not remove its options before the configuration parser runs. This matters when reviewing a launch command with an agent: an option accepted by one parser can still be refused by another.
+Application startup loads the configuration before it parses integration selection. The selection parser reads the same process argument list; it does not remove its options before the configuration parser runs. When you write a launch command, an option accepted by one parser can still be refused by another.
 
 | Argument spelling | Owner and meaning |
 | --- | --- |

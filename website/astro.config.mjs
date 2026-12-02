@@ -25,7 +25,7 @@ export default defineConfig({
   markdown: { processor: unified({ remarkPlugins: [remarkStableHeadings] }) },
   integrations: [starlight({
     title: 'NeoHaskell',
-    description: 'An AI-first programming language for applications with clear behavior and recorded history.',
+    description: 'NeoHaskell is a programming language with an application framework built in.',
     logo: { src: './public/logo.svg', replacesTitle: false },
     favicon: '/logo.svg',
     social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/neohaskell/NeoHaskell' }],
@@ -35,10 +35,10 @@ export default defineConfig({
     components: { LanguageSelect: './src/components/DocsLanguagePicker.astro' },
     sidebar: [
       group('docs.start', ['introduction', 'introduction/history', 'learn', 'introduction/event-modeling']),
-      group('docs.first-project', ['getting-started/installation', 'getting-started/create-project', 'getting-started/run', 'getting-started/first-response', 'getting-started/project-files', 'getting-started', 'getting-started/troubleshooting']),
+      group('docs.first-project', ['getting-started/installation', 'getting-started/create-project', 'getting-started/run', 'getting-started/first-response', 'getting-started/project-files', 'getting-started/troubleshooting']),
       group('docs.tutorial', ['tutorial', 'tutorial/first-feature', 'tutorial/decide-orders', 'tutorial/stock-query', 'tutorial/http-orders', 'tutorial/test-behavior', 'tutorial/change-safely']),
       group('docs.guides', [
-        group('docs.guides.interfaces', ['guides/ai-workflow', 'guides/transports', 'guides/transports/mcp', 'guides/transports/cli']),
+        group('docs.guides.interfaces', ['guides/transports', 'guides/transports/cli', 'guides/transports/mcp', 'getting-started', 'guides/ai-workflow']),
         group('docs.guides.storage', ['guides/storage', 'guides/storage/query-rebuilds', 'guides/files', 'guides/files/generated-documents', 'guides/storage/erase-protected-values']),
         group('docs.guides.access', ['guides/authentication', 'guides/authorization', 'guides/authorization/query-access']),
         group('docs.guides.integrations', ['guides/integrations', 'guides/integrations/inbound-workers', 'guides/integrations/oauth-connections']),

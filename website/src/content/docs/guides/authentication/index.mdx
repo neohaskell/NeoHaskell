@@ -17,19 +17,9 @@ An identity provider signs tokens after a user signs in. OpenID Connect (OIDC) l
 
 Before changing the application, obtain the provider's HTTPS issuer URL and the audience configured for your API. The provider must issue signed JWT bearer tokens that the API can validate. This setup does not create a login screen or turn an opaque token into a JWT. The client signs in through the provider and obtains a token intended for this API.
 
-Ask your agent for a focused configuration change:
+Configure the existing application directly, keeping its transport, storage and Features. This example uses framework revision `414602b9510a92dfac647bc68d6afadfb594502c`, the tutorial's existing pin. Preserve deployed source and dependency pins.
 
-```text
-Configure OIDC authentication for the mug shop's HTTP transport.
-Use my provider's issuer URL and the audience registered for this API.
-Keep existing transport, storage and Feature registrations.
-Add a new signed-in command to inspect the authenticated subject.
-Preserve deployed commands, events and queries.
-Test valid, invalid, wrong-audience and absent tokens separately.
-Keep tokens out of logs, events and committed configuration.
-```
-
-In `App.hs`, import `Auth.Config` qualified as `AuthConfig`. The following excerpt belongs inside the existing `do` block that assembles the application:
+In `src/App.hs`, import `Auth.Config` qualified as `AuthConfig`. The following excerpt belongs inside the existing `do` block that assembles the application:
 
 ```haskell
 let authOverrides = AuthConfig.defaultOverrides {
@@ -37,29 +27,37 @@ let authOverrides = AuthConfig.defaultOverrides {
 }
 ```
 
-Add this step to the existing application pipeline before `Application.run`:
+Add this setting inside `EventModel.eventModel do`, before `EventModel.features`:
 
 ```haskell
-|> Application.withAuthOverrides @()
+EventModel.withAuthOverrides @()
      (\_ -> "https://identity.example.com") authOverrides
 ```
 
-Both strings are examples to replace. Use your provider's issuer URL instead of `https://identity.example.com`, and the exact API audience instead of `mug-shop-api`. `@()` selects a factory that does not need an application configuration value. For a configuration-dependent issuer, register your configuration with `Application.withConfig` and have the factory read its issuer field instead, as in [Runtime configuration](../../reference/configuration/).
+Both strings are examples to replace. Use your provider's issuer URL instead of `https://identity.example.com`, and the exact API audience instead of `mug-shop-api`. `@()` selects a factory that does not need an application configuration value. For a configuration-dependent issuer, register your configuration with `EventModel.withConfig` and have the factory read its issuer field instead, as in [Runtime configuration](../../reference/configuration/).
 
 `withAuth` uses default overrides, including no audience check. Setting `audience = Just ...` makes that intended recipient part of validation. Do not remove it to make a wrong-audience token pass. Discovery and key retrieval must also succeed; an unreachable or rejected issuer is a configuration problem to fix before checking requests. The [application authentication API](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/core/service/Service/Application.hs) supplies these two configuration builders.
 
 ## The identity a command receives
 
-The HTTP client sends the token in the `Authorization` header using the `Bearer` scheme. NeoHaskell verifies the token's signature, issuer and validity times, along with the audience when configured. It then constructs a `RequestContext` for the command. Inside a decision, inspect its `user` field:
+The HTTP client sends the token in the `Authorization` header using the `Bearer` scheme. NeoHaskell verifies the token's signature, issuer and validity times, along with the audience when configured. It then constructs a `RequestContext` for the command. The [complete caller inspection source](/examples/guides/inspect-caller.patch) adds four new files under `src/Caller/`. Save the linked patch in your project root and inspect it. From that directory, check and apply it:
 
-```haskell
-case ctx.user of
-  Nothing -> Decider.reject "Sign in to place an order"
-  Just user -> do
-    let ownerId = user.sub
+```sh
+git apply --check inspect-caller.patch
+git apply inspect-caller.patch
 ```
 
-This is a reading excerpt, not a complete decision. `ctx` is the decision's request context. The remaining signed-in branch uses `ownerId` when accepting the new order. Import `Service.Auth` for `RequestContext` and `UserClaims`, and retain the decision's normal entity and event handling. The subject, `user.sub`, comes from the verified token. An `ownerId` in a request body does not have that provenance.
+In `src/App.hs`, add `import Caller.Feature (callerFlow)` and add `callerFlow` inside the existing `EventModel.features do` block. Keep the existing registrations. Run `neo build` and `neo --ci test`, then restart the application.
+
+`InspectCaller` accepts an `inspectionId`, requires authenticated access, and records only `user.sub` in `CallerObserved`. Its decision also rejects a missing user. `CallerIdentity` exposes the recorded subject only to that subject. The command never records the bearer token or the raw claims. This is a disposable identity check, so use test identities and a fresh UUID.
+
+With a valid test token, POST `/commands/inspect-caller` with this body:
+
+```json
+{"inspectionId":"32ebf126-cc57-4ee2-9459-34e2a2645633"}
+```
+
+Then GET `/queries/caller-identity/32ebf126-cc57-4ee2-9459-34e2a2645633` with the same token. Once the asynchronous query has caught up, its `subject` must equal the provider's subject for that test user. Retry the read rather than the command if the row is still missing. A request-body owner field cannot substitute for this verified subject.
 
 The subject is an identifier within the trusted issuer. Email and display name are optional profile information, not substitutes for that identifier. The available fields are:
 

@@ -26,9 +26,18 @@ For this example, use a plain-text receipt so that the storage behavior can be i
 
 ## The authorized request
 
-Ask your agent to add a receipt Feature in a development copy of the mug shop:
+The [complete receipt source](/examples/guides/receipts.patch) supplies all seven modules under `src/Receipt/`, including the request event, stable rendering input, outbound worker, internal result command and owner-filtered query. It targets framework revision `414602b9510a92dfac647bc68d6afadfb594502c` from the tutorial.
 
-> Add a new receipt request command, event, outbound integration, and completion command. Preserve existing deployed definitions. Authorize the request, capture the authenticated user's ID as the owner, and record a stable document job key in the request event. Render a plain-text receipt from that recorded request. Use createFile, then emit the completion command with its returned reference. Register the new Feature and allow InternalTransport on the completion command so the integration can dispatch it. Make repeated completion safe. Add tests for successful completion and completion rejection, keeping the created file reference available for recovery.
+Save the linked patch in your development project root and inspect it. From that directory, check and apply it:
+
+```sh
+git apply --check receipts.patch
+git apply receipts.patch
+```
+
+Add `import Receipt.Feature (receiptFlow)` in `src/App.hs` and add `receiptFlow` inside its existing `EventModel.features do` block. Keep the existing Features, HTTP authentication and file configuration. `RecordReceipt` allows `InternalTransport`; the request and release commands allow Web only. Run `neo build` and `neo --ci test`, then restart the application.
+
+`RequestReceipt` captures the authenticated subject, document UUID and the exact plain-text rendering input. On a retry it requires that same text and reuses the recorded owner and UUID. `ReceiptOutbound` derives `receipt-v1-<document UUID>` from that recorded event, rather than inventing a key during execution. Completion accepts an identical reference without another completion event and rejects a conflicting reference.
 
 Use [Verify caller identity](../../authentication/) to configure authentication before working with personal receipts. The temporary-upload example used a shared anonymous owner; that setup cannot distinguish customers.
 
@@ -40,7 +49,7 @@ A key such as `receipt-order-42-revision-1` is an application-chosen example. It
 
 Keep the `EventModel.withFileUpload` configuration factory from [Upload and retrieve files](../). The existing `text/plain` allowlist permits our receipt. The application supplies file access to integration actions through `context.fileAccess`; without file configuration, that field is `Nothing`.
 
-The following excerpt belongs inside an `Integration.action`. It assumes qualified `Integration` and `Task` imports, an authorized event payload, rendered `receiptBytes`, and the application's new `RecordReceipt` command. These domain names are yours to define; the file-access API is supplied by NeoHaskell.
+The following excerpt belongs inside an `Integration.action`. The complete source uses `ReceiptRequested` for the recorded input, `Text.toBytes` to render it, and `Receipt.RecordReceipt` for completion. The handler matches `ReceiptRequested identifier owner content _` before this operation. Use the complete source for its imports and surrounding declarations.
 
 ```haskell
 files <- case context.fileAccess of
@@ -48,19 +57,19 @@ files <- case context.fileAccess of
     (Integration.ValidationError "File storage is not configured")
   Just access -> Task.yield access
 
-fileRef <- files.createFile Integration.CreateFileRequest {
-  owner = payload.ownerId,
-  creationKey = payload.documentJobKey,
+ref <- files.createFile Integration.CreateFileRequest {
+  owner = owner,
+  creationKey = Text.joinWith "-" ["receipt", "v1", Uuid.toText identifier],
   filename = "receipt.txt",
   contentType = "text/plain",
-  content = receiptBytes
+  content = Text.toBytes content
 }
   |> Task.mapError
     (\_ -> Integration.UnexpectedError "Receipt storage failed")
 
 Integration.emitCommand RecordReceipt {
-  documentId = payload.documentId,
-  fileRef = fileRef
+  documentId = identifier,
+  fileRef = ref
 }
 ```
 
@@ -70,7 +79,19 @@ The request's bytes, size, owner, job key, and metadata are checked before creat
 
 ## What a retry preserves
 
-Run the job once, keep its returned reference, then run it again with the same owner, key, metadata, and bytes. Both attempts return the same reference. Download it through `GET /files/<reference>` using the owner's authenticated identity and compare its bytes with the generated receipt. A different signed-in user is denied access even with the reference.
+Use an authenticated HTTP client to POST `/commands/request-receipt` with this body. The UUID is a fresh example value; use a different UUID if it already exists in your history.
+
+```json
+{
+  "documentId": "4f1943ac-4512-4c61-a553-6618f2be4d9e",
+  "receiptText": "Receipt revision 1: one ceramic mug.\n",
+  "holdCompletion": false
+}
+```
+
+Read `/queries/receipt-status/4f1943ac-4512-4c61-a553-6618f2be4d9e` with the same token until `fileRef` contains a value. Keep that reference, then submit the identical request again and read the row again. The reference stays the same. Download `GET /files/<reference>` with the owner's token and compare its bytes with `receiptText`, including the final newline. A different signed-in user is denied access even with the reference.
+
+The response to `RequestReceipt` establishes that the request event was accepted. The later query reference establishes that the internal completion was accepted. If the row has not caught up, repeat the read rather than creating a different job.
 
 A completed job preserves the first completed document. The retry cases differ in a way that matters when a renderer changes:
 
@@ -88,7 +109,9 @@ This makes a stable rendering input important. Record the receipt's business inp
 
 ## Recovery and durable storage
 
-Test the failure between creating the file and accepting the completion command. Once the receiving command's required conditions are satisfied, rerun the same job with its original inputs. Preserve the deployed command definition; recovery is not an instruction to weaken its decision. It should recover the retained reference and record completion. Inspect the query or event that exposes completion as well as the downloaded bytes: file creation alone does not prove that the business operation completed.
+For a controlled completion failure, request a second fresh document UUID with `holdCompletion = true`. The outbound action can create its retained file, but `RecordReceipt` rejects with `Receipt completion is held`. Confirm that result in the runtime's command output and that `ReceiptStatus.fileRef` is still empty. A missing query reference alone does not establish that creation succeeded.
+
+As the same owner, POST `/commands/release-receipt-completion` with `{"documentId":"SECOND_DOCUMENT_UUID"}`, replacing that value with the second job's UUID. This records the release without changing the deployed decision. Resubmit the original request with its original text. Its recorded job key recovers the retained file, and the now-eligible internal result records completion. Read the resulting reference and download the original bytes. Another owner must be unable to release or retry the job.
 
 An abandoned job can leave a retained file without a completed receipt record. Reconcile those jobs explicitly in the application or operational process. Pending-upload cleanup does not remove retained documents, and `createFile` adds no file-deletion API.
 

@@ -19,32 +19,9 @@ Suppose a new query, `OwnedOrderSummary`, contains an order identifier, `ownerId
 
 The original mug-shop stock query does not establish customer ownership. If your application has no owned-order flow, add a separately named flow that records it. Preserve deployed definitions and retained history, following [Add a feature safely](../../../tutorial/change-safely/). A new visibility policy needs a new query identity rather than an edit beneath an existing deployed query.
 
-Ask your agent for this bounded implementation:
+Apply the [complete owned-order source](/examples/guides/owned-orders.patch) and the `ownedOrderFlow` registration from [Authorize a command](../) before continuing. That source includes the complete `src/OwnedOrder/Query.hs`, its `OwnedOrderSummary` record, and the replacement-style `QueryOf` implementation. If you already applied that patch, do not apply it again.
 
-<div className="query-agent-prompt">
-
-```text
-Add a new OwnedOrderSummary query and Feature for owned mug
-orders.
-Use ownership recorded by the accepted creation event, never a
-read parameter.
-If ownership is not recorded yet, add a separately named owned-
-order flow.
-Declare authenticatedAccess and ownerOnly on the query before
-its generator.
-Register the new Feature alongside the existing application
-Features.
-Preserve deployed commands, events, queries and retained
-history.
-Test collection, by-ID and paginated reads as two owners and
-anonymously.
-Keep HTTP authentication and the intended API audience
-configured.
-```
-
-</div>
-
-The following excerpts show the policy to inspect in that new query module. They assume your agent supplies the query record and the event-to-query logic that maintains it.
+The Feature subscribes the query to `OwnedOrderEvent`, the new flow's complete event type. Creation supplies the verified owner and delivery note; dispatch and cancellation replace the status from rebuilt entity state. The query never obtains ownership from a read parameter. Its source uses framework revision `414602b9510a92dfac647bc68d6afadfb594502c`.
 
 ## Two checks with different inputs
 
@@ -58,7 +35,7 @@ canView :: Maybe UserClaims -> OwnedOrderSummary -> Maybe AccessError
 canView = AccessControl.ownerOnly (.ownerId)
 ```
 
-For example, `deriveQuery ''OwnedOrderSummary [''OwnedOrderEntity]` names the new query and its source entity. Here `OwnedOrderEntity` stands for the owner-bearing entity your agent defines. The query generator requires both functions and connects them to the endpoint. In each function, a result of `Nothing` allows access and `Just` an access error denies it. The input `Nothing` means an anonymous caller. `authenticatedAccess` rejects that caller before fetching any rows.
+For example, `deriveQuery ''OwnedOrderSummary [''OwnedOrderEntity]` names the new query and its source entity. `OwnedOrderEntity` is the complete owner-bearing model in `src/OwnedOrder/Core.hs`. The query generator requires both functions and connects them to the endpoint. In each function, a result of `Nothing` allows access and `Just` an access error denies it. The input `Nothing` means an anonymous caller. `authenticatedAccess` rejects that caller before fetching any rows.
 
 `ownerOnly` receives one stored row and compares its `ownerId` with the verified caller's `sub`. The comparison is exact. Here ownership is scoped to the configured issuer, as discussed in [Verify caller identity](../../authentication/). A different authenticated customer passes `canAccess` but fails `canView` for this row.
 

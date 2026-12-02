@@ -17,22 +17,31 @@ Use a new command named `CancelOwnedOrder`, with an `orderId` identifying the or
 
 The example assumes an order entity whose accepted creation event records `ownerId` from the verified caller's `user.sub`. That value becomes part of the reconstructed order state. A caller-supplied `ownerId` is not evidence of ownership, and the cancellation command does not need one. If your existing order history never recorded an owner, define a new owned-order flow rather than guessing ownership for old orders.
 
-Ask your agent to implement this bounded change:
+The [complete owned-order source](/examples/guides/owned-orders.patch) supplies the prerequisite order model and the complete creation, dispatch, cancellation, query and Feature modules. It targets the tutorial's framework pin `414602b9510a92dfac647bc68d6afadfb594502c`. These are new definitions under `src/OwnedOrder/`; they do not assign owners to old shop history.
 
-```text
-Add a new CancelOwnedOrder command and Feature slice for owned mug orders.
-If no owned-order flow exists, add a separately named creation flow that
-records the verified subject in a new creation event. Preserve old history.
-Require authenticated access and compare the verified subject with the
-order's recorded owner inside the decision. Reject missing users,
-missing orders, other owners and orders already dispatched or cancelled.
-Record the accepted cancellation and restore stock through the existing
-modeled workflow. Preserve deployed commands, events and queries.
-Keep OIDC configured with the intended API audience.
-Test gate rejection separately from decision rejection and acceptance.
+Save the linked patch in your project root and inspect it. From that directory, check and apply it:
+
+```sh
+git apply --check owned-orders.patch
+git apply owned-orders.patch
 ```
 
-The snippets below are focused excerpts for reviewing that implementation. Your agent supplies the complete command, entity, event and Feature declarations appropriate to the application's order model. Retain the existing registrations and add the new Feature and HTTP command transport; do not replace the application's configuration wholesale.
+Add `import OwnedOrder.Feature (ownedOrderFlow)` to `src/App.hs`. Add `ownedOrderFlow` to its existing `EventModel.features do` block, retaining all other Features and the authenticated Web transport. Run `neo build` and `neo --ci test`, then restart.
+
+`CreateOwnedOrder` accepts `orderId` and `deliveryNote`. Its accepted event records the verified subject as `ownerId`. `DispatchOwnedOrder` and `CancelOwnedOrder` each accept only `orderId`, check ownership, and permit a change only from `placed`. The new `OwnedOrderSummary` query makes the resulting state visible only to its owner.
+
+With a disposable owner's valid token, POST `/commands/create-owned-order` with:
+
+```json
+{
+  "orderId": "60ef3791-f468-46b6-9aa4-085c1aece7f1",
+  "deliveryNote": "Leave at reception"
+}
+```
+
+Use a fresh UUID if that order already exists. Read `/queries/owned-order-summary/60ef3791-f468-46b6-9aa4-085c1aece7f1` with the same token until its status is `placed`. POST `/commands/cancel-owned-order` with only `{"orderId":"60ef3791-f468-46b6-9aa4-085c1aece7f1"}` to test cancellation. For the dispatched-order case, create another fresh order, then POST its `orderId` to `/commands/dispatch-owned-order` before attempting cancellation. Keep each token in the `Authorization: Bearer ...` header.
+
+This isolated order model demonstrates authorization. It does not deduct or restore mugs in the original shop stream. A stock-restoration workflow needs its own separately named command and event connection. Keep that business effect separate from evidence that cancellation was authorized and recorded.
 
 ## The access gate sees claims
 
@@ -58,7 +67,7 @@ canAccess = AccessControl.requirePermission "orders:cancel"
 
 ## The decision sees the order
 
-The decision receives the command, the current order and a `RequestContext`. Import `RequestContext` and `UserClaims` with their fields from `Service.Auth`, and use `Decider` qualified for rejection. This opening excerpt checks identity and ownership before the remaining cancellation conditions:
+The decision receives the command, the current order and a `RequestContext`. Import `RequestContext` and `UserClaims` with their fields from `Service.Auth`, and use `Decider` qualified for rejection. The complete decision checks identity and ownership before the remaining cancellation conditions:
 
 ```haskell
 decide command maybeOrder ctx =
@@ -68,16 +77,18 @@ decide command maybeOrder ctx =
     (Just order, Just user) ->
       if order.ownerId != user.sub
         then Decider.reject "This order belongs to another customer"
-        else decideCancellation command order
+        else if order.status != "placed"
+          then Decider.reject "Order is already dispatched or cancelled"
+          else Decider.acceptExisting [OwnedOrderCancelled command.orderId]
 ```
 
-Here `decideCancellation` is an application helper your agent defines in the new slice. It rejects dispatched or already cancelled orders and accepts the cancellation event only for an eligible order. The ownership check does not replace those business conditions. Review the complete decision so that every accepting path passes through the owner check.
+The full module and its imports are in `src/OwnedOrder/Commands/CancelOwnedOrder.hs`. The ownership check does not replace those business conditions. Review the complete decision so that every accepting path passes through the owner check.
 
 The comparison uses the owner reconstructed from accepted events and the subject supplied in the verified context. Changing `orderId` selects another order, but does not change the caller's subject. A different owner reaches the decision and is rejected there, with no cancellation event appended. That business rejection is distinct from the gate's typed 401 or 403 access errors.
 
 ## Trusted calls still face the decision
 
-Keep `Application.withAuth` or `Application.withAuthOverrides` enabled on the HTTP application, including its audience configuration. Without it, the Web transport constructs a trusted context and skips the command access gate. Declaring `canAccess` alone does not enable token verification or protect an HTTP deployment.
+Keep `EventModel.withAuth` or `EventModel.withAuthOverrides` enabled on the HTTP application, including its audience configuration. Without it, the Web transport constructs a trusted context and skips the command access gate. Declaring `canAccess` alone does not enable token verification or protect an HTTP deployment.
 
 Trusted local and internal command execution also bypasses that gate. This is an execution authority, not a signed-in customer identity. A trusted context can have `user = Nothing`; the ownership decision above rejects it. Do not add a `trustedBypass` exception to the owner comparison merely to make a background caller succeed. If the application needs a system cancellation, model a separate command with its own narrowly defined conditions.
 
@@ -98,7 +109,7 @@ A passing decision test alone cannot prove that the transport runs the access ga
 
 For the gate test, submit an anonymous HTTP request to the auth-enabled application. Assert 401, verify the decision was not invoked in the executor test, and verify that the event stream did not grow. For a permission-based variant, repeat with a valid token lacking the required permission and expect 403. Keep these tests separate from a bad-signature token test, which exercises authentication before the gate.
 
-For ownership, create an eligible order as one customer, then submit its identifier with another customer's valid token. Check the decision rejection and unchanged history. Finally cancel a fresh eligible order as its actual owner and verify the cancellation event and resulting stock answer. Allow the asynchronously maintained query to catch up; an accepted HTTP response alone does not prove the query has updated.
+For ownership, create an eligible order as one customer, then submit its identifier with another customer's valid token. Check the decision rejection and unchanged history. Finally cancel a fresh eligible order as its actual owner and verify the cancellation event and the `cancelled` status in `OwnedOrderSummary`. Allow the asynchronously maintained query to catch up; an accepted HTTP response alone does not prove the query has updated.
 
 Exercise a trusted local call with no user as a separate case. The gate should be bypassed and this decision should still reject it. That test protects the distinction between trusted execution and authenticated ownership. Keep dispatched-order and repeated-cancellation cases too, so authorization does not accidentally remove the shop's existing promises.
 

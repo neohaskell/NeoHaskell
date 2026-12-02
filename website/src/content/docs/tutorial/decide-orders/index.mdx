@@ -8,6 +8,8 @@ prev: true
 next: true
 ---
 
+import { Code } from '@astrojs/starlight/components';
+import tutorialPatch from '../../../../examples/tutorial/02-decide-orders.patch?raw';
 import TutorialMechanisms from '@components/learn/TutorialMechanisms.astro';
 
 The shop can accept an order as long as it has a mug left. With one mug available, it accepts the order and commits the last mug. With zero, the same request gets a sold-out reply. We'll put that rule in a command and check the shop's recorded history after each attempt.
@@ -20,19 +22,29 @@ The shop in this tutorial has not been deployed yet. Once a command, event or qu
 
 ## Which shop receives the order?
 
-An order needs to identify the shop whose stock it will use. Since every order is for one mug, the command carries just that shop's identifier. Give your agent this task from the project root.
+An order needs to identify the shop whose stock it will use. Since every order is for one mug, the command carries just that shop's identifier.
 
-```text wrap
-Follow the project's active NeoHaskell guidance. Add internal PlaceOrder under src/Shop/Commands/. Use the existing shop ID as entityId and return it in Just from getEntityId.
+Create `src/Shop/Commands/PlaceOrder.hs` and add its slice to `src/Shop/Feature.hs` with this patch. `tests/Shop/PlaceOrderSpec.hs` runs real commands against one fresh store and compares exact recorded payloads after each order and rejection.
 
-Reject a missing shop with "Shop not found". With stock above zero, accept and record one OrderPlaced for that shop. At zero, reject with "Sold out".
+<a href="/examples/tutorial/02-decide-orders.patch" download>Download 02-decide-orders.patch</a> and save it in the project root. Inspect the complete patch below, then apply it from that directory.
 
-Wire PlaceOrder to OrderPlaced in Shop/Feature.hs. Keep Counter working. Leave the stock query and shop HTTP for later.
-
-In a fresh test store, run OpenShop, place three orders, then try a fourth and an order for an unopened shop. Check each result and read back the recorded history after each attempt. Run neo test.
+```sh
+git apply --check 02-decide-orders.patch
+git apply 02-decide-orders.patch
+git add src tests
+neo test
 ```
 
-Start your source review in `src/Shop/Commands/PlaceOrder.hs`. These two declarations describe the command's data and where NeoHaskell should look up the shop.
+`git add src tests` makes the new source visible to the Git-based Nix project. It stages the files without committing them. `git apply --check` checks the expected starting files without changing them. If it reports a mismatch, compare the named file with the preceding lesson before applying the patch. Keep your dependency pin and unrelated changes.
+
+<details>
+<summary>Complete PlaceOrder module, registration, and stored-command test</summary>
+
+<Code code={tutorialPatch} lang="diff" />
+
+</details>
+
+Start reading the new source in `src/Shop/Commands/PlaceOrder.hs`. These two declarations describe the command's data and where NeoHaskell should look up the shop.
 
 ```haskell wrap
 data PlaceOrder = PlaceOrder {
@@ -78,3 +90,5 @@ With the project model saved as `event-model.json`, run `neo inspect sync` from 
 In the test, use the same store and shop ID for the opening and all four order attempts. After the opening, the history contains one `ShopOpened` with three mugs. The first three attempts each add one `OrderPlaced`. The third attempts to buy the last mug, so its acceptance brings the count to zero.
 
 On the fourth attempt, check for the `Sold out` reply and compare the recorded history with the history just after the third order. It should still contain the opening event and exactly three `OrderPlaced` events. An order using a different UUID that was never opened should return `Shop not found` and leave the same history intact. Both rejections are replies to the caller and record no events.
+
+The patch registers the stored-command test in `tests/Spec.hs`. Each test module exports `spec`, and that entrypoint runs Counter and Shop together. The test expects one opening payload followed by one, two, then three exact order payloads. Both rejected attempts preserve that saved array. The unopened identifier also remains absent from the entity fetcher.

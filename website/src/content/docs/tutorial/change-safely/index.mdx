@@ -10,6 +10,8 @@ prev: true
 next: true
 ---
 
+import { Code } from '@astrojs/starlight/components';
+import tutorialPatch from '../../../../examples/tutorial/06-change-safely.patch?raw';
 import DeployedContracts from "@components/learn/DeployedContracts.astro";
 
 Imagine the mug shop from [Test shop behavior](../test-behavior/) has been deployed. Customers can order its final mug through `PlaceOrder`. Other programs may already call that command, and its accepted `OrderPlaced` events are part of the shop's history. Those callers and facts now depend on the behavior we shipped.
@@ -28,7 +30,14 @@ Freezing `OrderPlaced` keeps its reader available for those records. If a new re
 
 ## Freezing the deployed shop
 
-Start from the tested shop before the reserve policy exists. Save and review the current work first. From the project root, freeze its domain files:
+Start from the tested shop before the reserve policy exists. Save and review the current work first. Commit the tested tutorial project before recording the deployed baseline.
+
+```sh
+git add .
+git commit -m "Add the tested mug shop"
+```
+
+From the project root, freeze its domain files:
 
 ```sh wrap
 neo lock --all
@@ -36,7 +45,7 @@ neo lock --all
 
 Neo discovers files beneath `Commands`, `Events`, and `Queries`, records their paths in `.locked-files`, and creates a local Git commit containing the manifest and those files. Review that commit as the deployed baseline. Keep the manifest in version control. Locking is an explicit preparation step; imagining a deployment does not run it for you.
 
-The build now protects that baseline. If an agent changes the acceptance condition in the locked `src/Shop/Commands/PlaceOrder.hs`, running:
+The build now protects that baseline. If you change the acceptance condition in the locked `src/Shop/Commands/PlaceOrder.hs`, running:
 
 ```sh wrap
 neo build
@@ -57,17 +66,25 @@ The existing `PlaceOrder` continues to accept the final mug. The new command, `P
 | 0 | Sold out | Sold out |
 | No shop | Shop not found | Shop not found |
 
-Ask your agent to add the feature, after reading the project's active guidance:
+The patch adds the complete `src/Shop/Commands/PlaceOnlineOrder.hs` and `src/Shop/OnlineFeature.hs`. It renames the command type, module, exported names, `EntityOf`, `TransportsOf`, and marker to `PlaceOnlineOrder`. The new command still uses `ShopEntity`, `OrderPlaced`, and `WebTransport`. In App, it imports `Shop.OnlineFeature (onlineShopFlow)` and adds `onlineShopFlow` after `shopFlow`. It adds separate decision and stored-command specs plus `tests/integration/online-orders.hurl`. No locked source or existing test changes.
 
-```text wrap
-The tested mug shop has been deployed and its Commands, Events and Queries are locked. Preserve every locked file byte-for-byte, including PlaceOrder and its existing tests and public behavior.
+<a href="/examples/tutorial/06-change-safely.patch" download>Download 06-change-safely.patch</a> and save it in the project root. Inspect the complete patch below, then apply it from that directory.
 
-Create src/Shop/Commands/PlaceOnlineOrder.hs with a distinct PlaceOnlineOrder command. Copy the relevant existing command structure into this new module. It acts on ShopEntity and accepts exactly one existing OrderPlaced event at stock 3 or 2. At stock 1 reject with Reserved for in-person sales; preserve Sold out at zero and Shop not found for a missing shop. Permit WebTransport for this new command.
-
-Create a separate Shop.OnlineFeature with an onlineShopFlow and a new command slice. Register it alongside counterFlow and shopFlow in App.hs. Reuse the existing event and query unchanged. Add separate tests for the new command; retain checks that deployed PlaceOrder still accepts the final mug. Preserve historical replay 0,3,2,1,0 and unchanged history after rejection.
-
-Verify the new /commands/place-online-order route and asynchronous stock 3,2,1, followed by reserve rejection without another event. Keep /commands/place-order unchanged. Run neo build and neo --ci test. Show the added code, unchanged locked files, actual results and any skipped checks.
+```sh
+git apply --check 06-change-safely.patch
+git apply 06-change-safely.patch
+git add src tests
+neo test
 ```
+
+`git add src tests` makes the new source visible to the Git-based Nix project. It stages the files without committing them. `git apply --check` checks the expected starting files without changing them. If it reports a mismatch, compare the named file with the preceding lesson before applying the patch. Keep your dependency pin and unrelated changes.
+
+<details>
+<summary>Complete online command, separate feature, tests, and HTTP scenario</summary>
+
+<Code code={tutorialPatch} lang="diff" />
+
+</details>
 
 Copying a small feature gives the new behavior its own place to evolve. We deliberately accept this duplication instead of adding a condition to the deployed command or changing a shared helper beneath it. [Model the whole process](../../introduction/event-modeling/#keep-growth-close-to-linear) explains the aim: comparable additions should require comparable work without reopening earlier slices.
 
@@ -88,9 +105,9 @@ if shop.availableMugs <= 0
       "Reserved for in-person sales"
 ```
 
-The two conditions distinguish an empty shop from its reserved final mug. A rejection records no event, so we need no new event shape and no change to stock replay or `AvailableStock`. The omitted `Nothing` branch still returns `Shop not found`.
+The two conditions distinguish an empty shop from its reserved final mug. A rejection records no event, so we need no new event shape and no change to stock replay or `AvailableStock`. The complete module above also supplies the `Nothing` branch returning `Shop not found`.
 
-The new feature connects that command to its existing event. This excerpt belongs in `src/Shop/OnlineFeature.hs`, with the appropriate module declaration and imports:
+The new feature connects that command to its existing event. The complete `src/Shop/OnlineFeature.hs` above includes its imports and this declaration:
 
 ```haskell wrap
 onlineShopFlow :: FeatureAction
@@ -131,7 +148,7 @@ Replay applies recorded facts without asking the new command to approve them aga
 
 ## Checking both behaviors
 
-Run `neo build` to check the locked files and compile the addition, then `neo --ci test` for behavior. Keep the old command's tests and add the new policy's cases beside them. At stock one, the old command must accept while the new one rejects. Both should preserve the original sold-out and missing-shop replies. Check exact accepted event payloads and verify that rejection adds no event.
+Run `neo build` to check the locked files and compile the addition, then `neo --ci test` for behavior. Keep the old command's tests. The patch adds the new policy's cases beside them. At stock one, the old command must accept while the new one rejects. Both should preserve the original sold-out and missing-shop replies. Check exact accepted event payloads and verify that rejection adds no event.
 
 Use the running application's built-in documentation, introduced in [Place an order over HTTP](../http-orders/), to open a fresh shop with an unused identifier. Send two requests to **place-online-order**, using that shop identifier. Its stock query should settle at one. A third online request returns `Reserved for in-person sales`; repeating it must leave both history and stock unchanged. Verify the old route's last-mug acceptance on a separate shop so the two checks do not consume each other's stock.
 

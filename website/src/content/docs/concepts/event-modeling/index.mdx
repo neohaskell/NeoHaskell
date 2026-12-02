@@ -74,6 +74,6 @@ This distinction matters in the mug shop. An order can be accepted before a ship
 
 The application composes exported feature actions through `features` in its Event Model. NeoHaskell walks their chapters and slices to register command services, queries and integrations. Chapter order organizes that declaration; it is not a scheduler that runs each slice in turn.
 
-When reviewing an agent's change, trace one responsibility from its slice to its implementation. For a command, check the entity, decision and produced events. For a query, check both its event subscriptions and its `combine` logic. Then check the connection between them, rather than treating a complete-looking tree as proof of correct behavior.
+When reviewing a change, trace one responsibility from its slice to its implementation. For a command, check the entity, decision and produced events. For a query, check both its event subscriptions and its `combine` logic. Then check the connection between them, rather than treating a complete-looking tree as proof of correct behavior.
 
 [Find your project files](/getting-started/project-files/) shows how to explore the starter in the native IDE. Its model helps locate discovered commands, events and queries; the source declaration remains the place to check the exact feature and chapter grouping. [Create the shop feature](/tutorial/first-feature/) builds the corresponding structure for the mug shop, and [Event models and features](/reference/framework/) provides the declaration reference.

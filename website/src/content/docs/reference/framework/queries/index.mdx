@@ -74,7 +74,7 @@ Define `canAccess` and `canView` before `deriveQuery`. The helper wires them to 
 
 The starter keeps `CounterView` in `src/<YourApp>/Counter/Queries/CounterView.hs`. It contains `counterId`, `label` and `value`, declares public access and row visibility, and derives a query over `CounterEntity`. Its handwritten `QueryOf CounterEntity CounterView` selects `entity.counterId` and replaces all three fields from the current entity. This is the same replacement pattern as the stock answer.
 
-The Counter feature registers the query slice and its event subscriptions. The declaration supplies the events that trigger projection work; merely defining a row type does not run a subscriber. [Event models and features](../) explains `query`, `readsFrom` and `onEvent`. When reviewing an agent's query change, inspect the row key, whether `combine` replaces or accumulates data, and which events trigger it. Deployed query definitions remain frozen; [Add a feature safely](../../../tutorial/change-safely/) covers new behavior under a new identity.
+The Counter feature registers the query slice and its event subscriptions. The declaration supplies the events that trigger projection work; merely defining a row type does not run a subscriber. [Event models and features](../) explains `query`, `readsFrom` and `onEvent`. When reviewing a query change, inspect the row key, whether `combine` replaces or accumulates data, and which events trigger it. Deployed query definitions remain frozen; [Add a feature safely](../../../tutorial/change-safely/) covers new behavior under a new identity.
 
 ## NeoQL filtering <a id="neoql" />
 

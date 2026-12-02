@@ -125,7 +125,7 @@ Here `%20` encodes a space and `%3D%3D` encodes `==`. Filtering changes which an
 
 The built-in documentation calls the API on its own origin. A frontend served from another origin, such as `http://127.0.0.1:3000`, needs the API to permit browser access. An origin includes the scheme, host and port; `localhost` and `127.0.0.1` are different hosts.
 
-Give your agent a bounded task: configure the Web transport for your frontend's exact origin, preserve all Features and shop decisions, and verify both an allowed and an unlisted origin. In `src/App.hs`, the transport registration can become:
+In `src/App.hs`, replace the existing Web registration with the following configuration. Preserve the existing Features and shop decisions.
 
 ```haskell wrap
 EventModel.withTransport WebTransport.server
@@ -137,6 +137,6 @@ EventModel.withCors @() (\_ -> WebTransport.CorsConfig {
 })
 ```
 
-This excerpt uses the existing qualified `WebTransport` import and `Just`, already available through `Core`. `withCors` configures browser access for the application. The `@()` and `\_` select a fixed configuration without reading application settings. The origin is an example frontend address; replace it with the address your browser actually loads. The methods and headers permit JSON requests and the browser's preliminary OPTIONS request. `maxAge` lets the browser cache that permission for 600 seconds. Restart the application, then inspect the frontend request in your browser's network tools for its response and CORS headers.
+This excerpt uses the existing qualified `WebTransport` import and `Just`, already available through `Core`. `withCors` configures browser access for the application. The `@()` and `\_` select a fixed configuration without reading application settings. The origin is an example frontend address; replace it with the address your browser actually loads. The methods and headers permit JSON requests and the browser's preliminary OPTIONS request. `maxAge` lets the browser cache that permission for 600 seconds. Restart the application, then inspect the frontend request in your browser's network tools for its response and CORS headers. A request from `http://127.0.0.1:3000` receives an `Access-Control-Allow-Origin` value matching that origin. Repeat from an unlisted frontend origin and check that this permission header is absent. Keep the command and request body identical between these origin checks.
 
 CORS controls browser permission to read responses across origins. It doesn't identify a caller or stop a separate HTTP client from sending requests. The shop query currently uses public access, and opening a shop is still a public setup command. Before exposing this interface to untrusted callers, configure [Verify caller identity](../authentication/) and decide who may open shops, place orders and read stock.

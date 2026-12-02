@@ -104,7 +104,7 @@ optionalQuantity input =
 
 ## Handling the answer <a id="withDefault" />
 
-At the caller, a `case` can preserve the distinction long enough to choose a useful response. Ask your AI agent to keep the typed result through validation, then inspect the point where the caller handles each error.
+At the caller, a `case` can preserve the distinction long enough to choose a useful response. Keep the typed result through validation. At the caller, handle each error according to what the user can do about it.
 
 ```haskell
 quantityMessage :: QuantityError -> Text

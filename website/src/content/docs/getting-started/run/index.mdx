@@ -18,9 +18,9 @@ Counter includes a documentation site where you can explore its commands and que
 
 ## The first run <a id="the-first-run" />
 
-The commands on this page run from the project root, the `my-neo-app` directory containing `neo.json`. If you've kept the terminal from the creation page open, you're already there. You can start Counter yourself or ask your agent to start it. Choose one route so that only one copy is running.
+The commands on this page run from the project root, the `my-neo-app` directory containing `neo.json`. If you've kept the terminal from the creation page open, you're already there.
 
-To start it yourself, run:
+To start Counter, run:
 
 ```sh
 neo run
@@ -30,11 +30,7 @@ Neo builds the application and starts it. On the first run, it uses Nix to prepa
 
 You don't need to run `neo build` first or enter a separate Nix environment. `neo run` builds what it needs before starting the application.
 
-If your agent is starting Counter instead, ask it to use `neo run --ci`. This gives it plain output instead of Neo's interactive display:
-
-> Run the unchanged Counter application from this project's root with `neo run --ci`. Keep it running and check that its built-in documentation opens at `http://127.0.0.1:8080/docs`. Don't change the source or dependency pin to make it start.
-
-The `--ci` option changes Neo's presentation. It doesn't turn the application into a background process or stop it after startup.
+For plain terminal output, use `neo run --ci`. The option changes Neo's presentation. It doesn't turn the application into a background process or stop it after startup.
 
 ## The application's documentation <a id="the-applications-documentation" />
 
