@@ -1,0 +1,17 @@
+---
+title: "Appeler un service externe"
+description: "Plan de page. Comment réaliser un effet externe après une décision ?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plan de page <a id="page-plan" />
+
+Cette page reliera un événement accepté à un gestionnaire sortant typé, effectuera un appel HTTP et transformera la réponse du fournisseur en commande de suivi. Des traces de réussite et d’échec montreront la frontière entre une décision pure et un effet externe. L’exemple utilisera une clé d’idempotence et expliquera les paramètres distincts de nouvelle tentative HTTP et de répartiteur, sans promettre de livraison durable ni d’exécution exactement une fois.

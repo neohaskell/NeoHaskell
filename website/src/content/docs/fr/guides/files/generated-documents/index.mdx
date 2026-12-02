@@ -1,0 +1,17 @@
+---
+title: "Générer un document"
+description: "Plan de page. Comment conserver un fichier généré par le serveur pour son propriétaire ?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plan de page <a id="page-plan" />
+
+Cette page suivra une demande de document jusqu’à un gestionnaire sortant qui génère des octets, stocke un fichier conservé appartenant à un utilisateur et émet une commande qui enregistre sa référence. Un exemple de nouvelle tentative réutilisera une clé de création stable et comparera un contenu identique à une tentative conflictuelle. Le diagramme distinguera les documents conservés des téléversements en attente et montrera pourquoi le répertoire des fichiers binaires et les métadonnées des fichiers doivent tous deux être stockés durablement.

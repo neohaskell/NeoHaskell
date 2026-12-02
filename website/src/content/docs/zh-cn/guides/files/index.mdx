@@ -1,0 +1,17 @@
+---
+title: "上传和获取文件"
+description: "页面计划。如何附加用户文件并限制文件获取权限？"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## 页面计划 <a id="page-plan" />
+
+本页将配置文件元数据和 blob 存储、上传文档、把文件引用附加到命令，并以所有者身份获取文件。时序图会区分待处理上传、已确认附件、过期状态和缺失的 blob。配对请求将展示允许和拒绝获取的情况；持久化说明会分别处理文件字节、所有权元数据和应用事件。

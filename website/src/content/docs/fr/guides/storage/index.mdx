@@ -1,0 +1,17 @@
+---
+title: "Conserver les événements après un redémarrage"
+description: "Plan de page. Comment conserver l’historique enregistré de l’application lorsque le processus s’arrête ?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plan de page <a id="page-plan" />
+
+Cette page remplacera la configuration en mémoire du projet de départ par un magasin d’événements persistant et vérifiera le même comportement enregistré avant et après un redémarrage. Une comparaison distinguera la persistance sur disque de `SimpleEventStore` de la configuration PostgreSQL, tandis qu’un diagramme séparera l’historique des événements de l’état dérivé des requêtes. L’exemple utilisera une configuration complète correspondant à la révision choisie du framework et expliquera quels chemins de stockage ou volumes de base de données doivent être conservés.

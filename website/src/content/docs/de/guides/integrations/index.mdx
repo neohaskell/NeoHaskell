@@ -1,0 +1,17 @@
+---
+title: "Externen Dienst aufrufen"
+description: "Seitenplan. Wie führe ich nach einer Entscheidung einen externen Effekt aus?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Seitenplan <a id="page-plan" />
+
+Diese Seite verbindet ein angenommenes Ereignis mit einem typisierten ausgehenden Handler, führt einen HTTP-Aufruf aus und wandelt die Antwort des Anbieters in ein Folgekommando um. Erfolgs- und Fehlerabläufe zeigen die Grenze zwischen einer reinen Entscheidung und einem externen Effekt. Das Beispiel verwendet einen Idempotenzschlüssel und erklärt die getrennten Wiederholungseinstellungen für HTTP und Dispatcher, ohne dauerhafte Zustellung oder genau-einmalige Ausführung zu versprechen.

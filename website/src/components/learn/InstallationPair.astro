@@ -1,0 +1,23 @@
+<div class="installation-pair" role="img" aria-label="For release 0.18.1, the expected output is neo 0.18.1 and neoctl 0.18.1 on separate lines.">
+  <div class="release">Selected release <code>0.18.1</code></div>
+  <div class="connection" aria-hidden="true"></div>
+  <div class="pair">
+    <code>neo 0.18.1</code>
+    <code>neoctl 0.18.1</code>
+  </div>
+</div>
+
+<style>
+  .installation-pair { display: flex; align-items: center; justify-content: center; margin: 32px 0; font-size: 18px; }
+  .installation-pair > div { margin: 0; }
+  .release { display: grid; gap: 4px; padding: 16px; border: 1px solid var(--sl-color-gray-3); border-radius: 4px; }
+  .connection { width: 48px; height: 1px; background: var(--sl-color-gray-3); position: relative; }
+  .connection::after { content: ''; position: absolute; right: 0; top: -4px; width: 8px; height: 8px; border-top: 1px solid var(--sl-color-gray-3); border-right: 1px solid var(--sl-color-gray-3); transform: rotate(45deg); }
+  .pair { display: grid; gap: 4px; border: 1px solid var(--sl-color-text-accent); border-radius: 4px; padding: 16px 24px; }
+  .installation-pair code { margin: 0; background: none; padding: 0; font-size: 18px; }
+  @media (max-width: 480px) {
+    .installation-pair { flex-direction: column; }
+    .connection { width: 1px; height: 32px; }
+    .connection::after { right: -4px; top: auto; bottom: 0; transform: rotate(135deg); }
+  }
+</style>

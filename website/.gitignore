@@ -1,0 +1,28 @@
+# Dependencies and generated site output
+node_modules/
+dist/
+.astro/
+coverage/
+playwright-report/
+test-results/
+.agents-state/
+
+# Local environment, editor files, and logs
+.DS_Store
+._*
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
+*.swp
+*.swo
+
+# Local research, agent evidence and promotional output
+/.impeccable/
+/brag-output*/
+/docs/research/
+/unslop/
+/dist-newstyle/
+/.i18n/
+/public/images/**/*.webp.json

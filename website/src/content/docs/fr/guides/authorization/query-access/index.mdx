@@ -1,0 +1,17 @@
+---
+title: "Restreindre les résultats des requêtes"
+description: "Plan de page. Qui peut lire une requête et ses résultats individuels ?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plan de page <a id="page-plan" />
+
+Cette page appliquera une vérification d’accès au niveau de la requête avant la récupération des données et une vérification de propriété pour les résultats individuels. Elle comparera la même requête pour un propriétaire, un autre utilisateur authentifié et un appelant anonyme, avec un résultat paginé. Un court tableau de décision indiquera où chaque vérification a lieu afin que le lecteur puisse protéger les données renvoyées sans supposer que les permissions des commandes protègent automatiquement les points de terminaison des requêtes.

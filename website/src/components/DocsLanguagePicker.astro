@@ -1,0 +1,6 @@
+---
+import LanguagePicker from './LanguagePicker.astro';
+const route = Astro.locals.starlightRoute;
+const locale = route.locale ?? 'en';
+---
+<LanguagePicker locale={locale} path={route.id === '404' ? '/' : undefined} />

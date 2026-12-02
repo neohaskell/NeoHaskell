@@ -1,0 +1,17 @@
+---
+title: "Decisiones puras y efectos"
+description: "Plan de la página. ¿Qué significa la pureza cuando una decisión necesita contexto o valores generados?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plan de la página <a id="page-plan" />
+
+Esta página separará la construcción de una decisión de su interpretación y de la realización de efectos. Un diagrama de límites situará los datos del comando, el estado actual de la entidad y el contexto de la solicitud junto a la descripción de la decisión, y dejará la generación de UUID y las operaciones con valores protegidos en el intérprete. Explicará qué entradas hay que controlar para obtener pruebas repetibles y por qué la pureza no demuestra que el comportamiento de negocio sea el previsto. Las integraciones de red enlazarán con la explicación de flujos de trabajo y la guía de tareas.

@@ -1,0 +1,17 @@
+---
+title: "Effacer une valeur protégée"
+description: "Plan de page. Comment rendre illisible une valeur protégée appartenant à quelqu’un sans supprimer l’historique ?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plan de page <a id="page-plan" />
+
+Cette page présentera une tâche d’effacement limitée à un mécanisme de valeurs protégées adossé à PostgreSQL. Elle suivra la demande d’un propriétaire autorisé, la suppression d’une référence protégée, la commande qui en résulte et une nouvelle tentative explicite. Un diagramme avant-après distinguera l’enregistrement d’événement conservé du contenu protégé devenu indisponible et expliquera que les requêtes et les copies externes doivent être examinées séparément pour vérifier le résultat attendu.

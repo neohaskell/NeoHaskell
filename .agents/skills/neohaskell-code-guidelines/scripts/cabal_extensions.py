@@ -113,6 +113,8 @@ def read_components(root, path, package_root):
             elif field == "hs-source-dirs":
                 directories.extend(shlex.split(value.replace(",", " ")))
         resolved = tuple((root / package_root / directory).resolve().relative_to(root.resolve()) for directory in directories or ["."])
+        if path == TEMPLATE and key[0] == "library":
+            resolved += (Path("website/public/examples"),)
         components.append(Component(path, resolved, extension_profile([*languages, *extensions, *options])))
     return components
 

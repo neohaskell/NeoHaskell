@@ -1,0 +1,17 @@
+---
+title: "Persiste y reconstruye consultas"
+description: "Plan de la página. ¿Cómo se recuperan los resultados de las consultas tras un reinicio o un cambio en la proyección?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plan de la página <a id="page-plan" />
+
+Esta página configurará el almacenamiento persistente de consultas por separado del historial de eventos y seguirá la reanudación desde un punto de control y una reconstrucción verificada explícitamente. Explicará que el hash actual de una consulta se deriva de su nombre, por lo que cambiar solo el código de la proyección no invalida automáticamente el progreso guardado. Una cronología mostrará los eventos en directo que llegan durante la reproducción y cuándo está disponible la consulta. Un fallo de reconstrucción relacionará las pruebas de diagnóstico con la recuperación, que depende de un historial utilizable y no revierte los efectos externos.

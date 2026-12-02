@@ -1,0 +1,17 @@
+---
+title: "连接外部账户"
+description: "页面计划。用户如何授权访问提供方账户？"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## 页面计划 <a id="page-plan" />
+
+本页将注册 OAuth 提供方，并跟踪已验证用户经历连接、回调、令牌使用、刷新和断开连接的过程。时序图会区分应用身份、提供方凭据和临时连接状态。页面会说明由使用者提供的持久化密钥存储，以及当前的内存回调事务存储，包括重启或请求到达另一个实例时，未完成的连接会发生什么。
