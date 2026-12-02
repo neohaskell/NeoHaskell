@@ -178,6 +178,7 @@ class StaticChecks(unittest.TestCase):
     def test_starter_inherits_its_owned_cabal_template(self):
         self.source("common defaults\n  default-extensions: Strict\nlibrary\n  import: defaults\n  hs-source-dirs: src\n", "neo/assets/templates/project.cabal.j2")
         self.source("module Example where\ndata Deferred value = Deferred (() -> value)\ndefer ~value = Deferred (\\_ -> value)\n", "neo/starter/src/Example.hs")
+        self.source("module Download where\ndata Deferred value = Deferred (() -> value)\ndefer ~value = Deferred (\\_ -> value)\n", "website/public/examples/Download.hs")
         self.check(0)
 
     def test_new_rules_are_not_disabled_by_local_suppression(self):
