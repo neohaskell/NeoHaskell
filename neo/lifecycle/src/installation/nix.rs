@@ -77,6 +77,22 @@ pub(super) fn system_client_path() -> io::Result<PathBuf> {
         .map_err(|_| io::Error::other("unproved system Nix client"))
 }
 
+pub(super) fn repair_sudo_path() -> io::Result<PathBuf> {
+    let conventional = Path::new("/usr/bin/sudo");
+    let proved = system_file(conventional, false).or_else(|error| {
+        if cfg!(target_os = "linux")
+            && error.kind() == io::ErrorKind::NotFound
+            && fs::symlink_metadata(conventional)
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        {
+            system_file(Path::new("/run/wrappers/bin/sudo"), false)
+        } else {
+            Err(error)
+        }
+    })?;
+    Ok(proved.path)
+}
+
 pub(super) fn legacy_store_path() -> io::Result<PathBuf> {
     let client = system_client_path()?;
     let directory = client

@@ -1093,6 +1093,28 @@ impl Coordinator {
         self.effects.observe(super::observation::Activity::Stopping);
     }
 
+    pub(super) fn repair_waits_for_terminal(&self) -> bool {
+        matches!(
+            &self.effects.state.borrow().slot,
+            EffectSlot::Admitted(EffectRequest::Process(request)) if request.requires_sudo()
+        )
+    }
+
+    pub(super) fn advance_interactive_repair(&self) -> bool {
+        let activate = {
+            let mut state = self.effects.state.borrow_mut();
+            if let EffectSlot::Admitted(EffectRequest::Process(request)) = &mut state.slot {
+                request.set_interactive_sudo(true);
+            }
+            matches!(state.slot, EffectSlot::Admitted(_) | EffectSlot::Active(_))
+        };
+        if !activate {
+            return false;
+        }
+        self.effects.advance_effect();
+        matches!(self.effects.state.borrow().slot, EffectSlot::Active(_))
+    }
+
     pub(super) fn take_review(&mut self) -> Option<ReviewOffer> {
         self.effects.take_review()
     }

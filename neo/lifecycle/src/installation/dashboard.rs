@@ -233,6 +233,16 @@ fn drive(
             armed = None;
             dirty = true;
         }
+        if owner.repair_waits_for_terminal() {
+            if let Some(tty) = terminal.as_mut() {
+                run_interactive_repair(owner, signals, tty)?;
+                frame = None;
+                armed = None;
+                input.reset();
+                dirty = true;
+                runnable = true;
+            }
+        }
         if let Some(tty) = terminal.as_ref() {
             if !tty.foreground() {
                 return Err(Failure::Input);
@@ -337,15 +347,14 @@ fn drive(
                         };
                         if let Some(decision) = decision {
                             let review = offer.take().ok_or(Failure::Setup)?;
-                            let repair = repair_requested(review.summary());
                             if matches!(decision, ReviewDecision::Accept)
-                                && (repair || cache_change(review.summary()).is_some())
+                                && cache_change(review.summary()).is_some()
                             {
                                 let tty = terminal.as_mut().ok_or(Failure::Setup)?;
                                 if !tty.restore() {
                                     return Err(Failure::Input);
                                 }
-                                let authorized = authorize_administrator(true);
+                                let authorized = authorize_cache_setup();
                                 tty.activate().map_err(|_| Failure::Setup)?;
                                 let (cancel, resized) = signals.drain();
                                 if cancel {
@@ -355,13 +364,9 @@ fn drive(
                                     viewport = Some(tty.size().map_err(|_| Failure::Input)?);
                                 }
                                 if !authorized {
-                                    return Ok(Err(if repair {
-                                        TransactionError::StoreRepairAuthorization
-                                    } else {
-                                        TransactionError::NixBlocked(
-                                            super::nix::NixBlock::CacheConfiguration,
-                                        )
-                                    }));
+                                    return Ok(Err(TransactionError::NixBlocked(
+                                        super::nix::NixBlock::CacheConfiguration,
+                                    )));
                                 }
                             }
                             match owner.answer(review, decision) {
@@ -401,12 +406,6 @@ fn drive(
                 crate::write_review(&mut std::io::stdout().lock(), review.summary())
                     .and_then(|_| std::io::stdout().flush())
                     .map_err(|_| Failure::Output)?;
-                if options.yes
-                    && repair_requested(review.summary())
-                    && !authorize_administrator(false)
-                {
-                    return Ok(Err(TransactionError::StoreRepairAuthorization));
-                }
                 owner
                     .answer(
                         review,
@@ -553,12 +552,29 @@ fn drive(
     }
 }
 
-fn authorize_administrator(interactive: bool) -> bool {
-    let mut sudo = std::process::Command::new("/usr/bin/sudo");
-    if !interactive {
-        sudo.arg("-n");
+fn run_interactive_repair(
+    owner: &Coordinator,
+    signals: &Signals,
+    tty: &mut Terminal,
+) -> Result<(), Failure> {
+    if !tty.restore() {
+        return Err(Failure::Restore);
     }
-    sudo.arg("-v")
+    while owner.advance_interactive_repair() {
+        wait_owner(owner, signals, None, None).map_err(|_| Failure::Input)?;
+        if signals.drain().0 {
+            owner.request_cancel();
+        }
+    }
+    if !tty.foreground() {
+        return Err(Failure::Input);
+    }
+    tty.activate().map_err(|_| Failure::Setup)
+}
+
+fn authorize_cache_setup() -> bool {
+    std::process::Command::new("/usr/bin/sudo")
+        .arg("-v")
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .status()

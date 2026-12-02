@@ -269,68 +269,43 @@ impl InstallationOwner {
                 return Err(error("recover the store path in offline mode"));
             }
             let nar = &expected[path];
-            let mut selected_cache = None;
-            for witness in nar.locations() {
-                let cache = cache_index(witness.cache().url())?;
-                match self
-                    .metadata_observations(lock, Some(cache), &[(path, nar)])
-                    .await
-                {
-                    Ok(()) => {
-                        selected_cache = Some(cache);
-                        break;
-                    }
-                    Err(
-                        error
-                        @ (TransactionError::StopRequested | TransactionError::CleanupUnknown),
-                    ) => {
-                        return Err(error);
-                    }
-                    Err(_) => {}
-                }
-            }
-            let cache = selected_cache.ok_or_else(|| error("find a signed substitute"))?;
-            match paths.0[path] {
-                PathState::Missing => {
-                    self.successful_observation(
-                        lock,
-                        process::WorkerRequest::FetchCandidatePath {
-                            path: path.as_str().into(),
-                            cache,
-                        },
-                    )
-                    .await
-                    .map_err(|cause| cause.preserve_stop(error("fetch the signed substitute")))?;
-                }
-                PathState::Mismatched => {
-                    let repair = |elevated| process::WorkerRequest::RepairCandidatePath {
+            let repair = paths.0[path] == PathState::Mismatched;
+            let caches = nar
+                .locations()
+                .iter()
+                .map(|witness| {
+                    use base64::{Engine, engine::general_purpose::STANDARD};
+                    Ok(process::RecoveryCache {
+                        index: cache_index(witness.cache().url())?,
+                        signatures: witness
+                            .signature_bytes()
+                            .map(|bytes| STANDARD.encode(bytes))
+                            .collect(),
+                    })
+                })
+                .collect::<Result<_, TransactionError>>()?;
+            let result = self
+                .observe(
+                    lock,
+                    process::WorkerRequest::RecoverCandidatePath(process::CandidateRecovery {
                         path: path.as_str().into(),
-                        cache,
-                        elevated,
-                    };
-                    let result = self
-                        .observe(lock, repair(false))
-                        .await
-                        .map_err(|cause| cause.preserve_stop(error("repair the Nix store path")))?;
-                    if result.exit_code != Some(0) || result.failure.is_some() {
-                        let stderr = String::from_utf8_lossy(&result.stderr);
-                        if result.failure.is_some()
-                            || !stderr.lines().any(|line| {
-                                line.contains("operation 'repairPath' is not supported by store")
-                            })
-                        {
-                            return Err(error("repair the Nix store path"));
-                        }
-                        self.successful_observation(lock, repair(true))
-                            .await
-                            .map_err(|cause| {
-                                cause.preserve_stop(error(
-                                    "repair the shared Nix store with administrator authorization",
-                                ))
-                            })?;
-                    }
-                }
-                PathState::Valid => unreachable!("only outstanding store paths"),
+                        hash: nar.hash().into(),
+                        size: nar.size(),
+                        caches,
+                        action: if repair {
+                            process::RecoveryAction::Repair { interactive: false }
+                        } else {
+                            process::RecoveryAction::Fetch
+                        },
+                    }),
+                )
+                .await
+                .map_err(|cause| cause.preserve_stop(error("recover the Nix store path")))?;
+            match (result.exit_code, result.failure, result.stdout.as_slice()) {
+                (Some(0), None, b"started\nverified\nrecovered\n") => {}
+                (_, None, b"started\n") => return Err(error("find a signed substitute")),
+                (_, None, b"") if repair => return Err(TransactionError::StoreRepairAuthorization),
+                _ => return Err(error("recover the Nix store path")),
             }
             self.verify_candidate_contents(lock, &[(path, nar)])
                 .await

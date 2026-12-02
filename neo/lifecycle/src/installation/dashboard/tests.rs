@@ -238,6 +238,11 @@ fn terminal_owner_fixture() {
             .all(|pair| pair[0].elapsed_ms <= pair[1].elapsed_ms)
     );
     assert!(facts.events.last().unwrap().elapsed_ms <= facts.elapsed_ms);
+    if mode == "signed-owner" {
+        if let Err(error) = &report.operation {
+            eprintln!("fixture operation failed: {error:?}");
+        }
+    }
     let outcome = match report.operation {
         Ok(RunOutcome::Complete(_)) => "complete",
         Ok(RunOutcome::Unadmitted(ref value)) => match value.reason {
