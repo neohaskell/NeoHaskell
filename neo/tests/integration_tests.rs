@@ -8,6 +8,7 @@ fn neo_cmd() -> Command {
 #[cfg(unix)]
 #[test]
 fn generate_project_keeps_nix_roots_across_commands_and_refresh_failures() {
+    use fs2::FileExt;
     use std::{
         fs,
         os::unix::fs::PermissionsExt,
@@ -33,20 +34,44 @@ fn generate_project_keeps_nix_roots_across_commands_and_refresh_failures() {
 set -eu
 case "$1" in
     --version) echo 'nix (test fixture)';;
+    store) printf '%s\n' '{"url":"fixture"}' ;;
+    flake)
+        case "$2" in
+            prefetch) printf '{"storePath":"/nix/store/source-%s"}\n' "$REVISION" ;;
+            lock) test -z "${OFFLINE:-}" ;;
+            *) exit 2 ;;
+        esac
+        ;;
+    eval)
+        if [ "$2" = --impure ]; then
+            printf 'fixture-system\n'
+        else
+            test -z "${OFFLINE:-}"
+            printf '%s/nixpkgs\n' "$PWD"
+        fi
+        ;;
+    path-info)
+        shift
+        for path do test -e "$path"; done
+        ;;
+    --realise) ln -s "$4" "$3" ;;
+
     build)
-        test "$2 $3" = '.#neo-project-plan --out-link'
+        test -z "${OFFLINE:-}"
+        test "$2 $3" = "path:/nix/store/source-$REVISION#neo-project-plan --out-link"
         ln -s "$PWD/plan-$REVISION" "$4"
         ;;
     print-dev-env)
-        test "$2 $3" = '--json --profile'
-        ln -s "$PWD/shell-$REVISION" "$4-1-link"
-        ln -s "$(basename "$4")-1-link" "$4"
+        test -z "${OFFLINE:-}"
+        test "$2 $3 $4" = "path:/nix/store/source-$REVISION --json --profile"
+        ln -s "$PWD/shell-$REVISION" "$5-1-link"
+        ln -s "$(basename "$5")-1-link" "$5"
         if [ "${INTERRUPT_REFRESH:-}" ]; then kill -TERM $$; fi
         ;;
     develop)
         shell="$PWD/shell-$REVISION"
         if [ "$2" != '--command' ]; then
-            test "$2" = "$shell"
+            test "$2 $3 $4 $5" = "$shell --override-flake nixpkgs path:$PWD/nixpkgs"
             test "$(cat .neo/package-plan)" = "plan-$REVISION"
             test "$(cat .neo/dev-shell)" = "shell-$REVISION"
         fi
@@ -69,6 +94,8 @@ esac
     )
     .unwrap();
     fs::set_permissions(&nix, fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink("nix", project.join("tools/nix-store")).unwrap();
+    fs::create_dir(project.join("nixpkgs")).unwrap();
     for revision in ["1", "2"] {
         for kind in ["shell", "plan"] {
             let name = format!("{kind}-{revision}");
@@ -105,10 +132,13 @@ esac
         fs::read_to_string(project.join(".neo/package-plan")).unwrap(),
         "plan-1"
     );
-    command("test", "1")
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("cabal test all"));
+    for (subcommand, action) in [("build", "build"), ("test", "test"), ("run", "run")] {
+        command(subcommand, "1")
+            .env("OFFLINE", "1")
+            .assert()
+            .success()
+            .stdout(predicate::str::contains(format!("cabal {action} all")));
+    }
 
     let mut running = std::process::Command::new(env!("CARGO_BIN_EXE_neo"));
     running
@@ -120,7 +150,7 @@ esac
         .env("HOLD_COMMAND", "1")
         .args(["--ci", "run"])
         .stdout(Stdio::piped());
-    let running = running.spawn().unwrap();
+    let mut running = running.spawn().unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while !project.join(".running").exists() {
         assert!(Instant::now() < deadline, "neo run never entered its shell");
@@ -136,6 +166,8 @@ esac
             "retaining the project development shell",
         ));
     assert_eq!(fs::read_link(&current).unwrap(), first);
+    running.kill().unwrap();
+    assert!(!running.wait().unwrap().success());
     command("build", "2").assert().success();
     assert_ne!(fs::read_link(&current).unwrap(), first);
     let old = current.with_file_name(first);
@@ -148,9 +180,17 @@ esac
         "plan-1"
     );
     fs::write(project.join(".release"), "").unwrap();
-    let output = running.wait_with_output().unwrap();
-    assert!(output.status.success());
-    assert!(String::from_utf8_lossy(&output.stdout).contains("cabal run all"));
+    let lease = fs::File::open(old.join("lease")).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while FileExt::try_lock_exclusive(&lease).is_err() {
+        assert!(
+            Instant::now() < deadline,
+            "the released child still holds the lease"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    drop(lease);
+    command("build", "2").env("OFFLINE", "1").assert().success();
     assert!(!old.exists());
     assert_eq!(fs::read_dir(current.parent().unwrap()).unwrap().count(), 2);
 }

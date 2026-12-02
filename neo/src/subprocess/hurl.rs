@@ -73,7 +73,7 @@ pub async fn run_test(path: &PathBuf, environment: &ProjectEnvironment, output_m
         println!("[info] Running Hurl test: {:?}", path);
     }
 
-    let child = environment.command()
+    let child = environment.command()?
         .args(["hurl", "--test"])
         .arg(path)
         .stdout(Stdio::piped())

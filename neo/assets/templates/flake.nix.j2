@@ -75,6 +75,7 @@
         flake = shellProject.flake { };
       in flake // {
         legacyPackages = pkgs;
+        neoShellNixpkgs = nixpkgs.outPath;
         neoToolchains = if usesSharedTools then {
           storePath = toolchain.bundle.outPath;
           frameworkRevision = neohaskellCommit;

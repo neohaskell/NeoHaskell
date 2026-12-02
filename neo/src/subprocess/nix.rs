@@ -13,15 +13,15 @@ use ratatui::layout::{Layout, Direction, Constraint};
 use ratatui::widgets::Paragraph;
 
 pub async fn build(environment: &ProjectEnvironment, output_mode: &mut OutputMode) -> miette::Result<()> {
-    execute(environment.command(), "cabal build all", output_mode).await
+    execute(environment.command()?, "cabal build all", output_mode).await
 }
 
 pub async fn run(environment: &ProjectEnvironment, output_mode: &mut OutputMode) -> miette::Result<()> {
-    execute(environment.command(), "cabal run all", output_mode).await
+    execute(environment.command()?, "cabal run all", output_mode).await
 }
 
 pub async fn spawn_app(environment: &ProjectEnvironment) -> miette::Result<tokio::process::Child> {
-    let mut cmd = environment.command();
+    let mut cmd = environment.command()?;
     cmd.args(["bash", "-c", "cabal run all"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -65,7 +65,7 @@ pub async fn test(environment: &ProjectEnvironment, output_mode: &mut OutputMode
     // per-example results + `N examples, M failures` summary) instead of hiding it
     // in a log file only shown on failure. Users see which tests ran, and CI output
     // carries proof the suite actually executed rather than merely exiting 0.
-    execute(environment.command(), "cabal test all --test-show-details=direct", output_mode).await
+    execute(environment.command()?, "cabal test all --test-show-details=direct", output_mode).await
 }
 
 fn parse_cabal_progress(line: &str) -> Option<(usize, usize)> {

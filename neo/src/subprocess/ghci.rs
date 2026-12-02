@@ -11,7 +11,7 @@ pub struct GhciSession {
 
 impl GhciSession {
     pub async fn start(environment: &ProjectEnvironment) -> miette::Result<Self> {
-        let mut child = environment.command()
+        let mut child = environment.command()?
             .args(["bash", "-c", "cabal repl"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
