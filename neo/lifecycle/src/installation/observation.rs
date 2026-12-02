@@ -111,7 +111,12 @@ impl PresentationObservation {
                 0
             };
             self.rows[row] = Row::Blocked;
-        } else if matches!(result, Err(TransactionError::ReleaseAcquisition { .. })) {
+        } else if matches!(
+            result,
+            Err(TransactionError::ReleaseAcquisition { .. }
+                | TransactionError::StorePathRecovery { .. }
+                | TransactionError::StoreRepairAuthorization)
+        ) {
             self.rows[3] = Row::Blocked;
         }
         self.activity(if result.is_err() {

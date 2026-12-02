@@ -25,6 +25,24 @@ installer uses an existing sudo credential or a passwordless rule. If your
 administrator requires a fresh password for every command, use the manual
 setup below.
 
+## Resume an interrupted update
+
+Run `neo update` again. The updater checks the selected release and fetches
+or repairs the paths that still need work. If the shared store needs repair,
+the interactive installer tells you what it will change and asks for
+administrator access when it runs the repair.
+
+If your installed `neo` still exits at verification, download the native
+installer for your platform from a release with update recovery. Save it as
+`neo-installer` and run it as your ordinary user. Replace `VERSION` with the
+version you want to finish installing.
+[NeoHaskell releases](https://github.com/neohaskell/NeoHaskell/releases)
+
+```sh
+chmod +x ./neo-installer
+./neo-installer update --version VERSION
+```
+
 ## Configure an administrator-managed daemon
 
 If the installer cannot identify the configuration owner, ask the administrator

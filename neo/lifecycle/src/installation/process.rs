@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+mod repair_terminal;
 pub(super) mod shell_startup;
 
 pub(crate) const WORKER_ARGUMENT: &str = "--internal-operation-worker";
@@ -68,6 +69,10 @@ pub(super) enum WorkerRequest {
     VerifyContents {
         pair: String,
     },
+    VerifyCandidatePaths {
+        paths: Vec<String>,
+    },
+    RecoverCandidatePath(CandidateRecovery),
     ProbeTool {
         output: String,
         tool: Tool,
@@ -90,7 +95,60 @@ pub(super) enum RootName {
     ProjectToolchain,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct CandidateRecovery {
+    pub(super) path: String,
+    pub(super) hash: String,
+    pub(super) size: u64,
+    pub(super) caches: Vec<RecoveryCache>,
+    pub(super) action: RecoveryAction,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RecoveryCache {
+    pub(super) index: usize,
+    pub(super) signatures: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) enum RecoveryAction {
+    Fetch,
+    Repair { interactive: bool },
+}
+
 impl WorkerRequest {
+    pub(super) fn requires_sudo(&self) -> bool {
+        matches!(
+            self,
+            Self::RecoverCandidatePath(CandidateRecovery {
+                action: RecoveryAction::Repair { .. },
+                ..
+            })
+        )
+    }
+
+    pub(super) fn set_interactive_sudo(&mut self, interactive: bool) {
+        if let Self::RecoverCandidatePath(CandidateRecovery {
+            action: RecoveryAction::Repair { interactive: mode },
+            ..
+        }) = self
+        {
+            *mode = interactive;
+        }
+    }
+
+    pub(super) fn uses_interactive_sudo(&self) -> bool {
+        matches!(
+            self,
+            Self::RecoverCandidatePath(CandidateRecovery {
+                action: RecoveryAction::Repair { interactive: true },
+                ..
+            })
+        )
+    }
+
     pub(super) fn mutates(&self) -> bool {
         match self {
             Self::Release(_)
@@ -99,11 +157,13 @@ impl WorkerRequest {
             | Self::FlakeFeature
             | Self::PathInfo { .. }
             | Self::HashConvert { .. }
-            | Self::VerifyContents { .. } => false,
+            | Self::VerifyContents { .. }
+            | Self::VerifyCandidatePaths { .. } => false,
             Self::ShellStartup(_)
             | Self::ApplyCacheSettings(_)
             | Self::AcquireRetained { .. }
             | Self::AcquireProjectToolchain { .. }
+            | Self::RecoverCandidatePath(_)
             | Self::RegisterExact { .. }
             | Self::ProbeTool { .. } => true,
             #[cfg(test)]
@@ -762,7 +822,14 @@ fn worker() -> io::Result<()> {
         WorkerRequest::ShellStartup(request) => {
             shell_startup::supervise(request, command, &control, operation.timeout())
         }
-        _ => supervise(command, &lease, &control, stdout_limit, operation.timeout()),
+        _ => supervise(
+            command,
+            &lease,
+            &control,
+            stdout_limit,
+            operation.timeout(),
+            operation.uses_interactive_sudo(),
+        ),
     };
     #[cfg(test)]
     let result = if matches!(operation, WorkerRequest::Release(_)) {
@@ -1000,10 +1067,23 @@ impl WorkerRequest {
                 OutputPath::parse(pair).map_err(|_| invalid("opaque output path"))?;
                 let mut command = nix_daemon_command()?;
                 command
-                    .args(["store", "verify", "--recursive", "--sigs-needed", "1"])
+                    .args([
+                        "--quiet",
+                        "store",
+                        "verify",
+                        "--recursive",
+                        "--sigs-needed",
+                        "1",
+                    ])
                     .arg(pair);
                 command
             }
+            Self::VerifyCandidatePaths { paths } => {
+                let mut command = nix_daemon_command()?;
+                append_candidate_verify_args(&mut command, paths)?;
+                command
+            }
+            Self::RecoverCandidatePath(recovery) => recovery.command(directory)?,
             Self::ProbeTool {
                 output,
                 tool,
@@ -1075,11 +1155,137 @@ fn append_path_info_args(
         let cache =
             crate::candidate::declared_cache(index).map_err(|_| invalid("cache identity"))?;
         command.arg("--store").arg(cache.url());
+    } else {
+        command.arg("--offline");
     }
     command.args(["path-info", "--json", "--json-format", "1", "--sigs"]);
     for path in paths {
         OutputPath::parse(path).map_err(|_| invalid("opaque output path"))?;
         command.arg(path);
+    }
+    Ok(())
+}
+
+fn append_candidate_verify_args(command: &mut Command, paths: &[String]) -> io::Result<()> {
+    if paths.is_empty() || paths.len() > 64 {
+        return Err(invalid("candidate verification batch cardinality"));
+    }
+    command.args(["--offline", "--quiet", "store", "verify", "--no-trust"]);
+    for path in paths {
+        command.arg(
+            OutputPath::parse(path)
+                .map_err(|_| invalid("opaque output path"))?
+                .as_str(),
+        );
+    }
+    Ok(())
+}
+
+impl CandidateRecovery {
+    fn command(&self, directory: &Path) -> io::Result<Command> {
+        let path = OutputPath::parse(&self.path).map_err(|_| invalid("opaque output path"))?;
+        let hash = self
+            .hash
+            .strip_prefix("sha256-")
+            .ok_or_else(|| invalid("NAR hash"))?;
+        decode_base64(hash, 32)?;
+        if self.size == 0 || self.size > i64::MAX as u64 {
+            return Err(invalid("NAR size"));
+        }
+        let nix = super::nix::system_client_path()?;
+        let (mut command, action, destination) = match self.action {
+            RecoveryAction::Fetch => (
+                Command::new("/bin/sh"),
+                "fetch",
+                super::nix::system_daemon()?,
+            ),
+            RecoveryAction::Repair { interactive } => {
+                let mut command = Command::new(super::nix::repair_sudo_path()?);
+                if !interactive {
+                    command.arg("-n");
+                }
+                command.args(["-H", "--", "/bin/sh"]);
+                // Nix's Unix daemon protocol has no repairPath operation.
+                (command, "repair", "local")
+            }
+        };
+        command
+            .args([
+                "-c",
+                include_str!("process/pinned_recovery.sh"),
+                "neo-recover",
+            ])
+            .arg(nix)
+            .args([
+                action,
+                destination,
+                path.as_str(),
+                &self.hash,
+                &self.size.to_string(),
+            ]);
+        self.append_caches(directory, &mut command)?;
+        Ok(command)
+    }
+
+    fn append_caches(&self, directory: &Path, command: &mut Command) -> io::Result<()> {
+        if self.caches.is_empty() || self.caches.len() > 2 {
+            return Err(invalid("recovery cache count"));
+        }
+        let (urls, keys) =
+            crate::candidate::nix_cache_settings().map_err(|_| invalid("cache identity"))?;
+        for cache in &self.caches {
+            let url = urls
+                .split_ascii_whitespace()
+                .nth(cache.index)
+                .ok_or_else(|| invalid("cache identity"))?;
+            let key = keys
+                .split_ascii_whitespace()
+                .nth(cache.index)
+                .ok_or_else(|| invalid("cache key"))?;
+            #[cfg(test)]
+            let fixture = if cache.index == 0 && directory.join("fixture-cache").exists() {
+                Some((
+                    format!("file://{}", directory.join("fixture-cache").display()),
+                    std::fs::read_to_string(directory.join("fixture-nix-cache-public-key"))?
+                        .trim()
+                        .to_owned(),
+                ))
+            } else {
+                None
+            };
+            #[cfg(test)]
+            let (url, key) = fixture
+                .as_ref()
+                .map_or((url, key), |(url, key)| (url.as_str(), key.as_str()));
+            let _ = directory;
+            let (name, public_key) = key.split_once(':').ok_or_else(|| invalid("cache key"))?;
+            if !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-._".contains(&byte))
+                || name.is_empty()
+            {
+                return Err(invalid("cache key name"));
+            }
+            decode_base64(public_key, 32)?;
+            if cache.signatures.is_empty() || cache.signatures.len() > 2 {
+                return Err(invalid("recovery signature count"));
+            }
+            for signature in &cache.signatures {
+                decode_base64(signature, 64)?;
+                command.args([url, key, &format!("{name}:{signature}")]);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn decode_base64(input: &str, size: usize) -> io::Result<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let bytes = STANDARD
+        .decode(input)
+        .map_err(|_| invalid("base64 encoding"))?;
+    if bytes.len() != size || STANDARD.encode(bytes) != input {
+        return Err(invalid("base64 width"));
     }
     Ok(())
 }
@@ -1210,6 +1416,7 @@ fn supervise(
     control: &UnixStream,
     stdout_limit: usize,
     timeout: Duration,
+    interactive_sudo: bool,
 ) -> OperationResult {
     let mut result = OperationResult {
         exit_code: None,
@@ -1222,7 +1429,13 @@ fn supervise(
             .stdin(Stdio::from(lease.try_clone()?))
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        let mut repair_terminal = interactive_sudo
+            .then(|| repair_terminal::RepairTerminal::prepare(&mut command))
+            .transpose()?;
         let child = command.spawn()?;
+        if let Some(terminal) = &mut repair_terminal {
+            terminal.spawned(child.id());
+        }
         let group = child.id() as i32;
         let mut client = ClientGroup {
             child,
@@ -1265,6 +1478,14 @@ fn supervise(
             if disconnected(control)? {
                 return Err(invalid("controller disconnected"));
             }
+            if let Some(terminal) = &repair_terminal {
+                if terminal.resume_if_stopped()? {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Interrupted,
+                        "repair stopped at the terminal",
+                    ));
+                }
+            }
             if client.reap()? {
                 drain(
                     &mut stdout,
@@ -1279,6 +1500,9 @@ fn supervise(
                     "diagnostic stderr limit",
                 )?;
                 result.exit_code = client.status.and_then(|status| status.code());
+                if let Some(terminal) = &repair_terminal {
+                    terminal.restore()?;
+                }
                 return Ok(());
             }
             if client.status.is_some() {
@@ -1707,6 +1931,316 @@ mod tests {
             .stdout_limit()
             .is_err()
         );
+    }
+
+    #[test]
+    fn candidate_verification_checks_bytes_for_only_the_manifest_paths() {
+        let path = "/nix/store/00000000000000000000000000000000-output";
+        let mut command = Command::new("nix");
+        append_candidate_verify_args(&mut command, &[path.into()]).unwrap();
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            [
+                "--offline",
+                "--quiet",
+                "store",
+                "verify",
+                "--no-trust",
+                path
+            ]
+        );
+        assert!(append_candidate_verify_args(&mut command, &[]).is_err());
+        assert!(append_candidate_verify_args(&mut command, &["--all".into()]).is_err());
+    }
+
+    #[test]
+    fn recovery_cache_arguments_are_closed_over_the_declared_keys() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+
+        let mut recovery = CandidateRecovery {
+            path: "/nix/store/00000000000000000000000000000000-output".into(),
+            hash: format!("sha256-{}", STANDARD.encode([0; 32])),
+            size: 128,
+            caches: vec![RecoveryCache {
+                index: 0,
+                signatures: vec![STANDARD.encode([1; 64])],
+            }],
+            action: RecoveryAction::Fetch,
+        };
+        let mut command = Command::new("/bin/sh");
+        let (urls, keys) = crate::candidate::nix_cache_settings().unwrap();
+        let cache = urls.split_whitespace().next().unwrap();
+        let key = keys.split_whitespace().next().unwrap();
+        let (name, _) = key.split_once(':').unwrap();
+        let signature = format!("{name}:{}", STANDARD.encode([1; 64]));
+        recovery
+            .append_caches(Path::new("/"), &mut command)
+            .unwrap();
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            [cache, key, signature.as_str()]
+        );
+
+        recovery.caches[0].index = usize::MAX;
+        assert!(
+            recovery
+                .append_caches(Path::new("/"), &mut command)
+                .is_err()
+        );
+        recovery.caches[0].index = 0;
+        recovery.caches[0].signatures[0].push('\n');
+        assert!(
+            recovery
+                .append_caches(Path::new("/"), &mut command)
+                .is_err()
+        );
+    }
+
+    #[test]
+    #[ignore = "requires system Nix with local store support"]
+    fn signed_path_recovery_reuses_successful_repairs_on_retry() {
+        let temporary = tempfile::tempdir().unwrap();
+        let directory = temporary.path().canonicalize().unwrap();
+        let destination_root = directory.join("destination");
+        let source = format!("local?root={}/source", directory.display());
+        let destination = format!("local?root={}", destination_root.display());
+        let cache = format!("file://{}/cache", directory.display());
+        let nix = |store: &str| {
+            let mut command = nix_command().unwrap();
+            command
+                .env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("HOME", &directory)
+                .env("XDG_CACHE_HOME", directory.join("xdg"))
+                .env("NIX_USER_CONF_FILES", "/dev/null")
+                .env("LANG", "C")
+                .args(["--store", store]);
+            command
+        };
+        let run = |command: &mut Command| {
+            let result = command.output().unwrap();
+            assert!(
+                result.status.success(),
+                "{command:?} failed: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            String::from_utf8(result.stdout).unwrap().trim().to_owned()
+        };
+        let secret = directory.join("signing-key");
+        let signing_key =
+            run(nix(&source).args(["key", "generate-secret", "--key-name", "neo-test-1"]));
+        fs::write(&secret, signing_key).unwrap();
+        let trusted_key = run(nix(&source)
+            .args(["key", "convert-secret-to-public"])
+            .stdin(File::open(&secret).unwrap()));
+        let mut paths = Vec::<OutputPath>::new();
+        for contents in ["first", "second", "missing", "dependent"] {
+            let path = if contents == "dependent" {
+                let dependency = paths[0].as_str();
+                run(nix(&source).args([
+                    "eval",
+                    "--impure",
+                    "--raw",
+                    "--expr",
+                    &format!(r#"builtins.toFile "dependent" (builtins.storePath "{dependency}")"#),
+                ]))
+            } else {
+                let file = directory.join(contents);
+                fs::write(&file, contents).unwrap();
+                run(nix(&source).args(["store", "add-file"]).arg(file))
+            };
+            let path = OutputPath::parse(&path).unwrap();
+            run(nix(&source)
+                .args(["store", "sign", "--key-file"])
+                .arg(&secret)
+                .arg(path.as_str()));
+            run(nix(&source).args(["copy", "--to", &cache, path.as_str()]));
+            paths.push(path);
+        }
+        let fixture_paths: [OutputPath; 4] = paths.try_into().unwrap();
+        let narinfo = |path: &OutputPath| {
+            let name = path.as_str().strip_prefix("/nix/store/").unwrap();
+            let (hash, _) = name.split_once('-').unwrap();
+            directory.join("cache").join(format!("{hash}.narinfo"))
+        };
+        let pins = fixture_paths.each_ref().map(|path| {
+            let metadata = fs::read_to_string(narinfo(path)).unwrap();
+            let field = |name| {
+                metadata
+                    .lines()
+                    .find_map(|line| line.strip_prefix(name))
+                    .unwrap()
+            };
+            let hash = run(nix(&source).args([
+                "hash",
+                "convert",
+                "--hash-algo",
+                "sha256",
+                "--to",
+                "sri",
+                field("NarHash: "),
+            ]));
+            (
+                hash,
+                field("NarSize: ").to_owned(),
+                field("Sig: ").to_owned(),
+            )
+        });
+        let recover = |index: usize, action: &str, caches: &[&str]| {
+            let (hash, size, signature) = &pins[index];
+            let mut command = Command::new("/bin/sh");
+            command
+                .args([
+                    "-c",
+                    include_str!("process/pinned_recovery.sh"),
+                    "neo-recover",
+                ])
+                .arg(super::super::nix::system_client_path().unwrap())
+                .args([
+                    action,
+                    &destination,
+                    fixture_paths[index].as_str(),
+                    hash.as_str(),
+                    size.as_str(),
+                ]);
+            for cache in caches {
+                command.args([*cache, trusted_key.as_str(), signature.as_str()]);
+            }
+            command
+        };
+        for (index, path) in fixture_paths[..2].iter().enumerate() {
+            run(&mut recover(index, "fetch", &[&cache]));
+            let physical = destination_root.join(path.as_str().trim_start_matches('/'));
+            fs::set_permissions(&physical, fs::Permissions::from_mode(0o644)).unwrap();
+            fs::write(physical, "damaged").unwrap();
+        }
+
+        let paths = fixture_paths
+            .each_ref()
+            .map(|path| path.as_str().to_owned());
+        let mut metadata = nix(&destination);
+        append_path_info_args(&mut metadata, None, &paths).unwrap();
+        let observed =
+            super::super::nix::local_path_info(run(&mut metadata).as_bytes(), &fixture_paths)
+                .unwrap();
+        assert!(observed[&fixture_paths[0]].is_some());
+        assert!(observed[&fixture_paths[1]].is_some());
+        assert!(observed[&fixture_paths[2]].is_none());
+
+        let verify = |path: &str| {
+            let mut command = nix(&destination);
+            append_candidate_verify_args(&mut command, &[path.into()]).unwrap();
+            command.output().unwrap()
+        };
+        let damaged = verify(&paths[0]);
+        assert_eq!(damaged.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&damaged.stderr).contains("was modified"));
+        let alternate = directory.join("alternate");
+        fs::create_dir(&alternate).unwrap();
+        fs::copy(
+            directory.join("cache/nix-cache-info"),
+            alternate.join("nix-cache-info"),
+        )
+        .unwrap();
+        let other_nar = fs::read_to_string(narinfo(&fixture_paths[1])).unwrap();
+        let relative_nar = other_nar
+            .lines()
+            .find_map(|line| line.strip_prefix("URL: "))
+            .unwrap();
+        let alternate_nar = alternate.join(relative_nar);
+        fs::create_dir_all(alternate_nar.parent().unwrap()).unwrap();
+        fs::copy(directory.join("cache").join(relative_nar), alternate_nar).unwrap();
+
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        use ring::signature::Ed25519KeyPair;
+        let key = fs::read_to_string(&secret).unwrap();
+        let (key_name, encoded_key) = key.split_once(':').unwrap();
+        let key_data = STANDARD.decode(encoded_key).unwrap();
+        let keypair = Ed25519KeyPair::from_seed_unchecked(&key_data[..32]).unwrap();
+        let other_hash = other_nar
+            .lines()
+            .find_map(|line| line.strip_prefix("NarHash: "))
+            .unwrap();
+        let fingerprint = format!("1;{};{other_hash};{};", paths[0], pins[1].1);
+        let alternate_signature = STANDARD.encode(keypair.sign(fingerprint.as_bytes()).as_ref());
+        let mut alternate_metadata: String = other_nar
+            .lines()
+            .filter(|line| {
+                !["StorePath: ", "Sig: ", "CA: "]
+                    .iter()
+                    .any(|prefix| line.starts_with(prefix))
+            })
+            .map(|line| format!("{line}\n"))
+            .collect();
+        alternate_metadata.push_str(&format!(
+            "StorePath: {}\nSig: {key_name}:{alternate_signature}\n",
+            paths[0]
+        ));
+        fs::write(
+            alternate.join(narinfo(&fixture_paths[0]).file_name().unwrap()),
+            alternate_metadata,
+        )
+        .unwrap();
+        let alternate_cache = format!("file://{}", alternate.display());
+        run(nix(&alternate_cache).args([
+            "--option",
+            "trusted-public-keys",
+            &trusted_key,
+            "store",
+            "verify",
+            "--sigs-needed",
+            "1",
+            &paths[0],
+        ]));
+
+        let rejected = recover(0, "repair", &[&alternate_cache]).output().unwrap();
+        assert!(!rejected.status.success());
+        assert_eq!(rejected.stdout, b"started\n");
+        assert_eq!(
+            fs::read(destination_root.join(paths[0].trim_start_matches('/'))).unwrap(),
+            b"damaged"
+        );
+
+        run(&mut recover(0, "repair", &[&alternate_cache, &cache]));
+
+        assert!(verify(&paths[0]).status.success());
+        assert_eq!(verify(&paths[1]).status.code(), Some(1));
+        run(&mut recover(1, "repair", &[&cache]));
+
+        let first = fs::read_to_string(narinfo(&fixture_paths[0])).unwrap();
+        let wrong_signature = first
+            .lines()
+            .find(|line| line.starts_with("Sig: "))
+            .unwrap();
+        let missing_narinfo = narinfo(&fixture_paths[2]);
+        let original = fs::read_to_string(&missing_narinfo).unwrap();
+        let mut tampered: String = original
+            .lines()
+            .filter(|line| !line.starts_with("Sig: ") && !line.starts_with("CA: "))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        tampered.push_str(wrong_signature);
+        tampered.push('\n');
+        fs::write(&missing_narinfo, tampered).unwrap();
+        let rejected = recover(2, "fetch", &[&cache]).output().unwrap();
+        assert!(!rejected.status.success());
+        assert_eq!(rejected.stdout, b"started\n");
+        assert!(
+            !destination_root
+                .join(paths[2].trim_start_matches('/'))
+                .exists()
+        );
+
+        fs::write(&missing_narinfo, original).unwrap();
+        let unavailable = format!("file://{}/unavailable", directory.display());
+        run(&mut recover(2, "fetch", &[&unavailable, &cache]));
+        run(&mut recover(3, "fetch", &[&cache]));
+        let dependent =
+            fs::read_to_string(destination_root.join(paths[3].trim_start_matches('/'))).unwrap();
+        assert_eq!(dependent, paths[0]);
+        let mut complete = nix(&destination);
+        append_candidate_verify_args(&mut complete, &paths).unwrap();
+        run(&mut complete);
     }
 
     #[test]

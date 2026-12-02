@@ -15,11 +15,13 @@ import termios
 import time
 
 
-def drive(command, home, mode=None, action=None, piped=False):
+def drive(command, home, mode=None, action=None, piped=False, *, shell='/bin/zsh', user=None, prompt_reply=None, interrupt_when=None):
     master, slave = pty.openpty()
+    if user is not None:
+        os.fchown(slave, user.pw_uid, user.pw_gid)
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 100, 0, 0))
     original = termios.tcgetattr(slave)
-    env = dict(os.environ, HOME=str(home), TERM='xterm-256color', SHELL='/bin/zsh')
+    env = dict(os.environ, HOME=str(home), TERM='xterm-256color', SHELL=shell)
     env.pop('CI', None)
     env.pop('XDG_STATE_HOME', None)
     if mode is not None:
@@ -27,23 +29,43 @@ def drive(command, home, mode=None, action=None, piped=False):
     def session():
         os.setsid()
         fcntl.ioctl(1, termios.TIOCSCTTY, 0)
+        if user is not None:
+            os.initgroups(user.pw_name, user.pw_gid)
+            os.setgid(user.pw_gid)
+            os.setuid(user.pw_uid)
     terminal_result = home / 'terminal-settings.txt'
-    wrapper = "import pathlib,subprocess,sys,termios; result=subprocess.run(sys.argv[2:],pass_fds=(int(__import__('os').environ['NEO_CLARITY_READY_FD']),)); pathlib.Path(sys.argv[1]).write_text(repr(termios.tcgetattr(1))); sys.exit(result.returncode)"
+    terminal_result.unlink(missing_ok=True)
+    child_pid = home / 'terminal-child.pid'
+    child_pid.unlink(missing_ok=True)
+    wrapper = """import os,pathlib,subprocess,sys,termios
+child = subprocess.Popen(sys.argv[3:], pass_fds=(int(os.environ['NEO_CLARITY_READY_FD']),))
+pathlib.Path(sys.argv[2]).write_text(str(child.pid))
+code = child.wait()
+pathlib.Path(sys.argv[1]).write_text(repr(termios.tcgetattr(1)))
+sys.exit(code)
+"""
     ready_read, ready_write = os.pipe()
     env['NEO_CLARITY_READY_FD'] = str(ready_write)
-    process = subprocess.Popen([sys.executable, '-c', wrapper, str(terminal_result), *command], stdin=subprocess.PIPE if piped else slave,
+    process = subprocess.Popen([sys.executable, '-c', wrapper, str(terminal_result), str(child_pid), *command], stdin=subprocess.PIPE if piped else slave,
                                stdout=slave, stderr=slave, env=env, preexec_fn=session, pass_fds=(ready_write,))
     os.close(ready_write)
     data = bytearray()
     sent = False
+    replied = False
+    ready_closed = False
+    interrupted = False
     deadline = time.monotonic() + 30
     try:
         while time.monotonic() < deadline:
-            ready = select.select([master, ready_read] if action and not sent else [master], [], [], 0.1)[0]
+            ready = select.select([master, ready_read] if action and not sent and not ready_closed else [master], [], [], 0.1)[0]
             if ready_read in ready:
-                assert os.read(ready_read, 1) == b'R', 'fixture readiness closed'
-                os.write(master, action)
-                sent = True
+                marker = os.read(ready_read, 1)
+                if marker == b'R':
+                    os.write(master, action)
+                    sent = True
+                else:
+                    assert not marker, marker
+                    ready_closed = True
             if master in ready:
                 try:
                     chunk = os.read(master, 65536)
@@ -54,14 +76,24 @@ def drive(command, home, mode=None, action=None, piped=False):
                 if not chunk:
                     break
                 data.extend(chunk)
+                if prompt_reply is not None and not replied and prompt_reply[0] in data:
+                    os.write(master, prompt_reply[1])
+                    replied = True
+            if interrupt_when is not None and not interrupted and interrupt_when():
+                os.kill(int(child_pid.read_text()), signal.SIGINT)
+                interrupted = True
             if process.poll() is not None and not ready:
                 break
         else:
-            raise AssertionError('installer did not finish within 30 seconds\n' + bytes(data).decode(errors='replace'))
+            raise AssertionError('installer did not finish within 30 seconds\n' + bytes(data[-65536:]).decode(errors='replace'))
         code = process.wait(timeout=2)
         assert terminal_result.read_text() == repr(original), 'terminal settings were not restored'
         if action:
             assert sent, bytes(data).decode(errors='replace')
+        if prompt_reply is not None:
+            assert replied, bytes(data).decode(errors='replace')
+        if interrupt_when is not None:
+            assert interrupted, bytes(data).decode(errors='replace')
         return code, bytes(data)
     finally:
         try:
