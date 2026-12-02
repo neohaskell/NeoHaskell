@@ -1,6 +1,6 @@
 ---
 title: Le travail derrière le code
-description: Pourquoi le jugement du développeur compte davantage avec l’IA et pourquoi NeoHaskell permet à une personne de construire une application entière.
+description: Pourquoi le jugement du développeur compte et comment NeoHaskell aide à comprendre et à construire une application entière.
 sidebar:
   label: Le travail derrière le code
 tableOfContents:
@@ -12,9 +12,9 @@ next: true
 
 **La valeur d’un développeur n’a jamais résidé dans la mémorisation des API ou la maîtrise de la syntaxe.** Elle tient à sa compréhension d’un problème, suffisamment approfondie pour construire une solution. Cela signifie poser des questions, repérer les contradictions et suivre les détails inconfortables qui changent le comportement attendu du logiciel.
 
-L’IA facilite l’écriture d’une implémentation. Elle rend ce jugement plus précieux. Un agent peut produire un écran de paiement à partir d’une courte description ; savoir ce que promet la boutique lorsqu’une personne appuie sur son bouton exige de comprendre le métier.
+Écrire une implémentation est une partie de ce travail. Comprendre le métier est nécessaire pour décider de la promesse de la boutique lorsque quelqu'un appuie sur le bouton de paiement.
 
-NeoHaskell repose sur cette vision du développement. **Une personne doit pouvoir comprendre et construire une application entière**, avec des outils qui appuient son jugement et rendent le travail agréable. C’est pourquoi le langage inclut les outils nécessaires à la construction d’une application et pourquoi l’IA est au cœur de sa conception.
+NeoHaskell repose sur cette vision du développement. **Une personne doit pouvoir comprendre et construire une application entière**, avec des outils qui appuient son jugement et rendent le travail agréable. C'est pourquoi le langage inclut les outils nécessaires à la construction d'une application et rend leurs choix récurrents cohérents.
 
 ## Les questions qui changent le logiciel <a id="the-questions-that-change-the-software" />
 
@@ -29,7 +29,7 @@ Ces questions dépassent le cadre d’un écran de paiement. Elles relient les a
 
 **Découvrir et résoudre ce désaccord, c’est faire du développement logiciel.** La réponse détermine ce que l’application doit mémoriser, empêcher et communiquer à chaque personne. Écrire du code avant de poser la question revient à cacher une décision métier implicite dans l’implémentation.
 
-C’est un travail exigeant. Il faut écouter, remettre les hypothèses en question et suivre un processus jusque dans ses cas particuliers. Un agent facilite la mise en œuvre de cette compréhension. C’est elle qui donne sa valeur au logiciel obtenu.
+C’est un travail exigeant. Il faut écouter, remettre les hypothèses en question et suivre un processus jusque dans ses cas particuliers. Un agent peut aider à mettre en œuvre cette compréhension. Le développeur décide toujours de ce que le logiciel doit faire.
 
 ## Un langage qui prend en charge le travail d’assemblage <a id="a-language-that-takes-on-the-assembly-work" />
 
@@ -39,7 +39,7 @@ NeoHaskell prend en charge ces choix techniques récurrents. Il fournit un parco
 
 Par exemple, une règle de stock doit avoir une seule implémentation, que les commandes arrivent du site ou d’un outil d’IA. NeoHaskell donne à ces interfaces un parcours commun vers la même décision métier. Ajouter une interface ne signifie pas inventer un autre endroit où appliquer la règle.
 
-**Nous intégrons ces capacités au langage parce qu’une personne ne devrait pas devoir se spécialiser dans chaque couche pour construire une application utile.** Les conventions communes fournissent aussi à un agent une structure de travail et au développeur une structure pour examiner ses modifications.
+**Nous intégrons ces capacités au langage parce qu’une personne ne devrait pas devoir se spécialiser dans chaque couche pour construire une application utile.** Les conventions communes donnent au développeur une structure pour travailler et examiner les modifications.
 
 ## Prendre plaisir à construire quelque chose de cohérent <a id="enjoy-building-something-that-makes-sense" />
 
@@ -47,4 +47,4 @@ NeoHaskell fait du bonheur du développeur une priorité de conception. Il est s
 
 Pour garder la compréhension métier proche de l’implémentation, NeoHaskell utilise une méthode appelée **modélisation des événements**. Elle relie ce que les gens veulent faire, ce qui se passe réellement et ce qu’ils doivent voir ensuite. Ces mêmes concepts organisent l’application, si bien que le raisonnement convenu avec le propriétaire de la boutique a une place identifiable dans le code.
 
-Qu’un agent écrive l’implémentation ou qu’un développeur la rédige à la main, la base pour juger le résultat reste concrète : la demande du client, la promesse de la boutique et le comportement convenu. C’est ce qui permet au développeur de comprendre une modification générée et d’en assumer la responsabilité.
+Qu’un agent écrive l’implémentation ou qu’un développeur la rédige à la main, la base pour juger le résultat reste concrète : la demande du client, la promesse de la boutique et le comportement convenu. Cela permet au développeur de comprendre une modification et d'en assumer la responsabilité.

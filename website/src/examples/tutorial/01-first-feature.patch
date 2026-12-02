@@ -1,0 +1,363 @@
+diff --git a/src/Shop/Events/ShopOpened.hs b/src/Shop/Events/ShopOpened.hs
+new file mode 100644
+--- /dev/null
++++ b/src/Shop/Events/ShopOpened.hs
+@@ -0,0 +1,14 @@
++-- | Opening stock recorded for a shop. Imported by its opening command and replay.
++module Shop.Events.ShopOpened (Event (..)) where
++
++import Core
++import Json qualified
++
++data Event = Event {
++  entityId :: Uuid,
++  openingStock :: Int
++}
++  deriving (Generic, Show)
++
++instance Json.FromJSON Event
++instance Json.ToJSON Event
+diff --git a/src/Shop/Events/OrderPlaced.hs b/src/Shop/Events/OrderPlaced.hs
+new file mode 100644
+--- /dev/null
++++ b/src/Shop/Events/OrderPlaced.hs
+@@ -0,0 +1,13 @@
++-- | One accepted one-mug order. Imported by order commands and stock replay.
++module Shop.Events.OrderPlaced (Event (..)) where
++
++import Core
++import Json qualified
++
++data Event = Event {
++  entityId :: Uuid
++}
++  deriving (Generic, Show)
++
++instance Json.FromJSON Event
++instance Json.ToJSON Event
+diff --git a/src/Shop/Event.hs b/src/Shop/Event.hs
+new file mode 100644
+--- /dev/null
++++ b/src/Shop/Event.hs
+@@ -0,0 +1,20 @@
++-- | All recorded shop facts and their stream identifiers. Reexported by Shop.Core.
++module Shop.Event (ShopEvent (..), getEventEntityId) where
++
++import Core
++import Json qualified
++import Shop.Events.OrderPlaced qualified as OrderPlaced
++import Shop.Events.ShopOpened qualified as ShopOpened
++
++data ShopEvent
++  = ShopOpened ShopOpened.Event
++  | OrderPlaced OrderPlaced.Event
++  deriving (Generic, Show)
++
++getEventEntityId :: ShopEvent -> Uuid
++getEventEntityId event = case event of
++  ShopOpened payload -> payload.entityId
++  OrderPlaced payload -> payload.entityId
++
++instance Json.FromJSON ShopEvent
++instance Json.ToJSON ShopEvent
+diff --git a/src/Shop/Entity.hs b/src/Shop/Entity.hs
+new file mode 100644
+--- /dev/null
++++ b/src/Shop/Entity.hs
+@@ -0,0 +1,63 @@
++-- | Rebuild one shop's stock from its recorded facts. Commands use this state.
++module Shop.Entity (ShopEntity (..), initialState, update) where
++
++import Core
++import Json qualified
++import Service.Command.Core (Event (..))
++import Shop.Event (ShopEvent (..), getEventEntityId)
++import Shop.Events.OrderPlaced qualified as OrderPlaced
++import Shop.Events.ShopOpened qualified as ShopOpened
++import Uuid qualified
++
++data ShopEntity = ShopEntity {
++  shopId :: Uuid,
++  availableMugs :: Int
++}
++  deriving (Generic)
++
++instance Json.FromJSON ShopEntity
++instance Json.ToJSON ShopEntity
++
++instance Default ShopEntity where
++  def = initialState
++
++initialState :: ShopEntity
++initialState = ShopEntity {
++  shopId = Uuid.nil,
++  availableMugs = 0
++}
++
++type instance NameOf ShopEntity = "ShopEntity"
++type instance EventOf ShopEntity = ShopEvent
++type instance EntityOf ShopEvent = ShopEntity
++type instance EntityOf ShopOpened.Event = ShopEntity
++type instance EntityOf OrderPlaced.Event = ShopEntity
++
++instance EventVariantOf ShopEvent ShopOpened.Event where
++  fromVariant = ShopOpened
++  toVariant event = case event of
++    ShopOpened payload -> Just payload
++    _ -> Nothing
++
++instance EventVariantOf ShopEvent OrderPlaced.Event where
++  fromVariant = OrderPlaced
++  toVariant event = case event of
++    OrderPlaced payload -> Just payload
++    _ -> Nothing
++
++instance Entity ShopEntity where
++  initialStateImpl = initialState
++  updateImpl = update
++
++instance Event ShopEvent where
++  getEventEntityIdImpl = getEventEntityId
++
++update :: ShopEvent -> ShopEntity -> ShopEntity
++update event shop = case event of
++  ShopOpened payload -> ShopEntity {
++    shopId = payload.entityId,
++    availableMugs = payload.openingStock
++  }
++  OrderPlaced _ -> shop {
++    availableMugs = shop.availableMugs - 1
++  }
+diff --git a/src/Shop/Core.hs b/src/Shop/Core.hs
+new file mode 100644
+--- /dev/null
++++ b/src/Shop/Core.hs
+@@ -0,0 +1,5 @@
++-- | Shared shop state and recorded facts. Imported by shop commands.
++module Shop.Core (module Shop.Entity, module Shop.Event) where
++
++import Shop.Entity
++import Shop.Event
+diff --git a/src/Shop/Commands/OpenShop.hs b/src/Shop/Commands/OpenShop.hs
+new file mode 100644
+--- /dev/null
++++ b/src/Shop/Commands/OpenShop.hs
+@@ -0,0 +1,38 @@
++-- | Open the supplied shop identifier once, with three mugs. Register in Shop.Feature.
++module Shop.Commands.OpenShop (OpenShop (..), canAccess, getEntityId, decide) where
++
++import Core
++import Decider qualified
++import Service.AccessControl (AccessError, UserClaims, publicAccess)
++import Service.Auth (RequestContext)
++import Service.Command.Core (TransportsOf)
++import Service.CommandExecutor.TH (command)
++import Service.Transport.Internal (InternalTransport)
++import Shop.Core
++import Shop.Events.ShopOpened qualified as ShopOpened
++
++data OpenShop = OpenShop {
++  entityId :: Uuid
++}
++
++canAccess :: Maybe UserClaims -> Maybe AccessError
++canAccess = publicAccess
++
++getEntityId :: OpenShop -> Maybe Uuid
++getEntityId cmd = Just cmd.entityId
++
++decide :: OpenShop -> Maybe ShopEntity -> RequestContext -> Decision ShopEvent
++decide cmd entity _ctx = case entity of
++  Just _ -> Decider.reject "Shop already exists"
++  Nothing ->
++    Decider.acceptNew [
++      ShopOpened ShopOpened.Event {
++        entityId = cmd.entityId,
++        openingStock = 3
++      }
++    ]
++
++type instance EntityOf OpenShop = ShopEntity
++type instance TransportsOf OpenShop = '[InternalTransport]
++
++command ''OpenShop
+diff --git a/src/Shop/Feature.hs b/src/Shop/Feature.hs
+new file mode 100644
+--- /dev/null
++++ b/src/Shop/Feature.hs
+@@ -0,0 +1,15 @@
++-- | Declare shop commands and their recorded facts. Add shopFlow to App.
++module Shop.Feature (shopFlow) where
++
++import Service.EventModel
++import Shop.Commands.OpenShop (OpenShop)
++import Shop.Core (ShopEntity)
++import Shop.Events.ShopOpened qualified as ShopOpened
++
++shopFlow :: FeatureAction
++shopFlow = feature "Mug shop" do
++  chapter "Sell mugs" do
++    slice "Open a shop" do
++      entity @ShopEntity do
++        command @OpenShop do
++          produces @ShopOpened.Event
+diff --git a/src/App.hs b/src/App.hs
+--- a/src/App.hs
++++ b/src/App.hs
+@@ -8,6 +8,7 @@
+ import Service.Transport.Web qualified as WebTransport
+ import Starter.Config (StarterConfig (..))
+ import Starter.Counter.Feature (counterFlow)
++import Shop.Feature (shopFlow)
+
+
+ -- To switch to Postgres, see the commented block below.
+@@ -36,6 +37,7 @@
+   EventModel.withTransport WebTransport.server
+   EventModel.features do
+     counterFlow
++    shopFlow
+
+
+ -- | Postgres event store factory. Uncomment once the Postgres fields exist on
+diff --git a/tests/Shop/Context.hs b/tests/Shop/Context.hs
+new file mode 100644
+--- /dev/null
++++ b/tests/Shop/Context.hs
+@@ -0,0 +1,56 @@
++-- | Fresh isolated services for stored-command checks. Each check closes its store.
++module Shop.Context (ShopContext (..), withShop, dependencies, history, requireAccepted, requireRejected) where
++
++import Core
++import Array qualified
++import Json qualified
++import Service.CommandExecutor.Core qualified as Executor
++import Service.EntityFetcher.Core qualified as Fetcher
++import Service.Event qualified as Event
++import Service.Event.EntityName (EntityName (..))
++import Service.Event.StreamId qualified as StreamId
++import Service.EventStore.Core qualified as EventStore
++import Service.EventStore.InMemory qualified as InMemory
++import Shop.Core
++import Stream qualified
++import Task qualified
++import Test
++import Uuid qualified
++
++data ShopContext = ShopContext {
++  store :: EventStore.EventStore ShopEvent,
++  fetcher :: Fetcher.EntityFetcher ShopEntity ShopEvent,
++  shopId :: Uuid
++}
++
++withShop :: (ShopContext -> Task Text Unit) -> Task Text Unit
++withShop check = do
++  store <- InMemory.new |> Task.map (EventStore.castEventStore @ShopEvent) |> Task.mapError toText
++  Task.finally store.close do
++    fetcher <- Fetcher.new store initialState update |> Task.mapError toText
++    shopId <- Uuid.generate
++    check ShopContext {store, fetcher, shopId}
++
++dependencies :: ShopContext -> Executor.ExecutionDependencies ShopEntity ShopEvent
++dependencies ctx = Executor.ExecutionDependencies {
++  eventStore = ctx.store,
++  entityFetcher = ctx.fetcher,
++  entityName = EntityName "ShopEntity"
++}
++
++history :: ShopContext -> Task Text (Array Json.Value)
++history ctx = do
++  messages <- ctx.store.readAllStreamEvents (EntityName "ShopEntity") (StreamId.toStreamId ctx.shopId)
++    |> Task.mapError toText
++  saved <- messages |> Stream.toArray |> Task.map EventStore.collectStreamEvents
++  Task.yield (saved |> Array.map (\(item :: Event.Event ShopEvent) -> Json.encode item.event))
++
++requireAccepted :: Executor.ExecutionResult -> Task Text Unit
++requireAccepted result = case result of
++  Executor.CommandAccepted {eventsAppended} -> eventsAppended |> shouldBe 1
++  other -> fail (toText other)
++
++requireRejected :: Text -> Executor.ExecutionResult -> Task Text Unit
++requireRejected expected result = case result of
++  Executor.CommandRejected reason -> reason |> shouldBe expected
++  other -> fail (toText other)
+diff --git a/tests/Shop/OpenShopSpec.hs b/tests/Shop/OpenShopSpec.hs
+new file mode 100644
+--- /dev/null
++++ b/tests/Shop/OpenShopSpec.hs
+@@ -0,0 +1,29 @@
++-- | Exercise opening through the real executor and compare its stored payloads.
++module Shop.OpenShopSpec (spec) where
++
++import Core
++import Json qualified
++import Service.Auth qualified as Auth
++import Service.CommandExecutor.Core qualified as Executor
++import Service.CommandExecutor.CommandExecutionFailure qualified as Failure
++import Shop.Commands.OpenShop (OpenShop (..))
++import Shop.Context
++import Shop.Event (ShopEvent (..))
++import Shop.Events.ShopOpened qualified as ShopOpened
++import Task qualified
++import Test
++
++spec :: Spec Unit
++spec = describe "OpenShop stored command" do
++  it "records three mugs once and refuses duplicate opening" \_ -> withShop \ctx -> do
++    let cmd = OpenShop {entityId = ctx.shopId}
++    opened <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) cmd
++      |> Task.mapError Failure.message
++    requireAccepted opened
++    saved <- history ctx
++    saved |> shouldBe [Json.encode (ShopOpened ShopOpened.Event {entityId = ctx.shopId, openingStock = 3})]
++    duplicate <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) cmd
++      |> Task.mapError Failure.message
++    requireRejected "Shop already exists" duplicate
++    after <- history ctx
++    after |> shouldBe saved
+diff --git a/tests/Shop/ShopStockSpec.hs b/tests/Shop/ShopStockSpec.hs
+new file mode 100644
+--- /dev/null
++++ b/tests/Shop/ShopStockSpec.hs
+@@ -0,0 +1,25 @@
++-- | Replay accepted shop history and check every intermediate stock count.
++module Shop.ShopStockSpec (spec) where
++
++import Core
++import Shop.Core
++import Shop.Events.OrderPlaced qualified as OrderPlaced
++import Shop.Events.ShopOpened qualified as ShopOpened
++import Test
++import Uuid qualified
++
++spec :: Spec Unit
++spec = describe "Shop stock replay" do
++  it "replays zero, three, two, one, zero" \_ -> do
++    let opened = ShopOpened ShopOpened.Event {entityId = Uuid.nil, openingStock = 3}
++    let ordered = OrderPlaced OrderPlaced.Event {entityId = Uuid.nil}
++    let first = update opened initialState
++    let second = update ordered first
++    let third = update ordered second
++    let fourth = update ordered third
++    initialState.availableMugs |> shouldBe 0
++    first.availableMugs |> shouldBe 3
++    second.availableMugs |> shouldBe 2
++    third.availableMugs |> shouldBe 1
++    fourth.availableMugs |> shouldBe 0
++    fourth.shopId |> shouldBe Uuid.nil
+diff --git a/tests/Spec.hs b/tests/Spec.hs
+--- a/tests/Spec.hs
++++ b/tests/Spec.hs
+@@ -5,8 +5,12 @@
+ import Test.Hspec qualified as Hspec
+ import Decider.Counter.IncrementCounterSpec qualified
+ import Property.CounterReplaySpec qualified
++import Shop.OpenShopSpec qualified
++import Shop.ShopStockSpec qualified
+
+ main :: IO Unit
+ main = Hspec.hspec do
+   Decider.Counter.IncrementCounterSpec.spec
+   Property.CounterReplaySpec.spec
++  Shop.OpenShopSpec.spec
++  Shop.ShopStockSpec.spec

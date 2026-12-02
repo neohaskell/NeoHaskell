@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prepare:examples": "node scripts/prepare-guide-examples.mjs && node scripts/prepare-tutorial-examples.mjs",
+    "predev": "npm run prepare:examples",
+    "prebuild": "npm run prepare:examples",
     "dev": "astro dev --host 127.0.0.1",
     "build": "npm run check:copy && astro check && astro build",
     "check:copy": "node scripts/check-copy.mjs",

@@ -2,7 +2,7 @@
 
 Canonical website and diagram terminology, confirmed by the owner on 2026-11-06 and extended on 2026-11-13. Use these terms in future copy, diagrams, and domain identifiers.
 
-NeoHaskell is an AI-first **language** with integrated application capabilities. Use NeoHaskell or the language for the product; framework names an actual implementation layer when that distinction matters. The [positioning reference](.agents/skills/neohaskell-content-review/references/positioning.md) owns the approved positioning and the One Person Framework philosophical reference.
+NeoHaskell is a programming **language** with an application framework built in. Use NeoHaskell or the language for the product; framework names an actual implementation layer when that distinction matters. The [positioning reference](.agents/skills/neohaskell-content-review/references/positioning.md) owns the approved positioning and the One Person Framework philosophical reference.
 
 | Term | Meaning in the website's explanatory model | Replaces |
 | --- | --- | --- |

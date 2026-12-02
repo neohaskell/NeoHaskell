@@ -14,7 +14,7 @@ This is a PostgreSQL-backed event-store operation. It differs from [Generate a d
 
 ## A value protected from the start
 
-Protection begins when the value enters the recorded history. An ordinary text field already written into an event cannot be made erasable by wrapping a later copy. For the delivery note, the agent adds an `Erasable Text` field to a new event and creates its value inside the command's decision:
+Protection begins when the value enters the recorded history. An ordinary text field already written into an event cannot be made erasable by wrapping a later copy. For the delivery note, add an `Erasable Text` field to a new event and create its value inside the command's decision:
 
 ```haskell
 note <- Erasable.new deliveryNote
@@ -30,17 +30,15 @@ Use the PostgreSQL configuration from [Keep events across restarts](../), includ
 
 Before exposing erasure, the application needs a verified signed-in identity. [Verify caller identity](../../authentication/) covers that setup. The erasure command must compare the authenticated user with the order's owner and reject a request for another owner's order. A reference supplied by the caller is not proof of ownership.
 
-Ask your agent for this bounded addition:
+Follow the [complete owned-record example](https://github.com/neohaskell/NeoHaskell/tree/414602b9510a92dfac647bc68d6afadfb594502c/testbed/src/Testbed/Erasable/Owned) before adapting it to a delivery note. Start in [Commands/Request.hs](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/testbed/src/Testbed/Erasable/Owned/Commands/Request.hs): the initial request checks the owner and the exact reference. A retry loads the target from the record. [Feature.hs](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/testbed/src/Testbed/Erasable/Owned/Feature.hs) connects that request to the outbound action, its internal result command and the owner’s query.
 
-```text
-Add erasure for one protected delivery note in the mug shop.
-Use new command, event and Feature identities; preserve deployed definitions.
-Check the signed-in owner and the note's exact protected reference.
-Record a pending erasure request before running the outbound action.
-Keep the note out of ordinary text fields, logs and error messages.
-Add an internal result command and an explicit owner-authorized retry.
-Test another owner, completion rejection and retry after restart.
+From a fresh checkout of [the framework at this revision](https://github.com/neohaskell/NeoHaskell/tree/414602b9510a92dfac647bc68d6afadfb594502c), run the example against a disposable local PostgreSQL server. The test role `neohaskell` needs permission to create databases. The example uses its own test credentials and a local provider. From the repository root, with the three application ports free, run:
+
+```sh
+DB_HOST=127.0.0.1 TESTBED_HTTP_PORT=19150 TESTBED_OAUTH_PORT=19151 TESTBED_FIXTURE_PORT=19152 nix develop --command .agents/skills/neohaskell-test/scripts/run-testbed --strict
 ```
+
+Open the [HTTP scenario](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/testbed/tests/integrations/cryptoerasure-m2.hurl) alongside the run. Look at the owner’s two protected values before and after the request. Only the targeted value should become `Erased`. The [restart checks](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/testbed/scripts/verify-cryptoerasure-restart.py) exercise a pending request and an explicit retry. Keep the fixture’s failure-injection switches out of the public commands in your application.
 
 The accepted request records which order and protected reference are pending. The application then runs the outbound action from that recorded event. Keep the owner identifier needed for authorization separate from the erasable note, and decide explicitly whether retaining that identifier fits the shop's data policy.
 
@@ -82,6 +80,6 @@ A restart does not automatically resubmit every unfinished outbound request. Ret
 
 Use a disposable order and two independently protected notes in your local application. Read the owner's query before erasure, request erasure for the first reference, and read again after completion. The first note should be `Erased`; the second should remain `Available`. Restart with the same PostgreSQL history and confirm that distinction survives, while the order's nonprotected business facts still rebuild.
 
-Then reject the receiving result command in an isolated test. Verify that the key is erased but completion is pending, restore normal result acceptance, and explicitly retry. Expect `AlreadyErased` and recorded completion. A second signed-in owner must be unable to request the operation or read the first owner's protected content. Inspect these command and integration connections in the native IDE, alongside the tests, before accepting the agent's change.
+Then reject the receiving result command in an isolated test. Verify that the key is erased but completion is pending, restore normal result acceptance, and explicitly retry. Expect `AlreadyErased` and recorded completion. A second signed-in owner must be unable to request the operation or read the first owner's protected content. Inspect these command and integration connections in the native IDE, alongside the tests, before accepting the change.
 
 Erasure removes the key from the active protected-value store; it leaves the recorded event and encrypted envelope. It does not retract plaintext already copied into a query row, log, exported file or external service. Previously loaded values can also remain in memory. Review those copies and the retention of database backups separately. [Persist and rebuild queries](../query-rebuilds/) explains why stored query rows have their own lifecycle. A separately protected derivative has its own reference and key, so erasing the original does not erase that derivative.

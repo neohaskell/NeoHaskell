@@ -8,6 +8,8 @@ prev: true
 next: true
 ---
 
+import { Code } from '@astrojs/starlight/components';
+import tutorialPatch from '../../../../examples/tutorial/03-stock-query.patch?raw';
 import TutorialMechanisms from '@components/learn/TutorialMechanisms.astro';
 
 A shopper needs to know how many mugs are available. The shop's history can explain how that number came about, but the shopper shouldn't have to count its events. We'll give the application a query that returns the shop's identifier and its current available stock.
@@ -33,15 +35,25 @@ The calculation that maintains this answer is called a projection. For this quer
 
 ## A query row for each shop
 
-Give your agent this task from the project root. The commands remain internal, so the tests will open the shop and place orders without adding shop command HTTP routes.
+The commands remain internal in this stage. Add the complete `AvailableStock` module, both subscriptions in `Shop.Feature`, and `tests/Shop/AvailableStockSpec.hs`. This check runs the real updater and keyed query handler against fresh event and query stores.
 
-```text wrap
-Follow the project's active NeoHaskell guidance. Add AvailableStock in src/Shop/Queries/AvailableStock.hs, using CounterView as the query pattern. Return shopId and availableMugs from ShopEntity. Use shopId as queryId and replace the row with the current entity values in combine. Make this stock query public using the starter's access functions.
+<a href="/examples/tutorial/03-stock-query.patch" download>Download 03-stock-query.patch</a> and save it in the project root. Inspect the complete patch below, then apply it from that directory.
 
-Declare the query in Shop/Feature.hs. It reads ShopEntity on ShopOpened.Event and OrderPlaced.Event. Keep Counter working and leave shop command HTTP unchanged.
-
-In a fresh test store, run OpenShop, then PlaceOrder for the same shop. Exercise the query updater and read its answer: first 3 mugs, then 2. Accept two more orders and check 0. Try a sold-out order and an unopened shop ID; check their replies and that neither adds history or changes the stock answer. Wait for projection updates in asynchronous tests. Run neo test.
+```sh
+git apply --check 03-stock-query.patch
+git apply 03-stock-query.patch
+git add src tests
+neo test
 ```
+
+`git add src tests` makes the new source visible to the Git-based Nix project. It stages the files without committing them. `git apply --check` checks the expected starting files without changing them. If it reports a mismatch, compare the named file with the preceding lesson before applying the patch. Keep your dependency pin and unrelated changes.
+
+<details>
+<summary>Complete query, subscriptions, and updater check</summary>
+
+<Code code={tutorialPatch} lang="diff" />
+
+</details>
 
 Start the source review with the row declaration in `src/Shop/Queries/AvailableStock.hs`.
 
@@ -52,7 +64,7 @@ data AvailableStock = AvailableStock {
 }
 ```
 
-These are the fields returned to a caller. `shopId` is the identifier returned when the shop was opened, not a new identifier for each read. `availableMugs` is a whole number. The module also needs the imports, access functions, and derivation marker from the Counter query pattern. Before `deriveQuery`, `canAccess = publicAccess` allows anonymous query access and `canView = publicView` allows its rows to be returned. That is appropriate for the shop's public stock count.
+These are the fields returned to a caller. `shopId` is the identifier returned when the shop was opened, not a new identifier for each read. `availableMugs` is a whole number. The complete module in the patch includes its imports, access functions, and derivation marker. Before `deriveQuery`, `canAccess = publicAccess` allows anonymous query access and `canView = publicView` allows its rows to be returned. That is appropriate for the shop's public stock count.
 
 ```haskell wrap
 deriveQuery ''AvailableStock [''ShopEntity]
@@ -87,10 +99,12 @@ With the model saved as `event-model.json`, run `neo inspect sync` from the proj
 
 ## Reading an updated answer
 
-Run the application with `neo run` and open its [built-in API documentation](http://localhost:8080/docs). Find `GET /queries/available-stock` under the queries. Use **Try it out** and **Execute** to read the collection. A newly started tutorial application has no opened shop, so its `items` array is empty. The tests use their own stores; their shop is not added to this running application.
+Run the application with `neo run` and open its [built-in API documentation](http://localhost:8080/docs). Find `GET /queries/available-stock` under the queries. Open **Test Request** and click **Send** to read the collection. A newly started tutorial application has no opened shop, so its `items` array is empty. The tests use their own stores; their shop is not added to this running application.
 
 The same query also provides `GET /queries/available-stock/{id}` for one row. Once a shop has been opened in the running application, use its returned shop ID as `id`. This route returns the row itself. The collection route wraps rows in `items`, alongside `total`, `hasMore`, and `effectiveLimit`. A missing row returns 404; an empty collection has no rows to return. Adding a browser-callable shop command is separate work.
 
-Review the tests with your agent to follow an actual shop through the query. After `OpenShop`, check three mugs. After the first accepted `PlaceOrder`, check two. After the third, check zero, then compare both the history and stock answer before and after the sold-out attempt. Check `Shop not found` separately with an unopened UUID. Reading a query does not record another order.
+Open `tests/Shop/AvailableStockSpec.hs` to follow an actual shop through the query. After `OpenShop`, check three mugs. After the first accepted `PlaceOrder`, check two. After the third, check zero, then compare both the history and stock answer before and after the sold-out attempt. Check `Shop not found` separately with an unopened UUID. Reading a query does not record another order.
 
 Query updates run asynchronously. An accepted command means its events were recorded; it doesn't mean the HTTP query has already refreshed. A read made immediately afterward may still show the earlier count. Read again until the expected value appears, and give automated checks a bounded wait that fails if it never does. The order decision uses the shop's state to accept or reject, so a shopper seeing an older count cannot make a sold-out order succeed.
+
+This updater check supplies the triggering event itself. It proves row replacement and keyed retrieval at three, two, and zero mugs. It does not prove that the running service subscribes the query to events. The live HTTP scenario in the next lesson checks those subscriptions.

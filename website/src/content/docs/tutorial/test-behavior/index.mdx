@@ -8,9 +8,11 @@ prev: true
 next: true
 ---
 
+import { Code } from '@astrojs/starlight/components';
+import tutorialPatch from '../../../../examples/tutorial/05-test-behavior.patch?raw';
 import TutorialMechanisms from '@components/learn/TutorialMechanisms.astro';
 
-The mug shop accepts an order when at least one mug remains. A sold-out shop rejects it, while an unopened shop gives a different rejection. We have tried these cases by hand; repeatable tests let us check them again whenever the agent changes the application.
+The mug shop accepts an order when at least one mug remains. A sold-out shop rejects it, while an unopened shop gives a different rejection. We have tried these cases by hand; repeatable tests let us check them again whenever the application changes.
 
 Use the project from [Place an order over HTTP](../http-orders/), with its existing `Shop` Feature, application composition, and `AvailableStock` query. Each accepted order buys one mug. Opening a shop records three mugs, and rejections must leave both its history and stock unchanged. This page turns that agreement into checks and uses one deliberate mistake to see whether they catch it.
 
@@ -18,7 +20,7 @@ This exercise uses the shop before its first deployment. The deliberate fault be
 
 ## The agreement as checks
 
-The table from [Plan the mug shop](../) describes outcomes, rather than particular testing tools. We can make each row precise enough for the agent to test:
+The table from [Plan the mug shop](../) describes outcomes, rather than particular testing tools. We can make each row precise enough to test:
 
 | Starting situation | Expected decision | Expected stock afterward |
 | --- | --- | --- |
@@ -31,23 +33,31 @@ The one-mug case matters. A condition that accidentally requires two mugs could 
 
 <TutorialMechanisms kind="tests" />
 
-Give your agent this task from the project root:
+The earlier stages already supplied the replay, stored-command, updater, and HTTP checks. Add the complete `tests/Shop/PlaceOrderDecisionSpec.hs` module below for the four decision cases. Keep the existing test files and `tests/integration/http-orders.hurl` unchanged.
 
-```text wrap
-Follow the project's active NeoHaskell guidance. Add repeatable shop checks under tests/. Preserve existing Shop Feature and App composition, HTTP routes, and AvailableStock.
+<a href="/examples/tutorial/05-test-behavior.patch" download>Download 05-test-behavior.patch</a> and save it in the project root. Inspect the complete patch below, then apply it from that directory.
 
-Check decisions for stock 3, stock 1, stock 0, and a missing shop. Assert the accepted event and distinct rejection reasons. Check replay from ShopOpened through three OrderPlaced events. Run real commands against a fresh store and verify unchanged history after both rejections.
-
-Keep a live HTTP scenario in tests/integration/http-orders.hurl. Check stock 3, 2, then 0, acceptance of the last mug, Sold out and Shop not found, and unchanged zero stock. Retry only query reads with a bounded deadline, because query updates are asynchronous.
-
-Run neo --ci test. Show the changed files, actual results, and which checks exercise decisions, replay, query maintenance, and real HTTP. Do not treat a manually updated query as proof of a working subscription.
+```sh
+git apply --check 05-test-behavior.patch
+git apply 05-test-behavior.patch
+git add src tests
+neo test
 ```
+
+`git add src tests` makes the new source visible to the Git-based Nix project. It stages the files without committing them. `git apply --check` checks the expected starting files without changing them. If it reports a mismatch, compare the named file with the preceding lesson before applying the patch. Keep your dependency pin and unrelated changes.
+
+<details>
+<summary>Complete decision checks</summary>
+
+<Code code={tutorialPatch} lang="diff" />
+
+</details>
 
 Here `tests/` is the project's test directory. The `.hurl` file describes requests and assertions that Neo runs against an application it starts for the integration checks. It saves the browser exercise as a repeatable scenario; it doesn't replace the more focused checks below.
 
 ## Decisions and replay answer different questions
 
-A decision test supplies a command and a particular state directly to `decide`. There is no HTTP request and no history to load. Under `tests/Shop/`, ask the agent to show the last-mug case in `PlaceOrderDecisionSpec.hs`. Its setup and call can look like this excerpt inside the test's `do` block:
+A decision test supplies a command and a particular state directly to `decide`. There is no HTTP request and no history to load. Under `tests/Shop/`, open the complete `PlaceOrderDecisionSpec.hs` added by this patch. Its `expectAccepted` helper supplies each stock count. The last-mug call uses stock one, equivalent to this setup:
 
 ```haskell wrap
 let shop = ShopEntity {
@@ -61,7 +71,7 @@ result <- runTestDecision
 
 `Just shop` supplies an existing shop. `Nothing` supplies the missing-shop case. `Uuid.nil` is a fixed test identifier here, not the identifier to paste into a running shop. `Auth.emptyContext` supplies an empty request context; this tutorial hasn't added access restrictions.
 
-`decide` produces a `Decision`, so the test needs a small helper to run it and obtain an inspectable result. This is the helper used by the starter's decision tests, with the imports omitted:
+`decide` produces a `Decision`, so the test needs a small helper to run it and obtain an inspectable result. The complete module imports and defines the same helper as the starter's decision tests. Its body is:
 
 ```haskell wrap
 runTestDecision :: Decision event -> Task Text (CommandResult event)
@@ -90,10 +100,10 @@ A stored-command check joins those two parts. Inspect `tests/Shop/PlaceOrderSpec
 
 The stock query adds another boundary. A test can run the real query updater over the recorded events and call the keyed query handler to check answers at three, two, and zero. That is useful for checking query maintenance and retrieval, but it explicitly drives the updater. It cannot show that the running application's subscriptions connect the events to the query.
 
-The live HTTP scenario checks that connection. After opening or ordering, it reads the keyed route until the expected count appears. This excerpt from `tests/integration/http-orders.hurl` checks the answer after the first order; earlier requests open the shop and capture its identifier as `shop`:
+The live HTTP scenario checks that connection. After opening or ordering, it reads the keyed route until the expected count appears. This excerpt from `tests/integration/http-orders.hurl` checks the answer after the first order; the complete fixture uses its own fixed shop identifier:
 
 ```hurl wrap
-GET http://localhost:8080/queries/available-stock/{{shop}}
+GET http://localhost:8080/queries/available-stock/91f8e98f-bf30-4c8f-a01a-7535d999a001
 [Options]
 retry: 10
 retry-interval: 200
@@ -102,13 +112,13 @@ HTTP 200
 jsonpath "$.availableMugs" == 2
 ```
 
-`{{shop}}` reuses the captured identifier. Hurl retries this read up to ten times with a 200-millisecond interval. If the answer never reaches two, the check fails. Retrying a read is safe here; retrying `place-order` would buy another mug. A successful command response alone doesn't mean that an immediate query read is current.
+The UUID is the same identifier used in the fixture's opening request. Hurl retries this read up to ten times with a 200-millisecond interval. If the answer never reaches two, the check fails. Retrying a read is safe here; retrying `place-order` would buy another mug. A successful command response alone doesn't mean that an immediate query read is current.
 
 You can also trace this connection in the native IDE with `neo ide`. In **Ungrouped**, use **Fit View** and follow both `ShopOpened` and `OrderPlaced` into `AvailableStock`. If decisions and replay pass but the live query never changes, those are the event subscriptions to inspect in `src/Shop/Feature.hs`. The graph shows the declared connection; the HTTP scenario checks it in the running application.
 
 ## A failure at the last mug
 
-A test that has only passed hasn't yet shown which mistake it can catch. Ask the agent to make one temporary change in `src/Shop/Commands/PlaceOrder.hs`: replace the acceptance condition `shop.availableMugs > 0` with `shop.availableMugs > 1`. Leave the tests' expectations unchanged, then run:
+A test that has only passed hasn't yet shown which mistake it can catch. Make one temporary change in `src/Shop/Commands/PlaceOrder.hs`: replace the acceptance condition `shop.availableMugs > 0` with `shop.availableMugs > 1`. Leave the tests' expectations unchanged, then run:
 
 ```sh
 neo --ci test
@@ -116,14 +126,16 @@ neo --ci test
 
 The last-mug decision test should fail because stock one now returns `Sold out`. The stored-command check should also fail when its third order is rejected. Neo stops after the failing unit tests, so it skips the HTTP scenarios in this run. If run against this faulty decision, the live scenario would also be unable to reach its expected zero stock. The replay check still passes because `update` hasn't changed. These results locate the mistake in accepting commands, rather than in subtracting stock from recorded events.
 
-Restore the condition to `shop.availableMugs > 0` and run the same command again. In the verified shop, the results were:
+Restore the condition to `shop.availableMugs > 0` and run the same command again. Compare the repaired run with these expected results:
 
-| Check | Expected | Observed after repair |
+| Check | Expected | Result to check after repair |
 | --- | --- | --- |
-| Last-mug decision | Accept one event | Passed |
-| Sold-out and missing-shop decisions | Distinct rejection reasons | Passed |
-| Shop replay | Counts 0, 3, 2, 1, 0 | Passed |
-| Stored commands and query handler | No new history or stock change after rejection | Passed |
-| Live HTTP scenario | Stock 3, 2, 0 and both rejections | Passed |
+| Last-mug decision | Accept one event | Pass |
+| Sold-out and missing-shop decisions | Distinct rejection reasons | Pass |
+| Shop replay | Counts 0, 3, 2, 1, 0 | Pass |
+| Stored commands and query handler | No new history or stock change after rejection | Pass |
+| Live HTTP scenario | Stock 3, 2, 0 and both rejections | Pass |
 
-Keep the agent's actual test output alongside its explanation. A useful report names the checks run and their results, identifies any failed case, and distinguishes manually driven query updates from the live subscription check. Once the original condition is restored, the same last-mug check that exposed the mistake should pass without weakening its expectation.
+Keep the actual test output with the change. Name the checks run and their results, identify any failed case, and distinguish manually driven query updates from the live subscription check. Once the original condition is restored, the same last-mug check that exposed the mistake should pass without weakening its expectation.
+
+The complete [replay check](/examples/tutorial/stages/05-test-behavior/tests/Shop/ShopStockSpec.hs), [stored-command check](/examples/tutorial/stages/05-test-behavior/tests/Shop/PlaceOrderSpec.hs), and [live HTTP scenario](/examples/tutorial/stages/05-test-behavior/tests/integration/http-orders.hurl) are available as separate files. The preceding patches already installed them. Keep those expectations unchanged during the deliberate fault.

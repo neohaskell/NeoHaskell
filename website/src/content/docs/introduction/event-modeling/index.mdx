@@ -95,9 +95,9 @@ Cancellation still has to agree with dispatch about when an order can be cancell
 
 <IdeScreenshot />
 
-For a cancellation change, begin with the Cancel order chapter. Locate the command that requests it, the event it produces, and the stock query that consumes that event. Those names identify the corresponding declarations in the source. The same route helps when taking over an existing project or reviewing a change written by an AI agent.
+For a cancellation change, begin with the Cancel order chapter. Locate the command that requests it, the event it produces, and the stock query that consumes that event. Those names identify the corresponding declarations in the source. The same route helps when taking over an existing project or reviewing a colleague's change.
 
-The visual model is derived from the source declarations. When those declarations change, the IDE refreshes the model. A renamed command or a new query connection belongs to the application structure, so it appears in the diagram without somebody maintaining a second drawing by hand.
+The visual model is derived from the source declarations. After changing the declarations, run `neo inspect sync` in the project root and reload the IDE to see the updated model. A renamed command or a new query connection belongs to the application structure, so it appears in the diagram without somebody maintaining a second drawing by hand.
 
 ## Keep the specification in the application <a id="keep-the-specification-in-the-application" />
 

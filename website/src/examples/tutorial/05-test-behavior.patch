@@ -1,0 +1,68 @@
+diff --git a/tests/Shop/PlaceOrderDecisionSpec.hs b/tests/Shop/PlaceOrderDecisionSpec.hs
+new file mode 100644
+--- /dev/null
++++ b/tests/Shop/PlaceOrderDecisionSpec.hs
+@@ -0,0 +1,45 @@
++-- | Check order proposals at the stock boundary without storing any events.
++module Shop.PlaceOrderDecisionSpec (spec) where
++
++import Core
++import Array qualified
++import Decider qualified
++import Json qualified
++import Service.Auth qualified as Auth
++import Service.Command.Core (DecisionContext (..))
++import Shop.Commands.PlaceOrder (PlaceOrder (..), decide)
++import Shop.Core
++import Shop.Events.OrderPlaced qualified as OrderPlaced
++import Test
++import Uuid qualified
++
++runTestDecision :: Decision event -> Task Text (CommandResult event)
++runTestDecision decision = do
++  let context = DecisionContext {genUuid = Uuid.generate}
++  Decider.runDecision context decision
++
++expectAccepted :: Int -> Task Text Unit
++expectAccepted stock = do
++  let shop = ShopEntity {shopId = Uuid.nil, availableMugs = stock}
++  result <- runTestDecision (decide (PlaceOrder Uuid.nil) (Just shop) Auth.emptyContext)
++  case result of
++    RejectCommand reason -> fail reason
++    AcceptCommand insertion events -> do
++      insertion |> shouldBe ExistingStream
++      Array.map Json.encode events |> shouldBe [Json.encode (OrderPlaced OrderPlaced.Event {entityId = Uuid.nil})]
++
++spec :: Spec Unit
++spec = describe "PlaceOrder decisions" do
++  it "accepts one exact order at stock three" \_ -> expectAccepted 3
++  it "accepts the last mug at stock one" \_ -> expectAccepted 1
++  it "rejects zero stock" \_ -> do
++    let shop = ShopEntity {shopId = Uuid.nil, availableMugs = 0}
++    result <- runTestDecision (decide (PlaceOrder Uuid.nil) (Just shop) Auth.emptyContext)
++    case result of
++      RejectCommand reason -> reason |> shouldBe "Sold out"
++      AcceptCommand _ _ -> fail "Expected sold-out rejection"
++  it "rejects an unopened shop" \_ -> do
++    result <- runTestDecision (decide (PlaceOrder Uuid.nil) Nothing Auth.emptyContext)
++    case result of
++      RejectCommand reason -> reason |> shouldBe "Shop not found"
++      AcceptCommand _ _ -> fail "Expected missing-shop rejection"
+diff --git a/tests/Spec.hs b/tests/Spec.hs
+--- a/tests/Spec.hs
++++ b/tests/Spec.hs
+@@ -7,6 +7,7 @@
+ import Property.CounterReplaySpec qualified
+ import Shop.AvailableStockSpec qualified
+ import Shop.OpenShopSpec qualified
++import Shop.PlaceOrderDecisionSpec qualified
+ import Shop.PlaceOrderSpec qualified
+ import Shop.ShopStockSpec qualified
+
+@@ -16,5 +17,6 @@
+   Property.CounterReplaySpec.spec
+   Shop.AvailableStockSpec.spec
+   Shop.OpenShopSpec.spec
++  Shop.PlaceOrderDecisionSpec.spec
+   Shop.PlaceOrderSpec.spec
+   Shop.ShopStockSpec.spec

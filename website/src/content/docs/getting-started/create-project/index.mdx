@@ -22,9 +22,7 @@ You'll need Neo, Nix, and Git installed to follow along. [Install NeoHaskell](..
 
 Neo puts each new project in its own directory. If you keep your code in a directory named `projects`, open a terminal there. The command below creates `projects/my-neo-app`; there is no need to make the `my-neo-app` directory yourself.
 
-There are two ways to answer Neo's setup questions. You can answer them in the terminal, or let an agent use the defaults. Choose one route for this project.
-
-For the interactive route, run:
+Create the project from your terminal:
 
 ```sh
 neo new my-neo-app
@@ -32,17 +30,13 @@ neo new my-neo-app
 
 Neo asks for the project name, version, description, author, and license. The name is already filled in as `my-neo-app`. Keep the starting version of `0.1.0`, and enter a description and author name. Press Enter after each answer. At the license question, the up and down keys change the selection; MIT is the default.
 
-If your agent is creating the project, it can skip those questions with `--ci`:
+For a noninteractive setup, use the defaults instead:
 
 ```sh
 neo new my-neo-app --ci
 ```
 
 This uses version `0.1.0`, description `A new NeoHaskell project`, author `Anonymous`, and license `MIT`. The resulting application is the same. The answers become project metadata, which you can change later in `neo.json`.
-
-For example, you can give your agent this task from the directory where the project belongs:
-
-> Use `neo new my-neo-app --ci` to create a project here. Leave the Counter application unchanged, and don't start it yet. Show me the generated neo.json.
 
 After either route finishes, `my-neo-app` contains the generated files. Neo also makes an initial Git commit, recording the project as it was created. If a directory with that name already exists, Neo stops rather than overwriting it. A different name creates a separate project.
 
@@ -77,4 +71,4 @@ The source code is in `src/`. Open `src/App.hs`, then look for the `src/Starter/
 
 Counter uses the same parts introduced in [Commands and queries](../../learn/). A command asks to create a counter or change its value. An event records an accepted change, and a query supplies the current counter values. These are the same jobs that placing an order and checking stock perform in the mug-shop example, with less business behavior to work through.
 
-For now, we're keeping that code unchanged. This gives us a starting application whose behavior we can check before asking an agent to add anything.
+For now, we're keeping that code unchanged. This gives us a starting application whose behavior we can check before adding a feature.

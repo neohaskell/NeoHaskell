@@ -1,0 +1,151 @@
+diff --git a/src/Shop/Queries/AvailableStock.hs b/src/Shop/Queries/AvailableStock.hs
+new file mode 100644
+--- /dev/null
++++ b/src/Shop/Queries/AvailableStock.hs
+@@ -0,0 +1,26 @@
++-- | Public stock for each shop. Subscribe it to both ShopOpened and OrderPlaced.
++module Shop.Queries.AvailableStock (AvailableStock (..), canAccess, canView) where
++
++import Core
++import Service.AccessControl (AccessError, UserClaims, publicAccess, publicView)
++import Shop.Core (ShopEntity (..))
++
++data AvailableStock = AvailableStock {
++  shopId :: Uuid,
++  availableMugs :: Int
++}
++
++canAccess :: Maybe UserClaims -> Maybe AccessError
++canAccess = publicAccess
++
++canView :: Maybe UserClaims -> AvailableStock -> Maybe AccessError
++canView = publicView
++
++deriveQuery ''AvailableStock [''ShopEntity]
++
++instance QueryOf ShopEntity AvailableStock where
++  queryId shop = shop.shopId
++  combine shop _ = Update AvailableStock {
++    shopId = shop.shopId,
++    availableMugs = shop.availableMugs
++  }
+diff --git a/src/Shop/Feature.hs b/src/Shop/Feature.hs
+--- a/src/Shop/Feature.hs
++++ b/src/Shop/Feature.hs
+@@ -7,6 +7,7 @@
+ import Shop.Core (ShopEntity)
+ import Shop.Events.ShopOpened qualified as ShopOpened
+ import Shop.Events.OrderPlaced qualified as OrderPlaced
++import Shop.Queries.AvailableStock (AvailableStock)
+
+ shopFlow :: FeatureAction
+ shopFlow = feature "Mug shop" do
+@@ -20,3 +21,9 @@
+       entity @ShopEntity do
+         command @PlaceOrder do
+           produces @OrderPlaced.Event
++
++    slice "Show available stock" do
++      query @AvailableStock do
++        readsFrom @ShopEntity do
++          onEvent @ShopOpened.Event
++          onEvent @OrderPlaced.Event
+diff --git a/tests/Shop/AvailableStockSpec.hs b/tests/Shop/AvailableStockSpec.hs
+new file mode 100644
+--- /dev/null
++++ b/tests/Shop/AvailableStockSpec.hs
+@@ -0,0 +1,75 @@
++-- | Drive the real updater and keyed handler over stored commands in isolated stores.
++module Shop.AvailableStockSpec (spec) where
++
++import Core
++import Array qualified
++import Json qualified
++import Service.Auth qualified as Auth
++import Service.CommandExecutor.Core qualified as Executor
++import Service.CommandExecutor.CommandExecutionFailure qualified as Failure
++import Service.Event qualified as Event
++import Service.Event.EntityName (EntityName (..))
++import Service.Event.StreamId qualified as StreamId
++import Service.EventStore.Core qualified as EventStore
++import Service.Query.Endpoint qualified as Endpoint
++import Service.Query.Registry (QueryUpdater (..))
++import Service.Query.Updater qualified as Updater
++import Service.QueryObjectStore.Core (QueryObjectStore (..))
++import Service.QueryObjectStore.InMemory qualified as QueryStore
++import Shop.Commands.OpenShop (OpenShop (..))
++import Shop.Commands.PlaceOrder (PlaceOrder (..))
++import Shop.Context
++import Shop.Entity (ShopEntity)
++import Shop.Queries.AvailableStock (AvailableStock (..))
++import Stream qualified
++import Task qualified
++import Test
++
++refreshAndCheck :: ShopContext -> QueryObjectStore AvailableStock -> Int -> Task Text Unit
++refreshAndCheck ctx queryStore expected = do
++  messages <- ctx.store.readAllStreamEvents (EntityName "ShopEntity") (StreamId.toStreamId ctx.shopId)
++    |> Task.mapError toText
++  events <- messages |> Stream.toArray |> Task.map EventStore.collectStreamEvents
++  case Array.last events of
++    Nothing -> fail "Expected a recorded event"
++    Just saved -> do
++      let raw = Event.Event {
++        entityName = saved.entityName,
++        streamId = saved.streamId,
++        event = Json.encode saved.event,
++        metadata = saved.metadata
++      }
++      let updater = Updater.createUpdater @ShopEntity @AvailableStock "AvailableStock" ctx.fetcher queryStore
++      updater.updateQuery raw
++      response <- Endpoint.createQueryByIdEndpoint @AvailableStock queryStore Nothing ctx.shopId
++        |> Task.mapError toText
++      response |> shouldBe (Json.encodeText (Json.encode AvailableStock {shopId = ctx.shopId, availableMugs = expected}))
++
++spec :: Spec Unit
++spec = describe "AvailableStock updater and handler" do
++  it "replaces the same row at three, two, and zero" \_ -> withShop \ctx -> do
++    queryStore <- QueryStore.new @AvailableStock |> Task.mapError toText
++    opened <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) (OpenShop ctx.shopId)
++      |> Task.mapError Failure.message
++    requireAccepted opened
++    refreshAndCheck ctx queryStore 3
++    first <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) (PlaceOrder ctx.shopId)
++      |> Task.mapError Failure.message
++    requireAccepted first
++    refreshAndCheck ctx queryStore 2
++    second <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) (PlaceOrder ctx.shopId)
++      |> Task.mapError Failure.message
++    requireAccepted second
++    third <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) (PlaceOrder ctx.shopId)
++      |> Task.mapError Failure.message
++    requireAccepted third
++    refreshAndCheck ctx queryStore 0
++    saved <- history ctx
++    rejected <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) (PlaceOrder ctx.shopId)
++      |> Task.mapError Failure.message
++    requireRejected "Sold out" rejected
++    after <- history ctx
++    after |> shouldBe saved
++    refreshAndCheck ctx queryStore 0
++    rows <- queryStore.getAll |> Task.mapError toText
++    Array.length rows |> shouldBe 1
+diff --git a/tests/Spec.hs b/tests/Spec.hs
+--- a/tests/Spec.hs
++++ b/tests/Spec.hs
+@@ -5,6 +5,7 @@
+ import Test.Hspec qualified as Hspec
+ import Decider.Counter.IncrementCounterSpec qualified
+ import Property.CounterReplaySpec qualified
++import Shop.AvailableStockSpec qualified
+ import Shop.OpenShopSpec qualified
+ import Shop.PlaceOrderSpec qualified
+ import Shop.ShopStockSpec qualified
+@@ -13,6 +14,7 @@
+ main = Hspec.hspec do
+   Decider.Counter.IncrementCounterSpec.spec
+   Property.CounterReplaySpec.spec
++  Shop.AvailableStockSpec.spec
+   Shop.OpenShopSpec.spec
+   Shop.PlaceOrderSpec.spec
+   Shop.ShopStockSpec.spec

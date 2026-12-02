@@ -97,7 +97,7 @@ import IdeScreenshot from '@components/learn/IdeScreenshot.astro';
 
 要更改取消行为，可以从 Cancel order 章节入手。找到发出取消请求的命令、它产生的事件，以及使用该事件的库存查询。这些名称能帮助你定位源代码中的对应声明。接手现有项目或审查 AI 智能体编写的变更时，也可以使用相同路径。
 
-可视模型由源码声明生成。声明变更时，IDE 会刷新模型。重命名命令或新增查询连接都属于应用结构的一部分，因此会自动显示在图中，无需另行手动维护一张图。
+可视模型由源码声明生成。修改声明后，运行 `neo inspect sync`，再重新加载 IDE 页面。重命名的命令或新增的查询连接会显示在图中，无需另行手动维护一张图。
 
 ## 将规范保留在应用中 <a id="keep-the-specification-in-the-application" />
 

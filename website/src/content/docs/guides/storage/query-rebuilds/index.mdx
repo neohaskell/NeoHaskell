@@ -26,7 +26,7 @@ A replay position records progress through event history. A saved checkpoint wou
 
 ## A combine that can run again
 
-Replay updates rows that may already exist. Before enabling persistent query storage, inspect the query's `combine` implementation with your agent. In `src/Shop/Queries/AvailableStock.hs`, the relevant part is:
+Replay updates rows that may already exist. Before enabling persistent query storage, inspect the query's `combine` implementation. In `src/Shop/Queries/AvailableStock.hs`, the relevant part is:
 
 ```haskell wrap
 instance QueryOf ShopEntity AvailableStock where
@@ -40,7 +40,7 @@ instance QueryOf ShopEntity AvailableStock where
 
 The updater obtains the entity's current state and passes it to `combine` along with the existing query row. This implementation ignores that old row and replaces its fields from the shop. If the shop has two mugs, combining it twice still leaves two. This property is called idempotence: repeating the same update has the same result.
 
-Contrast that with subtracting one from the existing query row each time the updater runs. Replaying history over saved rows could subtract again. Query storage doesn't enforce idempotence for you. Ask the agent to check every participating entity's `combine`, including what happens when a row already exists or an entity no longer contributes to it. Startup replay doesn't clear all saved rows first.
+Contrast that with subtracting one from the existing query row each time the updater runs. Replaying history over saved rows could subtract again. Query storage doesn't enforce idempotence for you. Check every participating entity's `combine`, including what happens when a row already exists or an entity no longer contributes to it. Startup replay doesn't clear all saved rows first.
 
 This is an inspection of the existing stock query, not an instruction to edit its deployed implementation. Follow [Add a feature safely](../../../tutorial/change-safely/) when a changed calculation needs a new identity.
 
@@ -69,7 +69,7 @@ EventModel.withQueryObjectStore PostgresQueryObjectStoreConfig {
 }
 ```
 
-These credentials match the starter's local Compose service. They are development values, not credentials to copy into a deployed application. For deployment, have the agent load the actual connection values outside the pure Event Model construction and supply the configuration value when assembling it. Keep real credentials outside version control; the query setting doesn't automatically read the event-store factory's `StarterConfig` fields.
+These credentials match the starter's local Compose service. They are development values, not credentials to copy into a deployed application. For deployment, load the actual connection values outside the pure Event Model construction and supply the configuration value when assembling it. Keep real credentials outside version control; the query setting doesn't automatically read the event-store factory's `StarterConfig` fields.
 
 The query store may use the same PostgreSQL database as your event store, but this setting doesn't select or replace that event store. `poolSize` controls this store's connection pool. The TLS mode is left unset for the local example; choose TLS settings appropriate to your database when deploying.
 
@@ -95,8 +95,19 @@ This checks both the recovered answer and the decision made against recovered sh
 
 If readiness reports `failed`, use its response and the application logs to find the failing store or update. A database connection failure can stop startup before `/ready` is available; inspect the startup logs when that endpoint doesn't answer. For a connection problem, correct the database address, credentials or service availability, then restart against the same retained history. Don't point the application at an empty event directory to make the error disappear. That would start a different history rather than recover this shop.
 
-If a query's calculation needs to change, keep the deployed query intact and add a separately named query and Feature slice. For example, `StockForDisplay` could become the new answer while `AvailableStock` remains available to existing callers. Have the agent register the new query's entity inputs and both `ShopOpened` and `OrderPlaced`, then test its combine behavior against existing rows. A new identity gives it separate rows; changing a deployed type's fields or implementation isn't a migration strategy.
+If a query's calculation needs to change, keep the deployed query intact and add a separately named query and Feature slice. The [complete display-stock additions](/examples/guides/display-stock.patch) supply `src/Shop/Queries/StockForDisplay.hs` and `src/Shop/DisplayFeature.hs` at framework revision `414602b9510a92dfac647bc68d6afadfb594502c`.
 
-Start the application with the new query registered against the retained event store. Wait for readiness, compare the old and new answers for known shop UUIDs, and open another shop with a fresh UUID. Place one online order for that new shop to check that both queries continue updating. Use `neo inspect sync` and `neo ide` to inspect the new query's incoming event connections as in [Keep events across restarts](../#history-and-the-stock-answer). Move callers to the new query only after its recovered and live answers agree with the intended behavior.
+Save the linked patch in your project root and inspect it. From that directory, check and apply it:
+
+```sh
+git apply --check display-stock.patch
+git apply display-stock.patch
+```
+
+Add `import Shop.DisplayFeature (displayStockFlow)` in `src/App.hs` and add `displayStockFlow` alongside the existing Feature registrations. The new Feature subscribes to both `ShopOpened` and `OrderPlaced`. Its replacement-style `combine` preserves physical `availableMugs` and calculates `onlineMugs = max 0 (availableMugs - 1)`. A shop with two mugs therefore has one online mug; repeating the combination keeps those same values. `AvailableStock` and its stored rows remain unchanged.
+
+Run `neo build` and `neo --ci test` before restarting. A new identity gives this query separate rows; changing a deployed type's fields or implementation is not a migration strategy.
+
+Start the application with the new query registered against the retained event store. Wait for readiness, compare their `availableMugs` values for known shop UUIDs and verify the new `onlineMugs` calculation, and open another shop with a fresh UUID. Place one online order for that new shop to check that both queries continue updating. Use `neo inspect sync` and `neo ide` to inspect the new query's incoming event connections as in [Keep events across restarts](../#history-and-the-stock-answer). Move callers to the new query only after its recovered and live answers agree with the intended behavior.
 
 Replay cannot recreate missing event history, clear every obsolete row automatically, or undo an external effect. Keep the history and the old query available while you verify the replacement.

@@ -5,7 +5,7 @@ description: Read the Counter feature declaration and follow its validated model
 
 import ModelAssembly from '@components/learn/ModelAssembly.astro';
 
-An `EventModel` connects the behavior declared in features to the application that runs it. If you are reviewing an agent's change, this is where you can check which commands are registered, which events they declare, and which entities supply a query. [Model the whole process](../../../introduction/event-modeling/) introduces the chapters and slices used here.
+An `EventModel` connects the behavior declared in features to the application that runs it. Read the model to check which commands are registered, which events they declare, and which entities supply a query. [Model the whole process](../../../introduction/event-modeling/) introduces the chapters and slices used here.
 
 This reference follows the generated Counter feature in `src/Starter/Counter/Feature.hs`. Counter creates a named counter, increments or decrements its value, and maintains a `CounterView` answer. The declarations describe those connections; the command decisions and query implementation live in their own modules.
 
@@ -94,7 +94,7 @@ eventModel requires at least one Feature
 
 Other checks cover integration declarations, including one outbound trigger and complete declared inbound outputs. These are structural checks. They do not prove that the counter's arithmetic, access policy, provider behavior or query answer matches the intended business behavior. Rules and runtime tests address those separate questions.
 
-When asking an agent to add a slice, inspect both its declaration and the modules it names. A correct-looking feature tree can still register a decision with the wrong policy. Conversely, a correct command module that is never included in the model is absent from this application's registration path.
+When adding a slice, inspect both its declaration and the modules it names. A correct-looking feature tree can still register a decision with the wrong policy. Conversely, a correct command module that is never included in the model is absent from this application's registration path.
 
 ## Direct application assembly <a id="application" />
 

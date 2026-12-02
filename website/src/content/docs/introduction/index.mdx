@@ -1,6 +1,6 @@
 ---
 title: The work behind the code
-description: Why developer judgment matters more with AI, and why NeoHaskell puts a whole application within one person's reach.
+description: How NeoHaskell helps you understand a business, express its decisions in code, and enjoy building the application.
 sidebar:
   label: The work behind the code
 tableOfContents:
@@ -12,9 +12,9 @@ next: true
 
 **A developer's value has never been memorizing APIs or getting syntax right.** It lies in understanding a problem well enough to build something that solves it. That means asking questions, finding contradictions, and pursuing the uncomfortable details that change what the software must do.
 
-AI makes writing an implementation easier. It makes that judgment more valuable. An agent can produce a checkout screen from a short description; deciding what the shop promises when someone presses its button takes an understanding of the business.
+Consider a checkout screen. Writing the button is one part of the job. Deciding what the shop promises when a customer presses it takes a conversation with the people who fulfill the order.
 
-NeoHaskell is built around this view of development. **One person should be able to understand and build a whole application**, with tools that support their judgment and make the work enjoyable. That is why the language includes the tools for building an application, and why AI belongs at the center of its design.
+NeoHaskell is built around this view of development. **One person should be able to understand and build a whole application**, with tools that support their judgment and make the work enjoyable. That is why the language includes the tools for building an application, so you can spend your attention on the product.
 
 ## The questions that change the software <a id="the-questions-that-change-the-software" />
 
@@ -29,7 +29,7 @@ These questions reach beyond a checkout screen. They connect the customer's expe
 
 **Discovering and resolving that disagreement is software development.** The answer determines what the application must remember, what it must prevent, and what it must tell each person. Writing code before asking the question simply hides an unspoken business decision inside an implementation.
 
-This is demanding work. It requires listening, challenging assumptions, and following a process through its exceptions. An agent makes it easier to act on that understanding. The understanding is what gives the resulting software its value.
+This is demanding work. It requires listening, challenging assumptions, and following a process through its exceptions. The understanding is what gives the resulting software its value.
 
 ## A language that takes on the assembly work <a id="a-language-that-takes-on-the-assembly-work" />
 
@@ -39,7 +39,7 @@ NeoHaskell makes those recurring technical choices. It provides a common path fo
 
 For example, a stock policy should have one implementation even when orders arrive through a website and an AI tool. NeoHaskell gives those interfaces a shared path through the same business decision. Adding an interface does not mean inventing another place to enforce the policy.
 
-**We build these capabilities into the language because one person should not have to become a specialist in every layer to build a useful application.** Shared conventions also give an agent a structure to work within and give the developer a structure in which to review its changes.
+**We build these capabilities into the language because one person should not have to become a specialist in every layer to build a useful application.** Those shared conventions help a colleague find the rule you agreed on and see how it fits into the application.
 
 ## Enjoy building something that makes sense <a id="enjoy-building-something-that-makes-sense" />
 
@@ -47,4 +47,6 @@ NeoHaskell treats developer happiness as a design priority. There is pleasure in
 
 To keep business understanding close to implementation, NeoHaskell uses a method called **Event Modeling**. It connects what people want to do, what actually happens, and what they need to see afterward. Those same concepts organize the application, so the reasoning agreed with the shop owner has a recognizable place in the code.
 
-Whether an agent writes the implementation or a developer writes it by hand, the basis for judging the result stays concrete: the customer's request, the shop's promise, and the behavior they agreed on. That is what makes a generated change something a developer can understand and take responsibility for.
+The [No AI Slop Manifesto](https://gist.github.com/dexhorthy/4cc96f01be5b1208519e75dad250a948) asks developers to take responsibility for the work they hand to the next reader. We share that view. Even when an agent drafts the checkout rule, the team that ships it should be able to explain what happens when a customer presses the button.
+
+A teammate who missed the conversation with the shop owner should still be able to tell when the shop promises a mug to a customer. Keep a runnable example of that promise alongside the checkout rule. Months later, your teammate can change the checkout and use the example to check whether it still keeps the promise.

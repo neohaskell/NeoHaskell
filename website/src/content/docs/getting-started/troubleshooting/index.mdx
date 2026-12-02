@@ -1,6 +1,6 @@
 ---
 title: Fix setup problems
-description: Use Neo's error messages to recover a first project, start Counter, or restore guidance for your agent.
+description: Use Neo's error messages to recover a first project and start Counter.
 tableOfContents:
   minHeadingLevel: 2
   maxHeadingLevel: 2
@@ -61,7 +61,7 @@ Open the URL Neo prints and check that you can see your project's diagram. [Find
 
 ## When the agent's guidance is unavailable
 
-Neo supplies shared workflow skills and project-specific API guidance. If a shared skill is missing, check the installation steps in [Set up your agent](../#install-agent-skills). If the agent can't open guidance for the project's NeoHaskell APIs, open `.neo/agent-guidance/active.md` in your editor. The status tells you whether the guidance is usable.
+If you use an agent, Neo supplies shared workflow skills and project-specific API guidance. If a shared skill is missing, check the installation steps in [Set up your agent](../#install-agent-skills). If the agent can't open guidance for the project's NeoHaskell APIs, open `.neo/agent-guidance/active.md` in your editor. The status tells you whether the guidance is usable.
 
 If the file is missing or shows `status: unavailable`, use any warning in the terminal to find the source or network problem. For example, if the warning names `NEO_SKIP_NETWORK`, that setting can prevent Neo from fetching guidance. Run `unset NEO_SKIP_NETWORK` in that terminal if you want to allow fetching. Then retry from the project root:
 
