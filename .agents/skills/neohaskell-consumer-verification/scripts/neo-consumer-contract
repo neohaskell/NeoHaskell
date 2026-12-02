@@ -396,7 +396,7 @@ printf 'Starter Cabal store: %s\n' "$store"
 ghc --version
 CABAL_STORE
     )
-    python3 - "$proj/dist-newstyle/cache/plan.json" "$CABAL_DIR/store" "${CONTRACT_RESTORED_CABAL_UNITS:-}" <<'CABAL_PLAN'
+    python3 - "$proj/dist-newstyle/cache/plan.json" "$CABAL_DIR/store" "${CONTRACT_RESTORED_CABAL_UNITS:-}" "$CONTRACT_CACHE_OUTPUT-units.json" <<'CABAL_PLAN'
 import json
 from pathlib import Path
 import sys
@@ -407,7 +407,7 @@ compiler = plan["compiler-id"]
 package_dbs = [store / compiler / "package.db", *store.glob(compiler + "-*/package.db")]
 restored = set(Path(sys.argv[3]).read_text().splitlines()) if sys.argv[3] else set()
 expected = {("nhcore", "lib"), ("nhcore", "lib:launcher"), ("nhintegrations", "lib")}
-found = set()
+found = {}
 for unit in plan["install-plan"]:
     component = (unit["pkg-name"], unit.get("component-name"))
     if component not in expected:
@@ -418,10 +418,20 @@ for unit in plan["install-plan"]:
         sys.exit(f"Missing Cabal registration for {component}: {unit['id']}")
     status = "restored" if restored.intersection(installed) else "built"
     print(f"Starter Cabal unit {unit['id']} ({component[0]}:{component[1]}): {status}")
-    found.add(component)
-if found != expected:
-    sys.exit(f"Missing framework components from Cabal plan: {sorted(expected - found)}")
+    found[component] = {"id": unit["id"], "registrations": installed}
+if found.keys() != expected:
+    sys.exit(f"Missing framework components from Cabal plan: {sorted(expected - found.keys())}")
+Path(sys.argv[4]).write_text(json.dumps({
+    "compiler": compiler,
+    "libraries": {name: details for (name, component), details in found.items() if component == "lib"},
+}) + "\n")
 CABAL_PLAN
+    if [ -n "${CONTRACT_TOOLCHAIN_SYSTEM:-}" ]; then
+      (
+        cd "$proj"
+        nix eval --raw --no-update-lock-file ".#.neoToolchains.$CONTRACT_TOOLCHAIN_SYSTEM.storePath"
+      ) > "$CONTRACT_CACHE_OUTPUT-toolchain"
+    fi
     local cache_roots="$CONTRACT_CACHE_OUTPUT-roots"
     mkdir -p "$cache_roots"
     nix-store --realise --add-root "$cache_roots/dev-shell" "$shell"

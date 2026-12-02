@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+import json
+from pathlib import Path
+import re
+import sys
+
+starter_path, installed_path, plan_path, log_path = map(Path, sys.argv[1:5])
+revision = sys.argv[5]
+starter = json.loads(starter_path.read_text())
+plan = json.loads(plan_path.read_text())
+installed = set(installed_path.read_text().splitlines())
+log = log_path.read_text()
+
+if starter["compiler"] != plan["compiler-id"]:
+    sys.exit(f"neoctl used {plan['compiler-id']}, expected {starter['compiler']}")
+
+units = {unit["id"]: unit for unit in plan["install-plan"]}
+pending = [unit["id"] for unit in units.values()
+           if unit["pkg-name"] == "neoctl" and unit.get("component-name") == "test:neoctl-test"]
+if not pending:
+    sys.exit("neoctl test suite is missing from the Cabal plan")
+dependencies = set()
+while pending:
+    unit_id = pending.pop()
+    if unit_id in dependencies:
+        continue
+    dependencies.add(unit_id)
+    pending.extend(units[unit_id].get("depends", []))
+
+for name, library in starter["libraries"].items():
+    unit_id = library["id"]
+    if unit_id not in dependencies or not installed.intersection(library["registrations"]):
+        sys.exit(f"neoctl did not use the starter's registered {name} unit {unit_id}")
+    tag = units[unit_id].get("pkg-src", {}).get("source-repo", {}).get("tag")
+    if tag != revision:
+        sys.exit(f"neoctl used {name} source {tag}, expected {revision}")
+    build_line = rf"^(?:Building (?:library for )?|Starting |- )\s*{name}-\d"
+    if re.search(build_line, log, re.MULTILINE):
+        sys.exit(f"neoctl rebuilt {name}")
+    print(f"neoctl reused {unit_id}")
+
+haddock_builds = set(re.findall(r"building '(/nix/store/[^']+-haddock\.drv)'", log))
+print(f"neoctl package Haddock builds: {len(haddock_builds)}")
+if haddock_builds:
+    sys.exit("neoctl built package documentation during Nix environment preparation")
