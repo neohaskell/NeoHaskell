@@ -289,6 +289,7 @@ jobs:
           path: ${{ env.CABAL_DIR }}/store
           key: ${{ steps.cabal-store.outputs.cache-primary-key }}
       - name: Test neoctl with the same framework checkout
+        shell: bash
         working-directory: neoctl
         env:
           NEO_NEOHASKELL_SOURCE: ${{ github.workspace }}
