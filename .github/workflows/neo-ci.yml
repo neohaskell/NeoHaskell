@@ -262,6 +262,7 @@ jobs:
       - name: Run the generated-project consumer contract against the installed artifact
         env:
           CONTRACT_CACHE_OUTPUT: ${{ runner.temp }}/starter-cache
+          CONTRACT_TOOLCHAIN_SYSTEM: x86_64-linux
           CONTRACT_RESTORED_CABAL_UNITS: ${{ runner.temp }}/restored-cabal-units
           CONTRACT_BUILD_TIMEOUT: "5400"
           CONTRACT_TEST_TIMEOUT: "2400"
@@ -293,11 +294,18 @@ jobs:
         working-directory: neoctl
         env:
           NEO_NEOHASKELL_SOURCE: ${{ github.workspace }}
+          CONTRACT_TOOLCHAIN_SYSTEM: x86_64-linux
         run: |
           "$NEO_BIN" generate --ci
           cp ../neo/starter/flake.lock flake.lock
           "$NEO_BIN" test --ci 2>&1 | tee "$RUNNER_TEMP/neoctl-test.log"
-          nix eval --raw --no-write-lock-file .#.neoToolchains.x86_64-linux.storePath
+          starter_toolchain=$(cat "$RUNNER_TEMP/starter-cache-toolchain")
+          neoctl_toolchain=$(nix eval --raw --no-update-lock-file ".#.neoToolchains.$CONTRACT_TOOLCHAIN_SYSTEM.storePath")
+          if [[ "$neoctl_toolchain" != "$starter_toolchain" ]]; then
+            printf 'neoctl selected %s, expected starter toolchain %s\n' "$neoctl_toolchain" "$starter_toolchain" >&2
+            exit 1
+          fi
+          printf 'neoctl selected the starter toolchain %s\n' "$neoctl_toolchain"
           python3 ../.agents/skills/neohaskell-consumer-verification/scripts/check-neoctl-reuse \
             "$RUNNER_TEMP/starter-cache-units.json" "$RUNNER_TEMP/built-cabal-units" \
             dist-newstyle/cache/plan.json "$RUNNER_TEMP/neoctl-test.log" "$(git rev-parse HEAD)"

@@ -426,6 +426,12 @@ Path(sys.argv[4]).write_text(json.dumps({
     "libraries": {name: details for (name, component), details in found.items() if component == "lib"},
 }) + "\n")
 CABAL_PLAN
+    if [ -n "${CONTRACT_TOOLCHAIN_SYSTEM:-}" ]; then
+      (
+        cd "$proj"
+        nix eval --raw --no-update-lock-file ".#.neoToolchains.$CONTRACT_TOOLCHAIN_SYSTEM.storePath"
+      ) > "$CONTRACT_CACHE_OUTPUT-toolchain"
+    fi
     local cache_roots="$CONTRACT_CACHE_OUTPUT-roots"
     mkdir -p "$cache_roots"
     nix-store --realise --add-root "$cache_roots/dev-shell" "$shell"
