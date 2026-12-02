@@ -237,6 +237,8 @@ jobs:
         with:
           name: dist-newstyle
           path: dist-newstyle
+      - name: Install video fixture tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Run nhintegrations-test
         run: |
           set -o pipefail
