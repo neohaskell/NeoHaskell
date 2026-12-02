@@ -1920,6 +1920,76 @@
       "source_sha": "40b2b2bdca9dd77f1574cdca16618f7d7e36fdfe",
       "target_policy": "native-v2",
       "version": "0.20.0"
+    },
+    {
+      "base_sha": "ab9c0e31d655dbf0b3ee85909b4216f1ffb8d4ab",
+      "base_tag": "neo-v0.20.0",
+      "base_version": "0.20.0",
+      "bootstrap": false,
+      "contract_registry_sha256": "993db493d248ac754cf1c6631d03aa63f3be766e489d927a6c72d10d28cbb961",
+      "date": "2026-12-02",
+      "distribution_policy": "installer-v1",
+      "group": "platform",
+      "id": "d5c64e68531d69aeee998538499faed86fd4af6727b7d25046909d4a4a309481",
+      "impact": "compatible",
+      "kind": "release",
+      "notes": [
+        {
+          "category": "Improved",
+          "commit": "bd920a8439335561e61586d86bacbe18a20057fb",
+          "component": "Framework",
+          "group": "platform",
+          "hash": "3ee290ab900e3ecfbcd3a63d507dfd791ab3b6746cc48f3bc7bb647a0254a155",
+          "impact": "none",
+          "path": ".changes/website-developer-happiness.md",
+          "sections": {
+            "Summary": "The website shows how to build and check an application by hand, with optional guidance for working with an AI agent. This is a website and documentation update. Existing NeoHaskell applications need no migration or package update."
+          },
+          "text": "---\ngroup: platform\ncomponent: Framework\nimpact: none\ncategory: Improved\n---\n\n## Summary\n\nThe website shows how to build and check an application by hand, with optional guidance for working with an AI agent. This is a website and documentation update. Existing NeoHaskell applications need no migration or package update.\n"
+        },
+        {
+          "category": "Fixed",
+          "commit": "a1a6616715a3f9d07c7c8d6e089975eeb672fc71",
+          "component": "Framework",
+          "group": "platform",
+          "hash": "452411eb1a9aff30f766186795aa8c0595c127ef85d4167f472b1232c966d694",
+          "impact": "none",
+          "path": ".changes/website-homepage-social-card.md",
+          "sections": {
+            "Summary": "Homepage links shared on social networks include NeoHaskell artwork and the title and description in the page's language. This change only affects the website."
+          },
+          "text": "---\ngroup: platform\ncomponent: Framework\nimpact: none\ncategory: Fixed\n---\n\n## Summary\n\nHomepage links shared on social networks include NeoHaskell artwork and the title and description in the page's language. This change only affects the website.\n"
+        },
+        {
+          "category": "Fixed",
+          "commit": "c0b8beaac522e20aca94902108d721045a5ba84f",
+          "component": "Integrations",
+          "group": "platform",
+          "hash": "7b4431dd400a06c59408522c8e452b122d04a93d0f845151c7d6e75039ef4932",
+          "impact": "compatible",
+          "path": ".changes/024-video-audio-contract.md",
+          "sections": {
+            "Summary": "Video audio extraction now returns playable audio within `maxOutputBytes`, including the default 25,000,000-byte limit. Long videos keep their first complete audio frames. Empty or malformed audio reaches `onError` instead of appearing successful.\n\nTemporary media uses an owner-only folder on Linux and macOS, removed when extraction exits. Error commands no longer include temporary paths or raw ffmpeg diagnostics. This does not sandbox ffmpeg or restrict accepted media formats.\n\nNo application changes are needed. Extract a long video and check that the returned WAV plays and its byte length does not exceed your configured limit. Keep the documented dispatcher timeout above the extraction timeout."
+          },
+          "text": "---\ngroup: platform\ncomponent: Integrations\nimpact: compatible\ncategory: Fixed\n---\n\n## Summary\n\nVideo audio extraction now returns playable audio within `maxOutputBytes`, including the default 25,000,000-byte limit. Long videos keep their first complete audio frames. Empty or malformed audio reaches `onError` instead of appearing successful.\n\nTemporary media uses an owner-only folder on Linux and macOS, removed when extraction exits. Error commands no longer include temporary paths or raw ffmpeg diagnostics. This does not sandbox ffmpeg or restrict accepted media formats.\n\nNo application changes are needed. Extract a long video and check that the returned WAV plays and its byte length does not exceed your configured limit. Keep the documented dispatcher timeout above the extraction timeout.\n"
+        },
+        {
+          "category": "Fixed",
+          "commit": "f9c3ff609d6157f5778dbedcb7a6991f725be08d",
+          "component": "CLI",
+          "group": "platform",
+          "hash": "4f4cf2c812e0e3d2d448d1aa8fe6f12c8619b36b4dd4383dae859be0c2b168e6",
+          "impact": "compatible",
+          "path": ".changes/neoctl-ci-starter-reuse.md",
+          "sections": {
+            "Summary": "The neoctl CI test uses the starter toolchain and checks that it reuses the framework libraries compiled earlier in the job. Pull requests still run neoctl tests through the installed CLI."
+          },
+          "text": "---\ngroup: platform\ncomponent: CLI\nimpact: compatible\ncategory: Fixed\n---\n\n## Summary\n\nThe neoctl CI test uses the starter toolchain and checks that it reuses the framework libraries compiled earlier in the job. Pull requests still run neoctl tests through the installed CLI.\n"
+        }
+      ],
+      "source_sha": "f9c3ff609d6157f5778dbedcb7a6991f725be08d",
+      "target_policy": "native-v2",
+      "version": "0.20.1"
     }
   ],
   "recoveries": [
