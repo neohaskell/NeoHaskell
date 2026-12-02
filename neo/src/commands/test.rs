@@ -1,3 +1,4 @@
+use crate::project_environment::ProjectEnvironment;
 use crate::output::OutputMode;
 use crate::prereqs;
 use crate::commands::watch_common;
@@ -61,17 +62,16 @@ pub async fn run(watch: bool, output_mode: &mut OutputMode) -> miette::Result<()
     if output_mode.is_ci() {
         println!("[info] Reconciling project artifacts...");
     }
-    crate::reconcile::run_project(".").await?;
-    crate::project_toolchain::prepare().await?;
+    let environment = ProjectEnvironment::prepare(output_mode).await?;
     
     if watch {
-        watch_common::run_watch("test", output_mode).await?;
+        watch_common::run_watch("test", &environment, output_mode).await?;
     } else {
         if output_mode.is_ci() {
             println!("[info] Running unit tests...");
         }
         
-        nix::test(output_mode).await?;
+        nix::test(&environment, output_mode).await?;
 
         if output_mode.is_ci() {
             println!("[ok] Unit tests passed");
@@ -85,7 +85,7 @@ pub async fn run(watch: bool, output_mode: &mut OutputMode) -> miette::Result<()
             }
 
             // Start the app in the background
-            let app_child = nix::spawn_app().await?;
+            let app_child = nix::spawn_app(&environment).await?;
 
             // Poll until the app is actually serving before firing Hurl requests —
             // a fixed sleep raced the (cold, freshly-built) server and produced
@@ -144,7 +144,7 @@ pub async fn run(watch: bool, output_mode: &mut OutputMode) -> miette::Result<()
                     frame += 1;
                 }
 
-                match hurl::run_test(test_path, output_mode).await {
+                match hurl::run_test(test_path, &environment, output_mode).await {
                     Ok(result) => {
                         if result.success {
                             passed += 1;

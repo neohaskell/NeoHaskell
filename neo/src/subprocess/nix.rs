@@ -1,3 +1,4 @@
+use crate::project_environment::ProjectEnvironment;
 use crate::output::OutputMode;
 use crate::errors::NeoError;
 use crate::interpret;
@@ -11,17 +12,17 @@ use crate::tui::progress::ProgressBar;
 use ratatui::layout::{Layout, Direction, Constraint};
 use ratatui::widgets::Paragraph;
 
-pub async fn build(output_mode: &mut OutputMode) -> miette::Result<()> {
-    execute("cabal build all", output_mode).await
+pub async fn build(environment: &ProjectEnvironment, output_mode: &mut OutputMode) -> miette::Result<()> {
+    execute(environment.command(), "cabal build all", output_mode).await
 }
 
-pub async fn run(output_mode: &mut OutputMode) -> miette::Result<()> {
-    execute("cabal run all", output_mode).await
+pub async fn run(environment: &ProjectEnvironment, output_mode: &mut OutputMode) -> miette::Result<()> {
+    execute(environment.command(), "cabal run all", output_mode).await
 }
 
-pub async fn spawn_app() -> miette::Result<tokio::process::Child> {
-    let mut cmd = Command::new("nix");
-    cmd.args(["develop", "--command", "bash", "-c", "cabal run all"])
+pub async fn spawn_app(environment: &ProjectEnvironment) -> miette::Result<tokio::process::Child> {
+    let mut cmd = environment.command();
+    cmd.args(["bash", "-c", "cabal run all"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
@@ -59,12 +60,12 @@ pub async fn kill_app(mut child: tokio::process::Child) {
     .await;
 }
 
-pub async fn test(output_mode: &mut OutputMode) -> miette::Result<()> {
+pub async fn test(environment: &ProjectEnvironment, output_mode: &mut OutputMode) -> miette::Result<()> {
     // `--test-show-details=direct` streams each suite's runner output (hspec's
     // per-example results + `N examples, M failures` summary) instead of hiding it
     // in a log file only shown on failure. Users see which tests ran, and CI output
     // carries proof the suite actually executed rather than merely exiting 0.
-    execute("cabal test all --test-show-details=direct", output_mode).await
+    execute(environment.command(), "cabal test all --test-show-details=direct", output_mode).await
 }
 
 fn parse_cabal_progress(line: &str) -> Option<(usize, usize)> {
@@ -111,7 +112,7 @@ fn last_meaningful_lines(lines: &[String], n: usize) -> String {
     }
 }
 
-async fn execute(command_str: &str, output_mode: &mut OutputMode) -> miette::Result<()> {
+async fn execute(mut command: Command, command_str: &str, output_mode: &mut OutputMode) -> miette::Result<()> {
     let mut terminal = if matches!(output_mode, OutputMode::Interactive) {
         ratatui::crossterm::terminal::enable_raw_mode().unwrap();
         let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
@@ -125,8 +126,8 @@ async fn execute(command_str: &str, output_mode: &mut OutputMode) -> miette::Res
         None
     };
 
-    let mut child = Command::new("nix")
-        .args(["develop", "--command", "bash", "-c", command_str])
+    let mut child = command
+        .args(["bash", "-c", command_str])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -326,7 +327,9 @@ mod tests {
     #[tokio::test]
     async fn test_nix_not_found() {
         let mut output_mode = OutputMode::Ci;
-        let result = execute("ls /non-existent-directory-neo", &mut output_mode).await;
+        let mut command = Command::new("nix");
+        command.args(["develop", "--command"]);
+        let result = execute(command, "ls /non-existent-directory-neo", &mut output_mode).await;
         assert!(result.is_err());
         let err = result.unwrap_err();
         if let Some(neo_err) = err.downcast_ref::<NeoError>() {
@@ -379,14 +382,6 @@ mod tests {
         // want to surface that something happened, not collapse it to "(no output)".
         let v = vec!["".to_string()];
         assert_eq!(full_output_or_placeholder(&v), "");
-    }
-
-    #[tokio::test]
-    async fn test_spawn_app() {
-        let result = spawn_app().await;
-        if let Ok(mut child) = result {
-            child.kill().await.ok();
-        }
     }
 
     #[cfg(unix)]

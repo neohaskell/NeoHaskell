@@ -1,7 +1,7 @@
+use crate::project_environment::ProjectEnvironment;
 use crate::output::OutputMode;
 use crate::errors::NeoError;
 use std::process::Stdio;
-use tokio::process::Command;
 use std::path::PathBuf;
 use walkdir::WalkDir;
 
@@ -66,15 +66,15 @@ pub async fn discover_tests(base_path: Option<&std::path::Path>) -> miette::Resu
     Ok(tests)
 }
 
-pub async fn run_test(path: &PathBuf, output_mode: &mut OutputMode) -> miette::Result<HurlResult> {
+pub async fn run_test(path: &PathBuf, environment: &ProjectEnvironment, output_mode: &mut OutputMode) -> miette::Result<HurlResult> {
     let start = std::time::Instant::now();
     
     if output_mode.is_ci() {
         println!("[info] Running Hurl test: {:?}", path);
     }
 
-    let child = Command::new("nix")
-        .args(["develop", "--command", "hurl", "--test"])
+    let child = environment.command()
+        .args(["hurl", "--test"])
         .arg(path)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
