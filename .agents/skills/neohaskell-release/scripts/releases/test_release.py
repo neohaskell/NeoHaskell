@@ -1663,7 +1663,17 @@ class Workflow(unittest.TestCase):
             self.assertIn('"$RELEASE_TOOLS/.agents/skills/neohaskell-release/scripts/semantic-release"', block)
         self.assertIn("NEOHASKELL_ROOT: ${{ github.workspace }}", text)
         native = self.job_block(text, "platform_native")
-        self.assertIn("cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086", native)
+        self.assertIn("cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877", native)
+        intel_installer = native.split("      - uses: cachix/install-nix-action@", 1)[1]
+        self.assertEqual(
+            intel_installer.split("\n      - ", 1)[0].splitlines()[1:],
+            [
+                "        if: matrix.reuse != true && matrix.target == 'x86_64-apple-darwin'",
+                "        with:",
+                "          install_url: https://releases.nixos.org/nix/nix-2.35.6/install",
+                "          install_sha256: 6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e",
+            ],
+        )
         self.assertLess(native.index("uses: DeterminateSystems/determinate-nix-action@"), native.index('semantic-release" build-native'))
         consumer = self.job_block(text, "platform_consumer")
         self.assertIn("accept-flake-config = true", consumer)

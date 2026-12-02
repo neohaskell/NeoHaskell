@@ -23,7 +23,7 @@ DOCTEST_DEPENDENCIES = (
     ".agents/skills/neohaskell-best-practices/scripts/with-toolchain",
 )
 CI_GATES = {
-    "test.yml": ("ci-gate", ("build", "test-core", "test-transport", "test-auth", "test-integration", "test-service", "test-hurl")),
+    "test.yml": ("ci-gate", ("build", "test-core", "test-transport", "test-auth", "test-integration", "test-integrations", "test-service", "test-hurl")),
     "neo-ci.yml": ("neo-ci-gate", ("rust", "ide", "nix-package", "consumer-contract", "toolchain")),
 }
 EXPENSIVE_JOB_SELECTORS = {
@@ -114,7 +114,10 @@ def run_change_detection(
             "  exit 0\n"
             "fi\n"
             "[ \"$1\" = diff ] || exit 2\n"
-            "printf '%s\\n' \"$TEST_CHANGED_PATHS\"\n",
+            "case \" $* \" in\n"
+            "  *' -z '*) printf '%s\\n' \"$TEST_CHANGED_PATHS\" | tr '\\n' '\\000' ;;\n"
+            "  *) printf '%s\\n' \"$TEST_CHANGED_PATHS\" ;;\n"
+            "esac\n",
             encoding="utf-8",
         )
         fake_git.chmod(0o755)
@@ -125,6 +128,8 @@ def run_change_detection(
             {
                 "ACTION": action,
                 "BASE_REF": "main",
+                "BASE_SHA": "3" * 40,
+                "RUNNER_TEMP": str(temporary),
                 "EVENT": event,
                 "FULL_CI_LABEL_EVENT": str(label_event).lower(),
                 "FULL_CI_LABEL_PRESENT": str(label_present).lower(),
@@ -189,11 +194,136 @@ def selected_values(name: str, selected: bool) -> dict[str, str]:
         return {"COMPILED": str(selected).lower()}
     if name == "neo-ci.yml":
         value = str(selected).lower()
-        return {"TOUCHED": value, "CONTRACT": value, "TOOLCHAIN": value}
+        return {"TOUCHED": value, "CONSUMER": value, "TOOLCHAIN": value}
     return {"TOUCHED": str(selected).lower()}
 
 
 class CiVerificationTests(unittest.TestCase):
+    def assert_linux_integrations_required(self, text):
+        suite = job_block(text, "test-integrations")
+        self.assertRegex(suite, r"(?m)^    needs: \[build\]$")
+        self.assertNotIn("continue-on-error:", suite)
+        self.assertNotIn("--match", suite)
+        self.assertNotIn("--test-options", suite)
+        self.assertEqual(
+            shell_script(text, "test-integrations").replace("\\\n", "").split(),
+            ["set", "-o", "pipefail", "LOG_LEVEL=Warn", "nix", "develop", ".#ci", "--command",
+             "cabal", "test", "nhintegrations-test", "--test-show-details=direct", "|", "tee",
+             ".nhintegrations-test.report"],
+        )
+        self.assertIn("uses: actions/upload-artifact@", suite)
+        self.assertIn("if: always()", suite)
+        self.assertIn("path: .nhintegrations-test.report", suite)
+        self.assertIn("include-hidden-files: true", suite)
+        self.assertIn("if-no-files-found: error", suite)
+        gate = job_block(text, "ci-gate")
+        self.assertIn("if: always()", gate)
+        needs = re.search(r"(?m)^    needs: \[(.*?)\]$", gate)[1]
+        self.assertIn("test-integrations", [name.strip() for name in needs.split(",")])
+        self.assertIn("needs.test-integrations.result", gate)
+
+    def test_linux_suite_is_required(self):
+        self.assert_linux_integrations_required(workflow("test.yml"))
+        for status in ("failure", "cancelled", "skipped"):
+            with self.subTest(status=status):
+                result = run_gate("test.yml", run_expensive=True, selected={"COMPILED": "true"},
+                                  changes_result="success", job_results={"test-integrations": status})
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("test-integrations did not pass", result.stdout)
+
+    def test_linux_suite_preserves_failure_and_detailed_output(self):
+        script = shell_script(workflow("test.yml"), "test-integrations")
+        for exit_code in (0, 37):
+            with self.subTest(exit_code=exit_code), tempfile.TemporaryDirectory(dir=temp_root()) as directory:
+                temporary = Path(directory)
+                command = temporary / "nix"
+                command.write_text(
+                    '#!/bin/sh\nprintf "owned integration example\\n"\nexit "$SUITE_EXIT"\n'
+                )
+                command.chmod(0o755)
+                env = dict(os.environ, PATH=str(temporary) + os.pathsep + os.defpath,
+                           SUITE_EXIT=str(exit_code))
+                result = subprocess.run(["bash", "-c", script], cwd=temporary, env=env,
+                                        text=True, capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, exit_code, result.stdout + result.stderr)
+                self.assertEqual(result.stdout, "owned integration example\n")
+                self.assertEqual((temporary / ".nhintegrations-test.report").read_text(), result.stdout)
+
+    def test_linux_integrations_negative_controls(self):
+        source = workflow("test.yml")
+        changes = {
+            "missing job": ("  test-integrations:", "  removed-integrations:"),
+            "missing needs": ("test-integration, test-integrations, test-service", "test-integration, test-service"),
+            "missing result": ("needs.test-integrations.result", "needs.test-integration.result"),
+            "wrong suite": ("cabal test nhintegrations-test", "cabal test nhcore-test-integration"),
+            "narrowed suite": ("cabal test nhintegrations-test", "cabal test nhintegrations-test --test-options=--match=Video"),
+            "missing details": ("--test-show-details=direct | tee .nhintegrations-test.report", "| tee .nhintegrations-test.report"),
+            "missing pipefail": ("set -o pipefail", "set +o pipefail"),
+            "missing upload": ("uses: actions/upload-artifact@", "uses: actions/download-artifact@"),
+            "missing report": ("path: .nhintegrations-test.report", "path: other.report"),
+            "empty hidden report": ("include-hidden-files: true", "include-hidden-files: false"),
+            "missing report allowed": ("if-no-files-found: error", "if-no-files-found: warn"),
+        }
+        self.assert_linux_integrations_required(source)
+        for name, (old, new) in changes.items():
+            with self.subTest(name=name):
+                self.assertIn(old, source)
+                with self.assertRaises((AssertionError, ValueError)):
+                    self.assert_linux_integrations_required(source.replace(old, new))
+
+    def assert_macos_integrations_required(self, text):
+        job = job_block(text, "tests-macos")
+        self.assertRegex(job, r"(?m)^\s+- test-suite: nhintegrations-test\s*$")
+        self.assertRegex(job, r"(?m)^        run: nix develop --command cabal test \$\{\{ matrix.test-suite \}\} --test-show-details=direct$")
+        self.assertNotIn("continue-on-error:", job)
+        self.assertNotIn("--match", job)
+        triggers = text.split("\njobs:", 1)[0]
+        self.assertIn('"integrations/**"', triggers)
+        self.assertIn('".github/workflows/**"', triggers)
+
+    def test_macos_matrix_runs_whole_suite(self):
+        self.assert_macos_integrations_required(workflow("test-macos.yml"))
+
+    def test_macos_integrations_negative_controls(self):
+        source = workflow("test-macos.yml")
+        for old, new in (
+            ("test-suite: nhintegrations-test", "test-suite: nhcore-test-integration"),
+            ("cabal test ${{ matrix.test-suite }}", "cabal test nhcore-test-integration"),
+            ("--test-show-details=direct", "--test-show-details=direct --test-options=--match=Video"),
+            ('"integrations/**"', '"unrelated/**"'),
+            ('".github/workflows/**"', '"unrelated/**"'),
+        ):
+            with self.subTest(old=old):
+                self.assertIn(old, source)
+                with self.assertRaises(AssertionError):
+                    self.assert_macos_integrations_required(source.replace(old, new))
+
+    def test_checks_executes_owned_gate_tests_and_propagates_failure(self):
+        script = shell_script(workflow("checks.yml"), "tooling")
+        owned = ".agents/skills/neohaskell-test/tests/"
+        for failing_test in ("", owned + "test_test_runtime.py", owned + "test_ci_verification.py"):
+            with self.subTest(failing_test=failing_test), tempfile.TemporaryDirectory(dir=temp_root()) as directory:
+                temporary = Path(directory)
+                command = temporary / "python3"
+                command.write_text(
+                    '#!/bin/sh\nprintf "%s\\n" "$1" >> "$FIXTURE_LOG"\n'
+                    '[ "$1" != "$FAILING_TEST" ]\n'
+                )
+                command.chmod(0o755)
+                log = temporary / "calls"
+                env = dict(os.environ, PATH=str(temporary) + os.pathsep + os.defpath,
+                           FIXTURE_LOG=str(log), FAILING_TEST=failing_test)
+                result = subprocess.run(["bash", "-c", script], cwd=REPOSITORY, env=env,
+                                        text=True, capture_output=True, timeout=10)
+                calls = log.read_text().splitlines()
+                if failing_test:
+                    self.assertIn(failing_test, calls)
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn(owned + "test_test_runtime.py", calls)
+                    self.assertIn(owned + "test_ci_verification.py", calls)
+
     def test_core_uses_stable_acquisition_settings(self) -> None:
         core = job_block(workflow("test.yml"), "test-core")
         self.assertIn("http2 = false", core)
@@ -301,7 +431,7 @@ class CiVerificationTests(unittest.TestCase):
         for job in ("rust", "ide", "nix-package"):
             self.assertFalse(job_runs("neo-ci.yml", job, outputs))
 
-    def test_neo_consumer_runs_for_every_pr_admission_case(self) -> None:
+    def test_neo_consumer_selects_relevant_changes_even_on_drafts(self) -> None:
         for case in ADMISSION_CASES:
             result, outputs = run_change_detection(
                 "neo-ci.yml",
@@ -313,7 +443,82 @@ class CiVerificationTests(unittest.TestCase):
             )
             with self.subTest(case=case.name):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertTrue(job_runs("neo-ci.yml", "consumer-contract", outputs))
+                self.assertEqual(job_runs("neo-ci.yml", "consumer-contract", outputs), case.selects_component)
+
+    def test_consumer_paths_include_shipped_markdown_and_combined_job_inputs(self):
+        cases = {
+            ("AGENTS.md", ".agents/skills/principle-reuse-ci-build-outputs/SKILL.md"): False,
+            ("docs/guide.md", "neo/README.md"): False,
+            (".agents/skills/neohaskell-consumer-verification/SKILL.md",): False,
+            ("docs/agent/index.md",): True,
+            ("neo/starter/AGENTS.md",): True,
+            ("neoctl/tests/Spec.hs",): True,
+            ("integrations/Integration/Ocr.hs",): True,
+            ("neo/assets/templates/flake.nix.j2",): True,
+            ("neo/assets/ide/dist/index.html",): True,
+            ("neo/assets/ide/src/model/event-model.schema.json",): True,
+            ("neo/lifecycle/contract/registry.json",): True,
+            ("flake.lock",): True,
+            (".github/workflows/neo-ci.yml",): True,
+            (".agents/skills/neohaskell-consumer-verification/scripts/neo-consumer-contract",): True,
+            (".agents/skills/neohaskell-release/scripts/cache-prime",): True,
+            (".agents/skills/neohaskell-release/scripts/neo-release",): True,
+        }
+        for paths, expected in cases.items():
+            with self.subTest(paths=paths):
+                result, outputs = run_change_detection(
+                    "neo-ci.yml", action="synchronize", draft=False, label_event=False,
+                    label_present=False, changed_paths=paths,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(job_runs("neo-ci.yml", "consumer-contract", outputs), expected)
+
+    def test_consumer_diff_uses_pr_base_and_includes_removed_paths(self):
+        with tempfile.TemporaryDirectory(dir=temp_root()) as directory:
+            root = Path(directory) / "repo"
+            root.mkdir()
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-c", "user.name=CI", "-c", "user.email=ci@example.invalid",
+                     "-c", "commit.gpgSign=false", *args], cwd=root, text=True,
+                ).strip()
+
+            def commit(message):
+                git("add", "-A")
+                git("commit", "-qm", message)
+
+            git("init", "-q")
+            guide = root / "docs/agent/old\\nguide.md"
+            guide.parent.mkdir(parents=True)
+            guide.write_text("shipped guidance")
+            commit("Parent branch adds a shipped page")
+            base = git("rev-parse", "HEAD")
+            output = Path(directory) / "github-output"
+            env = dict(os.environ, EVENT="pull_request", IS_DRAFT="false",
+                       FULL_CI_LABEL_PRESENT="false", BASE_SHA=base, GITHUB_OUTPUT=str(output),
+                       RUNNER_TEMP=str(root.parent))
+            script = shell_script(workflow("neo-ci.yml"), "changes")
+
+            def assert_selected(expected):
+                output.write_text("")
+                subprocess.run(["bash", "-c", script], cwd=root, env=env, check=True)
+                self.assertIn(f"consumer={expected}", output.read_text().splitlines())
+
+            (root / "README.md").write_text("contributor notes")
+            commit("Edit only contributor notes on the child branch")
+            assert_selected("false")
+            for unavailable in ("", "f" * 40):
+                output.write_text("")
+                result = subprocess.run(
+                    ["bash", "-c", script], cwd=root, env={**env, "BASE_SHA": unavailable},
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("consumer=false", output.read_text().splitlines())
+            guide.rename(root / "archived.md")
+            commit("Move the shipped page outside the guidance directory")
+            assert_selected("true")
 
     def test_push_event_keeps_existing_test_workflow_full_run_behavior(self) -> None:
         result, outputs = run_change_detection(
@@ -352,12 +557,12 @@ class CiVerificationTests(unittest.TestCase):
                 self.assertEqual(outputs.get("run_expensive"), "true")
                 self.assertEqual(outputs.get("touched"), touched)
                 self.assertEqual(outputs.get("contract"), contract)
-                self.assertTrue(job_runs("neo-ci.yml", "consumer-contract", outputs))
+                self.assertEqual(job_runs("neo-ci.yml", "consumer-contract", outputs), contract == "true")
                 for job in ("rust", "ide", "nix-package"):
                     self.assertEqual(job_runs("neo-ci.yml", job, outputs), touched == "true", job)
                 self.assertEqual(
                     outputs["_git_calls"],
-                    [f"cat-file -e {before}^{{commit}}", f"diff --name-only {before}..HEAD"],
+                    [f"cat-file -e {before}^{{commit}}", f"diff --no-renames --name-only -z {before}..HEAD"],
                 )
 
         cache_condition = job_block(workflow("neo-ci.yml"), "cache-populate")
@@ -411,8 +616,6 @@ class CiVerificationTests(unittest.TestCase):
                 self.assertNotEqual(labelled.returncode, 0)
             with self.subTest(workflow=name, state="source unrelated"):
                 unrelated_results = {job: "skipped" for job in jobs}
-                if name == "neo-ci.yml":
-                    unrelated_results["consumer-contract"] = "success"
                 unrelated = run_gate(name, run_expensive=True, selected=selected_values(name, False), changes_result="success", job_results=unrelated_results)
                 self.assertEqual(unrelated.returncode, 0, unrelated.stdout + unrelated.stderr)
             for job in jobs:
@@ -428,7 +631,7 @@ class CiVerificationTests(unittest.TestCase):
 
     def test_neo_contract_gate_requires_a_selected_consumer_run(self) -> None:
         all_skipped = {job: "skipped" for job in CI_GATES["neo-ci.yml"][1]}
-        contract_only = {"TOUCHED": "false", "CONTRACT": "true", "TOOLCHAIN": "false"}
+        contract_only = {"TOUCHED": "false", "CONSUMER": "true", "TOOLCHAIN": "false"}
         skipped = run_gate("neo-ci.yml", run_expensive=True, selected=contract_only, changes_result="success", job_results=all_skipped)
         self.assertNotEqual(skipped.returncode, 0)
         completed = run_gate(
@@ -440,14 +643,14 @@ class CiVerificationTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
 
-    def test_neo_gate_requires_consumer_success_independent_of_selectors_or_cache(self) -> None:
+    def test_neo_gate_accepts_only_an_unselected_consumer_skip(self) -> None:
         gate = job_block(workflow("neo-ci.yml"), "neo-ci-gate")
         needs = re.search(r"(?m)^    needs: \[(.*?)\]$", gate)[1]
         self.assertIn("consumer-contract", needs)
         self.assertNotIn("cache-populate", needs)
 
         for run_expensive in (False, True):
-            for contract in ("false", "true"):
+            for contract in ("false", "true", ""):
                 for consumer_result in ("skipped", "failure", "cancelled"):
                     with self.subTest(
                         run_expensive=run_expensive,
@@ -457,7 +660,7 @@ class CiVerificationTests(unittest.TestCase):
                         result = run_gate(
                             "neo-ci.yml",
                             run_expensive=run_expensive,
-                            selected={"TOUCHED": "false", "CONTRACT": contract, "TOOLCHAIN": "false"},
+                            selected={"TOUCHED": "false", "CONSUMER": contract, "TOOLCHAIN": "false"},
                             changes_result="success",
                             job_results={
                                 "rust": "skipped",
@@ -467,8 +670,11 @@ class CiVerificationTests(unittest.TestCase):
                                 "cache-populate": "success",
                             },
                         )
-                        self.assertNotEqual(result.returncode, 0)
-                        self.assertIn("consumer-contract did not pass", result.stdout + result.stderr)
+                        if contract == "false" and consumer_result == "skipped":
+                            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        else:
+                            self.assertNotEqual(result.returncode, 0)
+                            self.assertIn("consumer-contract did not pass", result.stdout + result.stderr)
 
     def test_toolchain_proof_runs_for_relevant_ready_prs_only(self) -> None:
         for event, draft, path, runs in (
