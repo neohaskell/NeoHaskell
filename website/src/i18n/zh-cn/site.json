@@ -36,6 +36,7 @@
   "home.a-safer-foundation-with-room-to-grow": "更稳妥的基础，留有成长空间",
   "home.footer-navigation": "页脚导航",
   "meta.description": "NeoHaskell 是一门内置应用框架的编程语言。",
+  "meta.social-image-alt": "NeoHaskell 的标志和名称，下方是紫色与青色的浮雕。",
   "meta.social-description": "NeoHaskell 是一门内置应用框架的编程语言。",
   "capability.convention-over-configuration": "约定优于配置",
   "capability.a-shared-project-structure-and-sensible-defaults-spend-": "共享的项目结构和合理的默认值。把时间花在应用的独特之处，而不是把组件连接起来。",
