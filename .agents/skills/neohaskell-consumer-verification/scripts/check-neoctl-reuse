@@ -4,7 +4,8 @@ from pathlib import Path
 import re
 import sys
 
-starter_path, installed_path, plan_path, log_path = map(Path, sys.argv[1:])
+starter_path, installed_path, plan_path, log_path = map(Path, sys.argv[1:5])
+revision = sys.argv[5]
 starter = json.loads(starter_path.read_text())
 plan = json.loads(plan_path.read_text())
 installed = set(installed_path.read_text().splitlines())
@@ -30,7 +31,11 @@ for name, library in starter["libraries"].items():
     unit_id = library["id"]
     if unit_id not in dependencies or not installed.intersection(library["registrations"]):
         sys.exit(f"neoctl did not use the starter's registered {name} unit {unit_id}")
-    if re.search(rf"\b(?:Building|Starting)\s+{name}-\d", log):
+    tag = units[unit_id].get("pkg-src", {}).get("source-repo", {}).get("tag")
+    if tag != revision:
+        sys.exit(f"neoctl used {name} source {tag}, expected {revision}")
+    build_line = rf"^(?:Building (?:library for )?|Starting |- )\s*{name}-\d"
+    if re.search(build_line, log, re.MULTILINE):
         sys.exit(f"neoctl rebuilt {name}")
     print(f"neoctl reused {unit_id}")
 

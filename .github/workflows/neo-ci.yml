@@ -300,7 +300,7 @@ jobs:
           nix eval --raw --no-write-lock-file .#.neoToolchains.x86_64-linux.storePath
           python3 ../.agents/skills/neohaskell-consumer-verification/scripts/check-neoctl-reuse \
             "$RUNNER_TEMP/starter-cache-units.json" "$RUNNER_TEMP/built-cabal-units" \
-            dist-newstyle/cache/plan.json "$RUNNER_TEMP/neoctl-test.log"
+            dist-newstyle/cache/plan.json "$RUNNER_TEMP/neoctl-test.log" "$(git rev-parse HEAD)"
 
       - name: Publish and verify the retained starter closure
         if: >-
