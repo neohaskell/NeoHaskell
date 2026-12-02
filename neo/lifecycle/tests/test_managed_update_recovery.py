@@ -4,6 +4,7 @@ import argparse
 import base64
 from dataclasses import dataclass
 from functools import partial
+from hashlib import sha256
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -31,6 +32,7 @@ TARGETS = {"aarch64": ("aarch64-linux", "aarch64-unknown-linux-gnu"),
 @dataclass
 class Release:
     version: str
+    candidate_id: str
     pair: Path
     toolchain: Path
     package: Path
@@ -161,30 +163,36 @@ def release_fixture(version, source, snapshot, projection, public_root, cache, k
     last = max(package, toolchain)
     narinfo = cache / (last.name.split("-", 1)[0] + ".narinfo")
     archive, = [line.removeprefix("URL: ") for line in narinfo.read_text().splitlines() if line.startswith("URL: ")]
-    return Release(version, pair, toolchain, package, cache / archive)
+    return Release(version, sha256(files["candidate.json"]).hexdigest(),
+                   pair, toolchain, package, cache / archive)
 
 
-def exercise(root, executable, user, old, target, sudoers):
+def exercise(root, executable, user, old, target, sudoers, legacy=None):
     state = root / "state"
-    command = [str(executable), "--exact", "installation::dashboard::tests::terminal_owner_fixture",
-               "--ignored", "--nocapture"]
     active = state / "active"
+    trace = state / "fixture-operations.jsonl"
 
-    def invoke(operation, argument, *, prompt_reply=None, interrupt_when=None):
+    def invoke(operation, argument, *, installer=executable, prompt_reply=None, interrupt_when=None):
+        command = [str(installer), "--exact", "installation::dashboard::tests::terminal_owner_fixture",
+                   "--ignored", "--nocapture"]
         (root / "scenario.json").write_text(json.dumps({"operation": operation, "version": argument}))
         (root / "result.json").unlink(missing_ok=True)
-        status, transcript = drive(command, root, "signed-owner", b"i", piped=True, shell="/bin/bash", user=user,
+        approval = b"\r" if installer == legacy and operation == "update" else b"i"
+        status, transcript = drive(command, root, "signed-owner", approval, piped=True, shell="/bin/bash", user=user,
                                    prompt_reply=prompt_reply, interrupt_when=interrupt_when)
         assert status == 0, transcript
         result = json.loads((root / "result.json").read_text())
-        print(f"{operation} {argument}: {result['outcome']}", flush=True)
+        if result["outcome"] == "failed":
+            print(transcript.decode(errors="replace").split("\x1b[?1049l")[-1], flush=True)
+        print(f"{installer.name} {operation} {argument}: {result['outcome']}", flush=True)
         return result
 
-    report = invoke("install", old.version)
+    report = invoke("install", old.version, installer=legacy or executable)
     assert report["outcome"] == "complete", report
     assert active.resolve(strict=True) == old.pair
-    nix("--store", "local", "store", "delete", target.pair)
-    assert not target.pair.exists()
+    if legacy is None:
+        nix("--store", "local", "store", "delete", target.pair)
+        assert not target.pair.exists()
     repair_paths = sorted([target.package, target.toolchain])
     binaries = {target.package: target.package / "bin/neo",
                 target.toolchain: target.toolchain / "bin/fixture-tool"}
@@ -193,6 +201,22 @@ def exercise(root, executable, user, old, target, sudoers):
         binaries[path].chmod(0o755)
         binaries[path].write_bytes(b"damaged fixture contents\n")
 
+    if legacy is not None:
+        before = len(trace.read_text().splitlines())
+        report = invoke("update", target.version, installer=legacy)
+        assert report["outcome"] == "failed", report
+        assert active.resolve(strict=True) == old.pair
+        assert (state / "resources/prepared").resolve(strict=True) == target.pair
+        assert (state / "resources" / f"candidate-{target.candidate_id}").resolve(strict=True) == target.pair
+        assert json.loads((state / "installation.json").read_text())["pinned"] == {
+            "version": target.version, "candidate_id": target.candidate_id,
+        }
+        assert any(
+            operation.get("VerifyContents", {}).get("pair") == str(target.pair)
+            for operation in map(json.loads, trace.read_text().splitlines()[before:])
+            if isinstance(operation, dict)
+        )
+        print(f"PASS {old.version} left {target.version} prepared after verification failed.", flush=True)
 
     sudoers.write_text(f'Defaults:{user.pw_name} passprompt="neo-fixture-password:"\n'
                        f"{user.pw_name} ALL=(root) PASSWD: /bin/sh\n")
@@ -200,7 +224,7 @@ def exercise(root, executable, user, old, target, sudoers):
     assert report["outcome"] in {"failed", "stopped"}, report
     assert active.resolve(strict=True) == old.pair
     assert all(binaries[path].read_bytes() != originals[path] for path in repair_paths)
-    assert not target.pair.exists()
+    assert target.pair.exists() == (legacy is not None)
 
     sudoers.write_text(f"{user.pw_name} ALL=(root) NOPASSWD: /bin/sh\n")
     withheld = target.archive.with_suffix(target.archive.suffix + ".withheld")
@@ -217,7 +241,7 @@ def exercise(root, executable, user, old, target, sudoers):
         report = invoke("update", target.version, interrupt_when=first_repaired)
         assert report["outcome"] in {"failed", "stopped"}, report
         assert active.resolve(strict=True) == old.pair
-        assert not target.pair.exists()
+        assert target.pair.exists() == (legacy is not None)
         assert binaries[first].read_bytes() == originals[first], "first repair did not complete"
         assert binaries[second].read_bytes() != originals[second], "withheld NAR unexpectedly repaired"
         first_identity = binaries[first].stat().st_ino
@@ -225,8 +249,12 @@ def exercise(root, executable, user, old, target, sudoers):
         target.archive.unlink()
         withheld.rename(target.archive)
 
+    before_retry = len(trace.read_text().splitlines())
     report = invoke("update", target.version)
     assert report["outcome"] == "complete", report
+    if legacy is not None:
+        assert not any("AcquireRetained" in json.loads(line)
+                       for line in trace.read_text().splitlines()[before_retry:])
     assert active.resolve(strict=True) == target.pair
     assert binaries[first].stat().st_ino == first_identity, "retry replaced the already repaired file"
     assert all(binaries[path].read_bytes() == originals[path] for path in repair_paths)
@@ -236,7 +264,6 @@ def exercise(root, executable, user, old, target, sudoers):
     assert str(target.toolchain) in live
     assert run(gcroot / "bin/fixture-tool") == f"toolchain {target.version}"
     active_identity = active.lstat().st_ino
-    trace = state / "fixture-operations.jsonl"
     before = len(trace.read_text().splitlines())
     package_identities = {path: binary.stat().st_ino for path, binary in binaries.items()}
     report = invoke("update", target.version)
@@ -245,14 +272,17 @@ def exercise(root, executable, user, old, target, sudoers):
     assert not any("RecoverCandidatePath" in json.loads(line)
                    for line in trace.read_text().splitlines()[before:])
     assert {path: binary.stat().st_ino for path, binary in binaries.items()} == package_identities
+    route = "resumed the legacy prepared pair" if legacy is not None else "fetched the missing pair"
     print("PASS declined repair and interrupted update preserved the active release. "
-          "Retry recovered the other path, fetched the missing pair, and retained a working toolchain. "
+          f"Retry recovered the other path, {route}, and retained a working toolchain. "
           "A healthy rerun kept the active link and package files.")
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--test-binary", type=Path, required=True)
+    parser.add_argument("--legacy-binary", type=Path,
+                        help="use the lifecycle test binary built from the neo-v0.19.1 tag")
     parser.add_argument("--user", default="jess")
     args = parser.parse_args()
     if not Path("/.dockerenv").is_file() or os.geteuid() != 0:
@@ -269,6 +299,11 @@ def main():
         executable = root / "neo-lifecycle-test"
         shutil.copyfile(binary, executable)
         executable.chmod(0o755)
+        legacy = None
+        if args.legacy_binary is not None:
+            legacy = root / "neo-lifecycle-0.19.1"
+            shutil.copyfile(args.legacy_binary, legacy)
+            legacy.chmod(0o755)
         state = root / "state"
         state.mkdir(mode=0o700)
         cache = state / "fixture-cache"
@@ -278,7 +313,7 @@ def main():
         urls = " ".join(entry["cache"] for entry in caches)
         keys = " ".join(entry["key"] for entry in caches)
         (nix_dir / "nix.conf").write_text(f"experimental-features = nix-command flakes\n"
-            f"substituters = {urls}\ntrusted-public-keys = {keys}\n"
+            f"substituters = {urls}\ntrusted-public-keys = {public_key} {keys}\n"
             f"trusted-users = root {user.pw_name}\n"
             "sandbox = false\nbuild-users-group =\nrequire-sigs = true\n")
         sudoers.touch(mode=0o440)
@@ -289,10 +324,12 @@ def main():
         try:
             version = tomllib.loads((ROOT / "neo/Cargo.toml").read_text())["package"]["version"]
             major, minor, patch = (int(value) for value in version.split("."))
-            previous = f"{major}.{minor}.{patch - 1}"
+            previous = "0.19.1" if legacy is not None else f"{major}.{minor}.{patch - 1}"
             with fixture._committed_source(snapshot) as source:
-                old, target = [release_fixture(value, source, snapshot, projection, public_root,
-                                               cache, key, executable) for value in [previous, version]]
+                old = release_fixture(previous, source, snapshot, projection, public_root,
+                                      cache, key, legacy or executable)
+                target = release_fixture(version, source, snapshot, projection, public_root,
+                                         cache, key, executable)
             for path in [root, state, cache, *cache.rglob("*"), state / "fixture-nix-cache-public-key"]:
                 os.chown(path, user.pw_uid, user.pw_gid)
             server = ThreadingHTTPServer(("127.0.0.1", 18766),
@@ -300,7 +337,7 @@ def main():
             server_thread = threading.Thread(target=server.serve_forever)
             server_thread.start()
             try:
-                exercise(root, executable, user, old, target, sudoers)
+                exercise(root, executable, user, old, target, sudoers, legacy)
             finally:
                 server.shutdown()
                 server_thread.join()
