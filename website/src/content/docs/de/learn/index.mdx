@@ -1,0 +1,78 @@
+---
+title: Änderungen schützen und Fragen beantworten
+description: Fordere Änderungen mit Kommandos an, schütze fachliche Versprechen mit Entscheidungen und gib jedem Bildschirm die benötigten Antworten über Abfragen.
+sidebar:
+  label: Kommandos und Abfragen
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+prev: true
+next: true
+---
+
+import EventModelTour from '@components/learn/EventModelTour.astro';
+
+Der Tassenladen aus [Die Fakten hinter den Zahlen bewahren](../introduction/history/#record-what-happened) zeichnet angenommene Bestellungen als Ereignisse auf und berechnet daraus den verfügbaren Bestand.
+
+Ein Ereignis ist eine von der Anwendung angenommene Tatsache. Deshalb ist die Grenze darum wichtig: Ein Kunde kann nicht einfach ein Ereignis `OrderPlaced` senden und damit erklären, dass der Laden eine Bestellung angenommen hat.
+
+Ein Kunde möchte vier Tassen bestellen, obwohl nur drei verfügbar sind. **Eine Bestellung anzufragen und eine angenommene Bestellung zu haben, sind zwei verschiedene Dinge.** Die Anwendung braucht eine Möglichkeit, die Anfrage zu erhalten, zu prüfen und abzulehnen, ohne Bestand zu verbrauchen.
+
+## Mit einem Kommando eine Änderung anfordern <a id="ask-for-a-change-with-a-command" />
+
+Ein **Kommando** drückt die Absicht aus, den Zustand der Anwendung zu ändern. `PlaceOrder` enthält die nötigen Informationen, um eine Bestellung anzufragen. Für eine Tasse sehen diese Informationen so aus:
+
+```haskell
+PlaceOrder {
+  product = "ceramic mug",
+  quantity = 1
+}
+```
+
+Eine **Entscheidung** bewertet dieses Kommando anhand des aktuellen Zustands und der Regeln des Ladens. Die Menge muss positiv und ausreichend Bestand verfügbar sein. Bei drei vorrätigen Tassen wird eine Bestellung über eine angenommen, eine Bestellung über vier abgelehnt.
+
+<EventModelTour kind="decision" />
+
+Bei Annahme wird `OrderPlaced` aufgezeichnet. Bei Ablehnung bleibt der Bestand unverändert und es wird kein Ereignis `OrderPlaced` aufgezeichnet. **Das Kommando enthält die Absicht; das Ereignis hält die angenommene Tatsache fest.**
+
+NeoHaskell stellt den Ausführungsweg bereit: den relevanten Zustand abrufen, die Entscheidung auswerten und angenommene Ereignisse anhängen. Die Entwicklerin oder der Entwickler schreibt die Bedingungen, die das Versprechen des Ladens ausdrücken. Eine Website und ein KI-Tool können dasselbe Kommando senden und dieselbe Entscheidung verwenden.
+
+## Fachliche Entscheidungen rein halten <a id="make-business-decisions-pure" />
+
+**NeoHaskell stellt reinen Code in den Mittelpunkt der Anwendungsentwicklung.** Die Geschäftslogik beschreibt anhand der erhaltenen Informationen, was passieren soll. Eine Entscheidung prüft das Kommando und den aktuellen Zustand und beschreibt anschließend Annahme oder Ablehnung. Sie kann keine Datenbankverbindung öffnen, keine Bestätigungs-E-Mail senden und keine Datei aufrufen.
+
+Für die Bestandsregel des Ladens führt dieselbe Bestellung bei demselben verfügbaren Bestand zur selben Annahme oder Ablehnung. Ein Test, ob sich vier Tassen bei einem Bestand von drei bestellen lassen, erzeugt keine Bestellung in einer Datenbank. Er berechnet die Antwort der Entscheidung.
+
+Diese Grenze verändert die tägliche Entwicklung:
+
+- **Tausende Fälle ohne externe Auswirkungen testen.** Erzeuge Kombinationen aus Bestand und angeforderter Menge, einschließlich null, negativer Werte und der letzten verfügbaren Tasse. Prüfe Entscheidungen ohne Datenbank, Netzwerkverbindung oder E-Mail-Konto.
+- **Fehler reproduzieren.** Bewahre die Eingaben auf, die eine fehlerhafte Bestandsregel sichtbar gemacht haben, und führe sie erneut aus. Die Untersuchung dieser Regel hängt weder von einem verfügbaren Anbieter noch von den richtigen Inhalten einer Testdatenbank ab.
+- **Auf beobachtbares Verhalten hin refaktorieren.** Gib der alten und der neuen Bestandsregel dieselben Fälle und vergleiche ihre Entscheidungen. Von Hand oder mit einem KI-Agenten geschriebene Änderungen lassen sich an den Versprechen des Ladens prüfen.
+- **Infrastruktur ändern, ohne die Regeln umzuschreiben.** Die Bestandsregel enthält weder SQL noch Aufrufe eines E-Mail-Anbieters. Der Austausch von Speicher oder E-Mail-Dienst lässt die Bedingungen für die Annahme einer Bestellung unberührt.
+- **Logik verstehen und wiederverwenden.** Lies die Eingaben und das Ergebnis der Entscheidung, ohne versteckte Schreibvorgänge in anderen Diensten nachzuverfolgen. Eine Berechnung lässt sich herauslösen oder eine Regel wiederverwenden, ohne eine Datenbankverbindung mitzuführen.
+
+**Reine Anwendungslogik ist die übliche Entwicklungsweise in NeoHaskell.** Die Entwicklerin oder der Entwickler schreibt Regeln und Berechnungen; die Sprache stellt die Mechanismen bereit, die den Zustand laden und angenommene Änderungen aufzeichnen. Um das fachliche Verhalten zu testen, muss nicht jede Regel von diesen Mechanismen umgeben sein.
+
+## Wie erledigt die Anwendung nützliche Arbeit? <a id="how-does-the-application-do-useful-work" />
+
+Für eine angenommene Bestellung muss weiterhin eine Bestätigungs-E-Mail versendet werden. **Integrationen führen Effekte außerhalb der Anwendungslogik aus.** Sie verpacken diese Arbeit separat, damit die Entscheidungen des Ladens nicht vom ausführenden Anbieter abhängen.
+
+Ein Integrations-Worker weiß, wie er seine Aufgabe erledigt. Ein E-Mail-Worker erhält Empfänger und Nachricht und versendet sie. Er entscheidet weder, ob eine Bestellung erlaubt ist, noch wie viel Bestand bleibt oder welche Kunden eine Bestätigung erhalten sollen. Diese Entscheidungen gehören zur reinen Logik der Anwendung.
+
+Nach der Aufzeichnung von `OrderPlaced` kann die Anwendung diese Arbeit anfordern. Ist der E-Mail-Anbieter nicht verfügbar, bleibt die Bestellung angenommen. Wird die Zustellung der E-Mail geändert, betrifft das die Integration, nicht die Bestandsregel. Die [Integrationsleitfäden](../guides/integrations/) erklären, wie diese Worker konfiguriert und ausgeführt werden.
+
+## Jedem Bildschirm die benötigte Antwort geben <a id="give-each-screen-the-answer-it-needs" />
+
+Nach Annahme einer Bestellung brauchen verschiedene Personen unterschiedliche Antworten. Der nächste Kunde braucht den verfügbaren Bestand. Der Kunde mit der Bestellung benötigt eine Bestätigung. Die Mitarbeitenden müssen wissen, wie viele Bestellungen auf ihre Bearbeitung warten.
+
+Eine **Abfrage** pflegt nützliche, aus dem Anwendungszustand abgeleitete Informationen und stellt einem Aufrufer eine Antwort bereit. Für den Laden mit drei Tassen und ohne Bestellungen entstehen bei Annahme einer Bestellung über eine Tasse folgende Antworten:
+
+<EventModelTour kind="queries" />
+
+Das Lesen der Bestandsantwort gibt keine weitere Bestellung auf. Außerdem muss dafür nicht bei jedem Seitenaufruf der gesamte Ereignisverlauf durchsucht werden: NeoHaskell aktualisiert den Abfragezustand, sobald Änderungen eintreffen, und der Bildschirm liest diese gepflegte Antwort.
+
+**Dieselben Fakten können unterschiedliche Fragen beantworten.** Eine Kundenanzeige und ein Mitarbeiterbericht können verschieden aufgebaut sein, ohne dass es mehrere konkurrierende Berichte über das Geschehene geben muss. Ein neuer Bericht kann den bewahrten Verlauf verwenden, um eine andere Antwort zu berechnen.
+
+Eine angezeigte Antwort kann einer neuen Änderung hinterherhinken. Deshalb ist der auf einem Bildschirm angezeigte Bestand keine Erlaubnis, eine Bestellung aufzugeben: Die Entscheidung des Kommandos prüft den relevanten Zustand, sobald die Anfrage eintrifft.
+
+Die Trennung von Änderungen und Fragen heißt **CQRS**. Kommandos und Entscheidungen steuern, was passieren darf; Abfragen ordnen, was Menschen wissen müssen. Event Sourcing stellt den Verlauf bereit, aus dem die Anwendung ihren Zustand ableitet.

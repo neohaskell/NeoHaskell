@@ -1,0 +1,17 @@
+---
+title: "Modèles d’événements et fonctionnalités"
+description: "Plan de page. Comment les fonctionnalités déclarées deviennent-elles une application en cours d’exécution ?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plan de page <a id="page-plan" />
+
+Cette page reliera `EventModel`, `FeatureAction`, `chapter`, `slice`, `entity`, `command`, `produces`, `query` et `readsFrom` à la fonctionnalité `Counter` définie dans les sources. Un petit diagramme des relations montrera la déclaration, la validation et l’assemblage à l’exécution sans confondre l’historique des événements avec les lignes de `query`. Les signatures des constructeurs et les contraintes d’ordre accompagneront le modèle. L’assemblage direct de `Service.Application` sera une section avancée avec lien ; son statut public sera préservé, mais l’architecture actuelle du projet de départ sera présentée en premier.

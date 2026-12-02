@@ -1,0 +1,17 @@
+---
+title: "纯决策与副作用"
+description: "页面计划。决策需要上下文或生成的值时，纯性意味着什么？"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## 页面计划 <a id="page-plan" />
+
+本页将区分构造决策、解释决策和执行副作用。边界图会把命令数据、当前实体状态和请求上下文放在决策描述旁边，并将 UUID 生成和受保护值操作放在解释器中。页面会说明哪些输入必须受控才能让测试可重复，以及为什么纯性不能证明业务行为符合预期。网络集成将链接到工作流说明和任务指南。

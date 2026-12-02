@@ -1,0 +1,17 @@
+---
+title: "エンティティとイベント"
+description: "ページ案。エンティティを識別し、イベントから再構築する方法。"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## ページ案 <a id="page-plan" />
+
+このページでは`EntityOf`、`EventOf`、`EntityIdType`、`initialState`、`update`、イベントの振り分け、関連するderiveヘルパーを規定します。短いイベント列と順に変化するエンティティの状態で、純粋な畳み込みを示します。シグネチャでは引数の順番とストリームの識別を明示します。単一イベントのペイロードとエンティティのイベント合計型の違いも説明し、永続化の設定や互換性の変更はタスクガイドに案内します。

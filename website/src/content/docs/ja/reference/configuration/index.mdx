@@ -1,0 +1,17 @@
+---
+title: "ランタイム構成"
+description: "ページ案。既定値、環境変数、引数が異なる値を指定したとき、どの値が優先されるか。"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## ページ案 <a id="page-plan" />
+
+このページでは、`Config`のフィールド、必須の説明、既定値、必須値、環境変数名、コマンドフラグ、ネストしたレコード、シークレットのマスキングを定義します。優先順位をコマンドライン、プロセス環境、dotenv、既定値の順に示す表と、ポート番号の簡単な仮例を用意します。起動時の読み込み、構成ファクトリー、登録順序、個別のストア選択を説明します。プロバイダー固有の設定はタスクガイドに案内し、`neo.json`のビルド構成は専用ページで扱います。

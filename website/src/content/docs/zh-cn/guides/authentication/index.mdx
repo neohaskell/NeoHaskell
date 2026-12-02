@@ -1,0 +1,17 @@
+---
+title: "验证调用者身份"
+description: "页面计划。我的 HTTP 应用如何识别调用者？"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## 页面计划 <a id="page-plan" />
+
+本页将把应用连接到 OIDC 颁发方，在必要时配置预期的令牌受众，并检查命令可用的用户声明。请求对比将涵盖有效令牌、无效令牌和匿名调用者。简明边界图会区分身份验证、命令权限，以及将调用者连接到外部 OAuth 提供方。

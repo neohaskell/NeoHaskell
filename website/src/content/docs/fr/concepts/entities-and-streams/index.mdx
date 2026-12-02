@@ -1,0 +1,17 @@
+---
+title: "Entités et flux d’événements"
+description: "Plan de page. Quels faits une décision doit-elle examiner ensemble, et que se passe-t-il lorsque des commandes sont en concurrence ?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plan de page <a id="page-plan" />
+
+Cette page expliquera qu’une entité est un état reconstruit à partir d’un flux d’événements identifié et la frontière dans laquelle une commande vérifie ses conditions. Deux réservations de stock concurrentes illustreront une décision obsolète, un conflit lors de l’ajout d’événements et une évaluation sur un état actualisé. Un diagramme séquentiel à deux voies gardera séparés les historiques du panier et du stock. La page expliquera cette frontière sans promettre de transaction atomique entre les deux entités.

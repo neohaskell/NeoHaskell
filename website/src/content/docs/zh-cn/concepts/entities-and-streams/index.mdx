@@ -1,0 +1,17 @@
+---
+title: "实体与事件流"
+description: "页面计划。决策必须一起考虑哪些事实？命令发生冲突时会怎样？"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## 页面计划 <a id="page-plan" />
+
+本页将说明，实体是从一个已标识的事件流重建的状态，也是命令检查其条件的边界。两个相互竞争的库存预留将展示过期决策、追加冲突，以及基于刷新的状态重新评估。双泳道时序图会将购物车和库存的历史分开。页面将解释这一边界，但不会承诺两个实体之间存在原子事务。

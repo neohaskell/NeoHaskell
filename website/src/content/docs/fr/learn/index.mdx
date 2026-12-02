@@ -1,0 +1,78 @@
+---
+title: Protéger les modifications et répondre aux questions
+description: Demandez des modifications avec des commandes, protégez les promesses métier avec des décisions et fournissez aux écrans les réponses dont ils ont besoin grâce aux requêtes.
+sidebar:
+  label: Commandes et requêtes
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+prev: true
+next: true
+---
+
+import EventModelTour from '@components/learn/EventModelTour.astro';
+
+La boutique de tasses présentée dans [Garder les faits derrière les nombres](../introduction/history/#record-what-happened) enregistre les commandes acceptées sous forme d’événements et les utilise pour calculer le stock disponible.
+
+Un événement est un fait que l’application a accepté. La frontière qui l’entoure est donc importante : un client ne peut pas déclarer que la boutique a accepté une commande en lui envoyant simplement un événement `OrderPlaced`.
+
+Imaginons qu’un client demande quatre tasses alors qu’il n’en reste que trois. **Demander une commande et obtenir une commande acceptée sont deux choses différentes.** L’application doit pouvoir recevoir la demande, la vérifier et la refuser sans diminuer le stock.
+
+## Demander une modification avec une commande <a id="ask-for-a-change-with-a-command" />
+
+Une **commande** exprime l’intention de modifier l’application. `PlaceOrder` transporte les informations nécessaires pour demander une commande. Pour une tasse, elles se présentent ainsi :
+
+```haskell
+PlaceOrder {
+  product = "ceramic mug",
+  quantity = 1
+}
+```
+
+Une **décision** évalue cette commande par rapport à l’état actuel et à la règle de la boutique. La quantité doit être positive et le stock doit être suffisant. Avec trois tasses en stock, une commande d’une tasse est acceptée et une commande de quatre tasses est rejetée.
+
+<EventModelTour kind="decision" />
+
+L’acceptation enregistre `OrderPlaced`. Le rejet laisse le stock inchangé et n’enregistre aucun événement `OrderPlaced`. **La commande porte l’intention ; l’événement enregistre le fait accepté.**
+
+NeoHaskell fournit le parcours d’exécution : obtenir l’état pertinent, évaluer la décision et ajouter les événements acceptés. Le développeur écrit les conditions qui expriment la promesse de la boutique. Le site et un outil d’IA peuvent envoyer la même commande et utiliser la même décision.
+
+## Rendre les décisions métier pures <a id="make-business-decisions-pure" />
+
+**NeoHaskell place le code pur au cœur du développement applicatif.** La logique métier décrit ce qui doit se passer à partir des informations reçues. Une décision vérifie la commande et l’état actuel, puis décrit l’acceptation ou le rejet. Elle ne peut pas ouvrir une connexion à une base de données, envoyer un courriel de confirmation ni appeler un prestataire de paiement.
+
+Pour la règle de stock de la boutique, une même commande et un même stock disponible produisent la même acceptation ou le même rejet. Vérifier si une commande de quatre tasses peut être passée lorsque le stock en compte trois ne crée pas de commande dans une base de données. Cela calcule la réponse de la décision.
+
+Cette frontière change le travail quotidien :
+
+- **Tester des milliers de cas sans conséquence externe.** Générez des combinaisons de stocks et de quantités demandées, notamment zéro, des valeurs négatives et la dernière tasse disponible. Vérifiez les décisions sans base de données, connexion réseau ou compte de messagerie.
+- **Reproduire les échecs.** Conservez les entrées qui ont révélé une erreur dans la règle de stock et réutilisez-les. L’examen de cette règle ne dépend ni de la disponibilité d’un fournisseur ni du contenu d’une base de test.
+- **Refactoriser à partir du comportement observable.** Soumettez les anciennes et les nouvelles règles de stock aux mêmes cas et comparez leurs décisions. Les modifications écrites à la main ou par un agent d’IA peuvent être vérifiées par rapport aux promesses de la boutique.
+- **Modifier l’infrastructure sans réécrire la règle.** La règle de stock ne contient ni SQL ni appels à un fournisseur de messagerie. Remplacer le stockage ou le service de messagerie ne modifie pas les conditions d’acceptation d’une commande.
+- **Comprendre et réutiliser la logique.** Lisez les entrées et la décision obtenue sans suivre des écritures cachées dans d’autres services. Extrayez un calcul ou réutilisez une règle sans devoir lui fournir une connexion à la base de données.
+
+**La logique applicative pure est la manière habituelle de construire avec NeoHaskell.** Le développeur écrit les règles et les calculs ; le langage fournit les mécanismes de chargement de l’état et d’enregistrement des modifications acceptées. Tester le comportement métier n’exige pas d’exécuter ces mécanismes autour de chaque règle.
+
+## Comment l’application réalise-t-elle un travail utile ? <a id="how-does-the-application-do-useful-work" />
+
+Une commande acceptée doit tout de même déclencher un courriel de confirmation. **Les intégrations réalisent les effets qui se produisent en dehors de la logique de l’application.** Elles isolent ce travail pour que les décisions de la boutique ne dépendent pas du fournisseur qui l’effectue.
+
+Un travailleur d’intégration sait exécuter sa tâche. Le travailleur de messagerie reçoit le destinataire et le message, puis les envoie. Il ne décide pas si une commande est autorisée, combien de stock reste ni quels clients doivent recevoir une confirmation. Ces choix relèvent de la logique pure de l’application.
+
+L’application peut demander ce travail après l’enregistrement de `OrderPlaced`. Si le fournisseur de messagerie est indisponible, la commande reste acceptée. Modifier le mode d’envoi du courriel change l’intégration, pas la règle de stock. Les [guides des intégrations](../guides/integrations/) expliquent comment configurer et exécuter ces travailleurs.
+
+## Fournir à chaque écran la réponse dont il a besoin <a id="give-each-screen-the-answer-it-needs" />
+
+Après l’acceptation de la commande, différentes personnes ont besoin de réponses différentes. Le prochain client veut connaître le stock disponible. Le client qui a commandé attend une confirmation. Le personnel doit savoir combien de commandes nécessitent son attention.
+
+Une **requête** maintient des informations utiles dérivées de l’état de l’application et fournit une réponse à un appelant. Pour la boutique qui avait trois tasses et aucune commande, l’acceptation d’une commande d’une tasse produit les réponses suivantes :
+
+<EventModelTour kind="queries" />
+
+Lire la réponse sur le stock ne passe pas une nouvelle commande. Cela n’oblige pas non plus à parcourir tout l’historique des événements à chaque visite : NeoHaskell met l’état des requêtes à jour à mesure que les modifications arrivent et l’écran lit cette réponse maintenue.
+
+**Les mêmes faits peuvent répondre à différentes questions.** L’affichage destiné aux clients et le rapport du personnel peuvent avoir des formes différentes sans raconter des histoires incompatibles sur ce qui s’est passé. Un nouveau rapport peut calculer une autre réponse à partir de l’historique conservé.
+
+Une réponse affichée peut ne pas refléter immédiatement une nouvelle modification. C’est pourquoi le stock affiché à l’écran n’autorise pas à passer une commande : lorsque la demande arrive, la décision de la commande vérifie l’état pertinent.
+
+Séparer les modifications des questions s’appelle **CQRS**. Les commandes et les décisions déterminent ce qui peut se passer ; les requêtes organisent les informations dont les personnes ont besoin. Event Sourcing fournit l’historique à partir duquel l’application dérive son état.

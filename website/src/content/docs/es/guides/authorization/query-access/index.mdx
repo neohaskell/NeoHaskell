@@ -1,0 +1,17 @@
+---
+title: "Restringe los resultados de una consulta"
+description: "Plan de la página. ¿Quién puede leer una consulta y sus resultados individuales?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plan de la página <a id="page-plan" />
+
+Esta página aplicará una comprobación de acceso a nivel de consulta antes de recuperar datos y una comprobación de propiedad para los resultados individuales. Comparará la misma consulta para un propietario, otro usuario autenticado y una persona anónima, incluido un resultado paginado. Una breve tabla de decisiones mostrará dónde se ejecuta cada comprobación para que el lector pueda proteger los datos devueltos sin dar por hecho que los permisos de los comandos protegen automáticamente los endpoints de consulta.

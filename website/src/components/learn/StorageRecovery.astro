@@ -1,0 +1,25 @@
+<div class="storage-recovery" data-teaching-figure="guide-storage" role="img" aria-label="The same retained ShopOpened and OrderPlaced events survive a process restart. Replay rebuilds the in-memory AvailableStock answer to two mugs. It does not append an order.">
+  <div class="recovery-flow">
+  <div class="history" data-diagram-role="event">
+    <svg viewBox="0 0 160 128" aria-hidden="true"><path d="M22 10H72L88 26V102H22ZM72 10V26H88M34 42H74M34 55H74M34 68H63"/><path d="M74 30H124L140 46V122H74ZM124 30V46H140M86 62H126M86 75H126M86 88H115"/></svg>
+    <strong>Retained on disk</strong><span>ShopOpened: 3 mugs</span><span>OrderPlaced: 1 mug</span>
+  </div>
+  <div class="replay"><span>Replay after restart</span><svg viewBox="0 0 80 16" aria-hidden="true"><path d="M0 8H76M69 1L76 8L69 15"/></svg></div>
+  <div class="answer" data-diagram-role="query">
+    <svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="49"/><text x="64" y="77" text-anchor="middle">2</text></svg>
+    <strong>AvailableStock</strong><span>Rebuilt in memory</span>
+  </div>
+  </div>
+</div>
+<style>
+.storage-recovery{container-type:inline-size;margin:32px 0;}
+.recovery-flow{display:grid;grid-template-columns:minmax(0,1fr) 104px minmax(0,1fr);align-items:center;gap:16px;font-size:16px;line-height:1.5;}
+.history,.answer{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;color:var(--diagram-ink);}
+.history svg{width:160px;height:128px;fill:var(--diagram-surface);stroke:var(--diagram-ink);stroke-width:1.5;}
+.history strong,.answer strong{font-size:16px;font-weight:500;}
+.answer svg{width:128px;height:128px;fill:var(--diagram-surface);stroke:var(--diagram-ink);stroke-width:1.5;}
+.answer svg text{fill:var(--diagram-ink);stroke:none;font:40px var(--sl-font);}
+.replay{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;color:var(--sl-color-gray-2);}
+.replay svg{width:80px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;}
+@container(max-width:500px){.recovery-flow{grid-template-columns:1fr;gap:16px;}.replay svg{width:48px;height:32px;transform:rotate(90deg);}}
+</style>

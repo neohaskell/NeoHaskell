@@ -1,0 +1,17 @@
+---
+title: "外部サービスを呼び出す"
+description: "ページ案。判断の後に外部への処理を行う方法。"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## ページ案 <a id="page-plan" />
+
+このページでは、受理されたイベントを型付きアウトバウンドハンドラーにつなぎ、HTTP呼び出しを行い、プロバイダーの応答を後続コマンドに変換します。成功と失敗の処理経路を示し、純粋な判断と外部処理の境界を説明します。例では冪等性キーを使い、HTTPの再試行設定とディスパッチャーの再試行設定が別であることを説明します。耐久性のある配信や厳密に1回だけの実行を保証するものではありません。

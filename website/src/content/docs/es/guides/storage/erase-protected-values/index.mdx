@@ -1,0 +1,17 @@
+---
+title: "Borra un valor protegido"
+description: "Plan de la página. ¿Cómo hago que el propietario ya no pueda leer un valor protegido sin borrar el historial?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plan de la página <a id="page-plan" />
+
+Esta página presentará una tarea de borrado de alcance limitado mediante el mecanismo de valores protegidos respaldado por PostgreSQL. Seguirá una solicitud autorizada del propietario, la eliminación de una referencia protegida, el comando resultante y un reintento explícito. Un diagrama del antes y el después distinguirá el registro de eventos conservado del contenido protegido que ya no está disponible, y explicará por qué hay que tener en cuenta por separado las consultas y las copias externas al comprobar el resultado previsto.

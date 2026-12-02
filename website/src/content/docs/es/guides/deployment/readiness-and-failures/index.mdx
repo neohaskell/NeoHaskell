@@ -1,0 +1,17 @@
+---
+title: "Comprueba la disponibilidad y los fallos"
+description: "Plan de la página. ¿Cómo compruebo si la aplicación está lista y localizo una operación fallida?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plan de la página <a id="page-plan" />
+
+Esta página comparará el endpoint de estado con la disponibilidad de las consultas y rastreará una operación fallida mediante su identificador de solicitud y los registros estructurados. Un pequeño diagrama de estados mostrará los estados de consulta en reconstrucción, disponible y fallido junto con sus respuestas HTTP. Los diagnósticos guiados distinguirán un fallo de almacenamiento de una integración no disponible y relacionarán los pasos de recuperación con las pruebas, en vez de tratar un proceso en ejecución como prueba de que todas las consultas se pueden usar.

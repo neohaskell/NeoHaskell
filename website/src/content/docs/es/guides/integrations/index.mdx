@@ -1,0 +1,17 @@
+---
+title: "Llama a un servicio externo"
+description: "Plan de la página. ¿Cómo realizo un efecto externo después de una decisión?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plan de la página <a id="page-plan" />
+
+Esta página conectará un evento aceptado a un manejador saliente tipado, hará una llamada HTTP y convertirá la respuesta del proveedor en un comando de seguimiento. Los recorridos de éxito y fallo mostrarán el límite entre una decisión pura y un efecto externo. El ejemplo usará una clave de idempotencia y explicará por separado las opciones de reintento de HTTP y del despachador, sin prometer entrega duradera ni ejecución exactamente una vez.

@@ -1,0 +1,162 @@
+---
+import { messages } from '../../i18n/runtime';
+const locale = Astro.locals.starlightRoute.locale ?? 'en';
+const t = messages(locale);
+const events = [
+  { name: t("lesson.stock-received"), detail: t("lesson.3-ceramic-mugs") },
+  { name: t("lesson.order-placed"), detail: t("lesson.1-ceramic-mug") },
+  { name: t("lesson.order-cancelled"), detail: t("lesson.1-ceramic-mug") },
+];
+---
+
+<event-history-replay style={locale === 'hy' ? '--history-row-height: 8rem' : undefined}>
+  <figure class="history-replay not-content" aria-label={t("lesson.replaying-recorded-events-from-zero-stock-receiving-three-mugs-gives-three-available-placi")}>
+    <div class="history-replay-heading">
+      <span>{t("lesson.recorded-events")}</span>
+    </div>
+    <div class="history-replay-layout">
+      <div class="history-event-stack">
+        <ol class="history-events">
+          {events.map((event, index) => (
+            <li data-history-event data-diagram-role="event" data-current={index === 2 ? 'true' : 'false'}>
+              <strong>{event.name}</strong>
+              <span>{event.detail}</span>
+            </li>
+          ))}
+        </ol>
+        <svg class="history-cursor" width="16" height="20" viewBox="0 0 16 20" aria-hidden="true"><path d="m2 3 10 7-10 7Z" /></svg>
+      </div>
+      <div class="history-stock" data-diagram-role="query">
+        <span>{t("lesson.available-mugs")}</span>
+        <output data-stock-value aria-label={t("lesson.available-mugs")} aria-live="off">3</output>
+      </div>
+    </div>
+  </figure>
+</event-history-replay>
+
+<script>
+  class EventHistoryReplay extends HTMLElement {
+    private phase = 3;
+    private visible = false;
+    private timer: ReturnType<typeof setTimeout> | undefined;
+    private impactTimer: ReturnType<typeof setTimeout> | undefined;
+    private animations: Animation[] = [];
+    private motion = matchMedia('(prefers-reduced-motion: reduce)');
+    private observer: IntersectionObserver | undefined;
+
+    connectedCallback() {
+      this.motion.addEventListener('change', this.setMotion);
+      document.addEventListener('visibilitychange', this.schedule);
+      this.setMotion();
+      this.observer = new IntersectionObserver(([entry]) => {
+        this.visible = entry.isIntersecting && entry.intersectionRatio >= 0.4;
+        this.schedule();
+      }, { threshold: 0.4 });
+      this.observer.observe(this);
+    }
+
+    disconnectedCallback() {
+      clearTimeout(this.timer);
+      this.settle();
+      this.observer?.disconnect();
+      this.motion.removeEventListener('change', this.setMotion);
+      document.removeEventListener('visibilitychange', this.schedule);
+    }
+
+    private render() {
+      this.dataset.phase = String(this.phase);
+      this.style.setProperty('--replay-step', String(this.phase));
+      this.querySelectorAll<HTMLElement>('[data-history-event]').forEach((row, index) => {
+        row.dataset.current = String(index === this.phase - 1);
+      });
+    }
+
+    private updateStock() {
+      const value = this.querySelector('[data-stock-value]');
+      if (value) value.textContent = ['0', '3', '2', '3'][this.phase];
+    }
+
+    private settle() {
+      clearTimeout(this.impactTimer);
+      this.animations.forEach(animation => animation.cancel());
+      this.animations = [];
+      this.updateStock();
+    }
+
+    private bump() {
+      const row = this.querySelector<HTMLElement>('[data-current="true"]');
+      const value = this.querySelector<HTMLElement>('[data-stock-value]');
+      if (!row || !value) return;
+      const rowBox = row.getBoundingClientRect();
+      const valueBox = value.getBoundingClientRect();
+      const gap = parseFloat(getComputedStyle(this.querySelector('.history-replay-layout')!).columnGap);
+      const x = Math.min(16, gap * 0.6);
+      const y = Math.max(-8, Math.min(8, (valueBox.y + valueBox.height / 2 - rowBox.y - rowBox.height / 2) * 0.08));
+      const easing = 'cubic-bezier(.2, .7, .3, 1)';
+      this.animations.push(row.animate([
+        { transform: 'translate(0, 0)', offset: 0, easing },
+        { transform: `translate(${x}px, ${y}px)`, offset: 0.35, easing },
+        { transform: 'translate(0, 0)', offset: 1 },
+      ], { duration: 600, delay: 240 }));
+      this.impactTimer = setTimeout(() => {
+        this.updateStock();
+        this.animations.push(value.animate([
+          { transform: 'translateX(0) scale(1)', offset: 0, easing },
+          { transform: 'translateX(6px) scale(1.12)', offset: 0.3, easing },
+          { transform: 'translateX(0) scale(1)', offset: 1 },
+        ], { duration: 360 }));
+      }, 450);
+    }
+
+    private schedule = () => {
+      clearTimeout(this.timer);
+      if (this.motion.matches || !this.visible || document.hidden) {
+        this.settle();
+        return;
+      }
+      const delay = this.phase === 0 ? 1000 : this.phase === 3 ? 3200 : 2200;
+      this.timer = setTimeout(() => {
+        this.settle();
+        this.phase = (this.phase + 1) % 4;
+        this.render();
+        if (this.phase === 0) this.updateStock();
+        else this.bump();
+        this.schedule();
+      }, delay);
+    };
+
+    private setMotion = () => {
+      this.settle();
+      this.phase = this.motion.matches ? 3 : 0;
+      this.dataset.animated = String(!this.motion.matches);
+      this.render();
+      this.updateStock();
+      this.schedule();
+    };
+  }
+
+  if (!customElements.get('event-history-replay')) {
+    customElements.define('event-history-replay', EventHistoryReplay);
+  }
+</script>
+
+<style>
+  event-history-replay { display: block; --replay-step: 3; --history-row-height: 6rem; }
+  .history-replay { margin: 2rem 0; color: var(--sl-color-white); font-size: 1rem; line-height: 1.5; }
+  .history-replay :is(div, ol, li, strong, span, output) { margin: 0; }
+  .history-replay .history-replay-heading { margin-bottom: .75rem; }
+  .history-replay-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(6.5rem, 28%, 12rem); gap: clamp(.75rem, 3vw, 2rem); align-items: center; padding-left: 1.25rem; }
+  .history-event-stack { position: relative; }
+  .history-events { display: grid; gap: .75rem; padding: 0; list-style: none; }
+  .history-events li { display: flex; flex-direction: column; justify-content: center; gap: .25rem; height: var(--history-row-height); padding: .75rem; border: 1px solid var(--diagram-line); border-radius: .5rem; background: var(--diagram-surface); line-height: 1.5; }
+  .history-events strong { color: var(--diagram-ink); font-weight: 650; }
+  .history-events [data-current='true'] { outline: 2px solid var(--diagram-event-ink); outline-offset: 2px; }
+  .history-cursor { position: absolute; top: 0; left: -1.25rem; color: var(--diagram-event-ink); fill: currentColor; transform: translateY(calc((var(--replay-step) - 1) * (var(--history-row-height) + .75rem) + var(--history-row-height) / 2 - 10px)); }
+  [data-animated='true'] .history-cursor { transition: transform 240ms ease; }
+  [data-phase='0'] .history-cursor { visibility: hidden; transition: none; }
+  [data-phase='1'] .history-cursor { transition: none; }
+  .history-stock { display: grid; justify-items: center; gap: .5rem; text-align: center; font-variant-numeric: tabular-nums; color: var(--diagram-ink); }
+  .history-stock output { font-size: clamp(2.5rem, 7vw, 4rem); line-height: 1.2; font-weight: 650; }
+  @media (max-width: 360px) { event-history-replay { --history-row-height: 8rem; } }
+  @media (prefers-reduced-motion: reduce) { .history-cursor { transition: none; } }
+</style>

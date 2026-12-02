@@ -1,0 +1,17 @@
+---
+title: "Modelos de eventos y features"
+description: "Plan de la página. ¿Cómo se convierten las features declaradas en una aplicación en ejecución?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plan de la página <a id="page-plan" />
+
+Esta página relacionará `EventModel`, `FeatureAction`, `chapter`, `slice`, `entity`, `command`, `produces`, `query` y `readsFrom` con la feature `Counter` definida en el mismo archivo. Un diagrama compacto de relaciones mostrará la declaración, la validación y el ensamblaje en tiempo de ejecución, sin mezclar el historial de eventos con las filas de `query`. Las firmas de los constructores y las restricciones de orden aparecerán junto al modelo. El ensamblaje directo de `Service.Application` se enlazará en una sección avanzada, conservando su condición de API pública y dando prioridad a la arquitectura actual del proyecto inicial.

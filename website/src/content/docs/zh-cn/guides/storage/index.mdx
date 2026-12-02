@@ -1,0 +1,17 @@
+---
+title: "重启后仍保留事件"
+description: "页面计划。进程停止后，如何保留已记录的应用历史？"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## 页面计划 <a id="page-plan" />
+
+本页将用持久化事件存储替换起始项目的内存配置，并验证重启前后记录的行为相同。对比会区分 `SimpleEventStore` 的磁盘持久化与 PostgreSQL 配置；图示会分开呈现事件历史和衍生的查询状态。示例将使用与所选框架版本相符的完整配置，并说明哪些存储路径或数据库卷必须保留。

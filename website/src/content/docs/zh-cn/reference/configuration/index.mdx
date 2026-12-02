@@ -1,0 +1,17 @@
+---
+title: "运行时配置"
+description: "页面计划。默认值、环境和参数发生冲突时，哪个值优先？"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## 页面计划 <a id="page-plan" />
+
+本页将定义 `Config` 字段、必需文档、默认值、必需值、环境变量名称、命令标志、嵌套记录和机密信息屏蔽方式。一个优先级表会按命令行、进程环境、dotenv、默认值的顺序展示配置，并附上简短的假设端口示例。页面会说明启动时的加载、配置工厂、注册顺序和不同的存储选择，并将提供方专用设置链接到任务指南；`neo.json` 构建配置则单独放在专门页面。

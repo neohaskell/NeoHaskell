@@ -1,0 +1,17 @@
+---
+title: "Ereignisse über Neustarts hinweg behalten"
+description: "Seitenplan. Wie bewahre ich den aufgezeichneten Anwendungsverlauf, wenn der Prozess endet?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Seitenplan <a id="page-plan" />
+
+Diese Seite ersetzt die Speicher-Konfiguration des Starters durch einen dauerhaften Ereignisspeicher und prüft dasselbe aufgezeichnete Verhalten vor und nach einem Neustart. Ein Vergleich unterscheidet die dauerhafte Speicherung auf Datenträger mit `SimpleEventStore` von der PostgreSQL-Konfiguration. Ein Diagramm trennt den Ereignisverlauf vom abgeleiteten Abfragezustand. Das Beispiel verwendet eine vollständige Konfiguration für die ausgewählte Framework-Revision und erklärt, welche Speicherpfade oder Datenbank-Volumes erhalten bleiben müssen.
