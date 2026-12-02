@@ -1,3 +1,4 @@
+use crate::project_environment::ProjectEnvironment;
 use crate::output::OutputMode;
 use crate::prereqs;
 use crate::subprocess::nix;
@@ -15,17 +16,16 @@ pub async fn run(watch: bool, skip_lock_check: bool, output_mode: &mut OutputMod
     if output_mode.is_ci() {
         println!("[info] Reconciling project artifacts...");
     }
-    crate::reconcile::run_project(".").await?;
-    crate::project_toolchain::prepare().await?;
+    let environment = ProjectEnvironment::prepare(output_mode).await?;
     
     if watch {
-        watch_common::run_watch("build", output_mode).await?;
+        watch_common::run_watch("build", &environment, output_mode).await?;
     } else {
         let start = std::time::Instant::now();
         if output_mode.is_ci() {
             println!("[info] Running build...");
         }
-        nix::build(output_mode).await?;
+        nix::build(&environment, output_mode).await?;
         let duration = start.elapsed();
         
         if output_mode.is_ci() {

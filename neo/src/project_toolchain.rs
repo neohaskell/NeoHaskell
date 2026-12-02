@@ -12,7 +12,7 @@ struct SharedToolchain {
     framework_revision: String,
 }
 
-pub async fn prepare() -> miette::Result<()> {
+pub async fn prepare(flake: &str) -> miette::Result<()> {
     let Some(installed) = neo_lifecycle::installed_project_toolchain() else {
         return Ok(());
     };
@@ -31,7 +31,7 @@ pub async fn prepare() -> miette::Result<()> {
         os => os,
     };
     let platform = format!("{}-{os}", std::env::consts::ARCH);
-    let attr = format!(".#.neoToolchains.{platform}");
+    let attr = format!("{flake}#.neoToolchains.{platform}");
     let mut command = tokio::process::Command::new("nix");
     command
         .args(["eval", "--json", "--no-write-lock-file", &attr])
