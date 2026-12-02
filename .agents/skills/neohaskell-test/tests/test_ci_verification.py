@@ -278,8 +278,8 @@ class CiVerificationTests(unittest.TestCase):
         self.assertNotIn("continue-on-error:", job)
         self.assertNotIn("--match", job)
         triggers = text.split("\njobs:", 1)[0]
-        self.assertIn('"integrations/**"', triggers)
-        self.assertIn('".github/workflows/**"', triggers)
+        self.assertIn("  workflow_dispatch:", triggers)
+        self.assertNotRegex(triggers, r"(?m)^  (push|pull_request|schedule):")
 
     def test_macos_matrix_runs_whole_suite(self):
         self.assert_macos_integrations_required(workflow("test-macos.yml"))
@@ -290,8 +290,7 @@ class CiVerificationTests(unittest.TestCase):
             ("test-suite: nhintegrations-test", "test-suite: nhcore-test-integration"),
             ("cabal test ${{ matrix.test-suite }}", "cabal test nhcore-test-integration"),
             ("--test-show-details=direct", "--test-show-details=direct --test-options=--match=Video"),
-            ('"integrations/**"', '"unrelated/**"'),
-            ('".github/workflows/**"', '"unrelated/**"'),
+            ("  workflow_dispatch:", "  push:"),
         ):
             with self.subTest(old=old):
                 self.assertIn(old, source)
@@ -426,7 +425,6 @@ class CiVerificationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(outputs.get("run_expensive"), "true")
         self.assertEqual(outputs.get("touched"), "false")
-        self.assertEqual(outputs.get("contract"), "true")
         self.assertTrue(job_runs("neo-ci.yml", "consumer-contract", outputs))
         for job in ("rust", "ide", "nix-package"):
             self.assertFalse(job_runs("neo-ci.yml", job, outputs))
@@ -540,6 +538,7 @@ class CiVerificationTests(unittest.TestCase):
             ("documentation-only push", ("docs/guide.md",), "false", "false"),
             ("framework-only push", ("core/core/Task.hs",), "false", "true"),
             ("neo source push", ("neo/src/main.rs",), "true", "true"),
+            ("IDE-only test push", ("neo/assets/ide/src/App.test.tsx",), "true", "false"),
         )
         for name, changed_paths, touched, contract in cases:
             result, outputs = run_change_detection(
@@ -556,7 +555,6 @@ class CiVerificationTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(outputs.get("run_expensive"), "true")
                 self.assertEqual(outputs.get("touched"), touched)
-                self.assertEqual(outputs.get("contract"), contract)
                 self.assertEqual(job_runs("neo-ci.yml", "consumer-contract", outputs), contract == "true")
                 for job in ("rust", "ide", "nix-package"):
                     self.assertEqual(job_runs("neo-ci.yml", job, outputs), touched == "true", job)
@@ -564,9 +562,6 @@ class CiVerificationTests(unittest.TestCase):
                     outputs["_git_calls"],
                     [f"cat-file -e {before}^{{commit}}", f"diff --no-renames --name-only -z {before}..HEAD"],
                 )
-
-        cache_condition = job_block(workflow("neo-ci.yml"), "cache-populate")
-        self.assertIn("needs.changes.outputs.contract == 'true'", cache_condition)
 
     def test_neo_push_with_missing_or_invalid_before_selects_all_components(self) -> None:
         for name, before, before_exists in (
@@ -588,7 +583,6 @@ class CiVerificationTests(unittest.TestCase):
             with self.subTest(case=name):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(outputs.get("touched"), "true")
-                self.assertEqual(outputs.get("contract"), "true")
                 self.assertTrue(job_runs("neo-ci.yml", "consumer-contract", outputs))
                 for job in ("rust", "ide", "nix-package"):
                     self.assertTrue(job_runs("neo-ci.yml", job, outputs), job)

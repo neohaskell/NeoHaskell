@@ -5,19 +5,13 @@
 # about when it runs or what it does. Behaviour is unchanged and it is not a
 # required check, so the rename is free.)
 #
-# Watches the post-merge suites on `main`: both "Test" (Linux: doctest + all
-# nhcore suites incl. the acceptance test-hurl job) and "Test macOS" (Darwin
-# subset). If EITHER concludes `failure` on a push to `main`, the merge is
-# flagged as a **revert-candidate** and a notification is posted. NB: both
-# workflows carry a `paths:` filter, so changes confined to tooling and agent
-# configuration trigger neither workflow: there is no compiled surface to regress.
 # It NEVER auto-reverts (ADR-0068); the kill switch (`/revert`, revert.yml) is a
 # separate, deliberate maintainer action.
 name: post-merge guard
 
 on:
   workflow_run:
-    workflows: ["Test", "Test macOS"]
+    workflows: ["Test"]
     types: [completed]
 
 permissions:

@@ -236,8 +236,6 @@ jobs:
         with:
           extra-conf: |
             accept-flake-config = true
-      - uses: DeterminateSystems/magic-nix-cache-action@v14
-        if: steps.cache-auth.outputs.enabled == 'true'
       - uses: actions/download-artifact@v8
         if: steps.cache-auth.outputs.enabled == 'true'
         with:

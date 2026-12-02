@@ -380,6 +380,25 @@ run_contract() {
   BG_PIDS=()
   info "app terminated cleanly"
 
+  if [ -n "${CONTRACT_CACHE_OUTPUT:-}" ]; then
+    local shell plan nixpkgs
+    local generation="$proj/.neo/nix/current"
+    shell="$(realpath "$generation/dev-shell")"
+    plan="$(realpath "$generation/package-plan")"
+    nixpkgs="$(realpath "$generation/nixpkgs")"
+    (
+      cd "$proj"
+      nix develop "$shell" --override-flake nixpkgs "path:$nixpkgs" --command bash -eu <<'CABAL_STORE'
+store="$(cabal path --store-dir)"
+test "$store" = "$CABAL_DIR/store"
+test -d "$store"
+printf 'Starter Cabal store: %s\n' "$store"
+ghc --version
+CABAL_STORE
+    )
+    nix path-info "$shell" "$plan" "$nixpkgs" > "$CONTRACT_CACHE_OUTPUT"
+  fi
+
   phase "PASS — generated project built, tested, ran, and answered /health against $repo_root"
 }
 

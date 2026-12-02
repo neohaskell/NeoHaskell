@@ -15,6 +15,11 @@ on:
       - "cabal.project*"
       - "**/*.cabal"
   workflow_dispatch:
+    inputs:
+      macos:
+        description: Refresh the Apple Silicon developer shell
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,13 +35,8 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      max-parallel: 1
       matrix:
-        include:
-          - runner: ubuntu-latest
-            profiles: "ci default"
-          - runner: macos-latest
-            profiles: default
+        include: ${{ fromJSON(inputs.macos && '[{"runner":"macos-latest","profiles":"default"}]' || '[{"runner":"ubuntu-latest","profiles":"ci default"}]') }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
