@@ -16,12 +16,12 @@ pub mod resolve;
 pub mod source;
 pub mod test_suite;
 
-struct ProjectLock {
+pub(crate) struct ProjectLock {
     _file: std::fs::File,
 }
 
 impl ProjectLock {
-    async fn acquire(project_dir: &Path) -> miette::Result<Self> {
+    pub(crate) async fn acquire(project_dir: &Path) -> miette::Result<Self> {
         let lock_dir = project_dir.join(".neo");
         fs::create_dir_all(&lock_dir)
             .map_err(|error| NeoError::io_at("creating the project state directory at", &lock_dir, error))?;
@@ -41,6 +41,11 @@ impl ProjectLock {
         })
         .await
         .map_err(|error| miette::miette!("waiting for the project reconciliation lock failed: {error}"))?
+    }
+
+    pub(crate) async fn reconcile(&self, project_dir: &Path) -> miette::Result<()> {
+        let config = NeoConfig::load(project_dir.join("neo.json"))?;
+        run_locked(project_dir, &config, false).await
     }
 }
 
@@ -69,10 +74,7 @@ fn write_generated_manifest(path: &Path, content: &[u8]) -> std::io::Result<()> 
 
 pub async fn run_project<P: AsRef<Path>>(project_dir: P) -> miette::Result<()> {
     let project_dir = project_dir.as_ref();
-    let _lock = ProjectLock::acquire(project_dir).await?;
-    let config_path = project_dir.join("neo.json");
-    let config = NeoConfig::load(&config_path)?;
-    run_locked(project_dir, &config, false).await
+    ProjectLock::acquire(project_dir).await?.reconcile(project_dir).await
 }
 
 pub async fn retry_guidance<P: AsRef<Path>>(project_dir: P) -> miette::Result<()> {

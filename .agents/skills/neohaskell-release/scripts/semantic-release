@@ -41,7 +41,7 @@ def work_outputs(items):
         selected = [item for item in items if item["group"] == group]
         matrix = {
             "include": [
-                {**item, "target": target, "runner": runners[target]}
+                {**item, "target": target, "runner": "ubuntu-latest" if item.get("reuse") else runners[target]}
                 for item in selected
                 for target in release.targets_for(item)
             ]

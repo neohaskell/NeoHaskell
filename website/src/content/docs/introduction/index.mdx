@@ -1,0 +1,52 @@
+---
+title: The work behind the code
+description: How NeoHaskell helps you understand a business, express its decisions in code, and enjoy building the application.
+sidebar:
+  label: The work behind the code
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+prev: false
+next: true
+---
+
+**A developer's value has never been memorizing APIs or getting syntax right.** It lies in understanding a problem well enough to build something that solves it. That means asking questions, finding contradictions, and pursuing the uncomfortable details that change what the software must do.
+
+Consider a checkout screen. Writing the button is one part of the job. Deciding what the shop promises when a customer presses it takes a conversation with the people who fulfill the order.
+
+NeoHaskell is built around this view of development. **One person should be able to understand and build a whole application**, with tools that support their judgment and make the work enjoyable. That is why the language includes the tools for building an application, so you can spend your attention on the product.
+
+## The questions that change the software <a id="the-questions-that-change-the-software" />
+
+Consider a shop owner asking for online orders. Three ceramic mugs remain on the shelf. The request sounds simple until a developer starts asking what buying one actually means:
+
+- Does adding a mug to a basket make it unavailable to other customers?
+- Does the shop promise the mug when it accepts the order or when payment arrives?
+- If an order is cancelled, when does its mug become available again?
+- What should happen when a customer orders more mugs than remain?
+
+These questions reach beyond a checkout screen. They connect the customer's expectations to the work of the person packing orders and the owner handling refunds. Those people may use the same word, "order," for different moments in the process.
+
+**Discovering and resolving that disagreement is software development.** The answer determines what the application must remember, what it must prevent, and what it must tell each person. Writing code before asking the question simply hides an unspoken business decision inside an implementation.
+
+This is demanding work. It requires listening, challenging assumptions, and following a process through its exceptions. The understanding is what gives the resulting software its value.
+
+## A language that takes on the assembly work <a id="a-language-that-takes-on-the-assembly-work" />
+
+That judgment deserves attention. Spending it repeatedly choosing how to store changes, connect libraries, and organize each new feature leaves less for the application itself.
+
+NeoHaskell makes those recurring technical choices. It provides a common path for checking a proposed change, recording what happened, and updating the answers shown on screens. The developer defines the shop's policy; NeoHaskell supplies the machinery that applies it.
+
+For example, a stock policy should have one implementation even when orders arrive through a website and an AI tool. NeoHaskell gives those interfaces a shared path through the same business decision. Adding an interface does not mean inventing another place to enforce the policy.
+
+**We build these capabilities into the language because one person should not have to become a specialist in every layer to build a useful application.** Those shared conventions help a colleague find the rule you agreed on and see how it fits into the application.
+
+## Enjoy building something that makes sense <a id="enjoy-building-something-that-makes-sense" />
+
+NeoHaskell treats developer happiness as a design priority. There is pleasure in untangling a difficult process, expressing it clearly, and seeing the application do what was intended. The tools should leave more room for that work.
+
+To keep business understanding close to implementation, NeoHaskell uses a method called **Event Modeling**. It connects what people want to do, what actually happens, and what they need to see afterward. Those same concepts organize the application, so the reasoning agreed with the shop owner has a recognizable place in the code.
+
+The [No AI Slop Manifesto](https://gist.github.com/dexhorthy/4cc96f01be5b1208519e75dad250a948) asks developers to take responsibility for the work they hand to the next reader. We share that view. Even when an agent drafts the checkout rule, the team that ships it should be able to explain what happens when a customer presses the button.
+
+A teammate who missed the conversation with the shop owner should still be able to tell when the shop promises a mug to a customer. Keep a runnable example of that promise alongside the checkout rule. Months later, your teammate can change the checkout and use the example to check whether it still keeps the promise.

@@ -1,7 +1,8 @@
+use crate::project_environment::ProjectEnvironment;
 use crate::errors::NeoError;
 use std::process::Stdio;
 use tokio::io::AsyncWriteExt;
-use tokio::process::{Child, ChildStdin, Command};
+use tokio::process::{Child, ChildStdin};
 
 pub struct GhciSession {
     child: Child,
@@ -9,9 +10,9 @@ pub struct GhciSession {
 }
 
 impl GhciSession {
-    pub async fn start() -> miette::Result<Self> {
-        let mut child = Command::new("nix")
-            .args(["develop", "--command", "bash", "-c", "cabal repl"])
+    pub async fn start(environment: &ProjectEnvironment) -> miette::Result<Self> {
+        let mut child = environment.command()?
+            .args(["bash", "-c", "cabal repl"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

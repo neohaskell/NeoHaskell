@@ -1,0 +1,74 @@
+---
+title: Configura un agente de IA de forma opcional
+description: Si quieres ayuda de un agente, instala las skills y comprueba la guía de la revisión del framework de tu proyecto.
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+prev: false
+next:
+  link: /es/guides/ai-workflow/
+  label: Trabaja con un agente
+---
+
+import SetupDiagram from '@components/learn/SetupDiagram.astro';
+
+Esta configuración es opcional. Puedes trabajar en la aplicación y seguir el tutorial sin un agente de IA. Si quieres ayuda, abre la raíz del proyecto Counter existente, que contiene `neo.json`. [Explora los archivos del proyecto](./project-files/) muestra el punto de partida.
+
+<a id="page-plan" />
+
+<SetupDiagram kind="agent" />
+
+## Instala las skills de trabajo <a id="install-agent-skills" />
+
+Las skills dan instrucciones de trabajo a un agente de programación. La [colección de NeoHaskell](https://github.com/neohaskell/skills) incluye instrucciones para desarrollar y verificar cambios. Instalarlas no cambia el comportamiento de tu aplicación. Neo 0.18.0 incluye este instalador. Ejecútalo desde la raíz del proyecto.
+
+```sh
+neo skills setup --tool codex --ci
+```
+
+Selecciona Codex sin preguntas, necesita conexión de red y, sin un filtro `--skill`, instala toda la colección y sus recursos. Neo también admite Claude Code, Kiro y Cursor. La colección ofrece [sus propias instrucciones de instalación](https://github.com/neohaskell/skills#install). Usa una sola vía de instalación.
+
+Abre `.agents/skills/neohaskell-feature-pipeline/SKILL.md`. Sus metadatos contienen este nombre. Conserva las skills instaladas bajo control de versiones y revisa sus futuras actualizaciones como cambios separados.
+
+```yaml
+name: neohaskell-feature-pipeline
+```
+
+## Comprueba la guía de la revisión del framework <a id="prepare-your-environment" />
+
+Abre el archivo generado `AGENTS.md` y después `.neo/agent-guidance/active.md`. Este último enlaza la guía de las API de la revisión del framework de tu proyecto. Cuando está disponible, los metadatos indican lo siguiente.
+
+```yaml
+status: ready
+```
+
+El campo `source-sha` identifica el commit del framework. Abre el índice enlazado. Esta revisión es independiente de la versión de las skills. Neo sincroniza la guía durante `neo build`, `neo run` y `neo test`. Si no está disponible, corrige el problema de origen o de red indicado, ejecuta `neo guidance retry` y revisa el índice de nuevo. Un reintento satisfactorio no sustituye una compilación.
+
+## Describe una primera tarea acotada <a id="describe-a-first-task" />
+
+Puedes dar esta tarea al agente cuando empieces la tienda de tazas. No cambies Counter durante la configuración. El flujo indicado también incluye la interfaz, por eso la tarea limita expresamente su alcance.
+
+```text wrap
+Usa neohaskell-feature-pipeline solo para el comportamiento del backend.
+Permite que un cliente pida una cantidad de tazas de cerámica.
+Acepta solo cantidades positivas cuando haya existencias suficientes.
+Registra los pedidos aceptados como OrderPlaced y ofrece una consulta de existencias.
+Rechaza otras cantidades sin OrderPlaced ni cambios en las existencias.
+Comprueba aceptación, existencias insuficientes, cero y cantidades negativas.
+Deja fuera los pagos, los envíos y el frontend.
+```
+
+## Comprueba las pruebas del resultado <a id="check-the-result" />
+
+Comprueba cada caso de forma independiente con las existencias iniciales indicadas.
+
+Una aceptación registra `OrderPlaced`. Un rechazo no registra `OrderPlaced` ni cambia las existencias.
+
+| Existencias iniciales | Cantidad | Resultado y existencias finales |
+| --- | --- | --- |
+| 3 tazas | 1 | Aceptado, 2 tazas |
+| 0 tazas | 1 | Rechazado, 0 tazas |
+| 3 tazas | 4 | Rechazado, 3 tazas |
+| 3 tazas | 0 o negativa | Rechazado, 3 tazas |
+
+Pide ver la decisión, sus pruebas y las respuestas observadas de la consulta. Tú decides si los casos expresan la promesa de la tienda.

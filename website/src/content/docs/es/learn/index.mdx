@@ -1,0 +1,78 @@
+---
+title: Protege los cambios y responde a las preguntas
+description: Usa comandos para solicitar cambios, decisiones para proteger las promesas de negocio y consultas para ofrecer a cada pantalla las respuestas que necesita.
+sidebar:
+  label: Comandos y consultas
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+prev: true
+next: true
+---
+
+import EventModelTour from '@components/learn/EventModelTour.astro';
+
+La tienda de tazas de [Conserva los hechos que hay detrás de los números](../introduction/history/#record-what-happened) registra los pedidos aceptados como eventos y los usa para calcular las existencias disponibles.
+
+Un evento es un hecho que la aplicación ha aceptado. Por eso es importante delimitarlo: un cliente no puede declarar que la tienda ha aceptado un pedido simplemente enviando un evento `OrderPlaced`.
+
+Imagina que un cliente pide cuatro tazas cuando solo quedan tres. **Solicitar un pedido y tener un pedido aceptado son cosas distintas.** La aplicación necesita recibir la petición, comprobarla y rechazarla sin consumir existencias.
+
+## Solicita un cambio con un comando <a id="ask-for-a-change-with-a-command" />
+
+Un **comando** expresa la intención de cambiar la aplicación. `PlaceOrder` contiene la información necesaria para solicitar un pedido. Para una taza, esa información tiene este aspecto:
+
+```haskell
+PlaceOrder {
+  product = "ceramic mug",
+  quantity = 1
+}
+```
+
+Una **decisión** evalúa ese comando según el estado actual y la política de la tienda. La cantidad debe ser positiva y debe haber suficientes tazas disponibles. Con tres en existencias, se acepta un pedido de una y se rechaza uno de cuatro.
+
+<EventModelTour kind="decision" />
+
+La aceptación registra `OrderPlaced`. El rechazo deja las existencias como estaban y no registra ningún evento `OrderPlaced`. **El comando expresa la intención; el evento registra el hecho aceptado.**
+
+NeoHaskell proporciona el flujo de ejecución: obtiene el estado pertinente, evalúa la decisión y añade los eventos aceptados. El desarrollador escribe las condiciones que expresan la promesa de la tienda. Un sitio web y una herramienta de IA pueden enviar el mismo comando y utilizar esa misma decisión.
+
+## Toma decisiones de negocio puras <a id="make-business-decisions-pure" />
+
+**NeoHaskell sitúa el código puro en el centro del desarrollo de aplicaciones.** La lógica de negocio describe lo que debería ocurrir a partir de la información que recibe. Una decisión comprueba el comando y el estado actual, y después describe su aceptación o rechazo. No puede abrir una conexión a la base de datos, enviar un correo de confirmación ni llamar a un proveedor de pagos.
+
+Para la regla de existencias de la tienda, el mismo pedido y las mismas existencias disponibles producen la misma aceptación o rechazo. Comprobar si se pueden pedir cuatro tazas cuando quedan tres no crea un pedido en una base de datos. Calcula la respuesta de la decisión.
+
+Este límite cambia el trabajo diario:
+
+- **Prueba miles de casos sin efectos externos.** Genera combinaciones de existencias y cantidades solicitadas, incluidos cero, valores negativos y la última taza disponible. Comprueba las decisiones sin una base de datos, conexión de red ni cuenta de correo.
+- **Reproduce los fallos.** Conserva las entradas que revelaron una regla de existencias incorrecta y vuelve a ejecutarlas. Investigar esa regla no depende de que un proveedor esté disponible ni de que una base de datos de pruebas tenga los datos adecuados.
+- **Refactoriza según el comportamiento observable.** Aplica los mismos casos a las reglas de existencias antigua y nueva y compara sus decisiones. Puedes comprobar los cambios escritos a mano o por un agente de IA según las promesas de la tienda.
+- **Cambia la infraestructura sin reescribir la política.** La regla de existencias no contiene llamadas SQL ni a un proveedor de correo. Cambiar el almacenamiento o el servicio de correo conserva intactas las condiciones de aceptación de un pedido.
+- **Comprende y reutiliza la lógica.** Lee las entradas y la decisión resultante sin rastrear escrituras ocultas en otros servicios. Extrae un cálculo o reutiliza una regla sin arrastrar una conexión a la base de datos.
+
+**La lógica pura de aplicación es la forma habitual de construir en NeoHaskell.** El desarrollador escribe las reglas y los cálculos; el lenguaje proporciona los mecanismos para cargar el estado y registrar los cambios aceptados. Para probar el comportamiento de negocio no hace falta rodear cada regla de esos mecanismos.
+
+## ¿Cómo realiza trabajo útil la aplicación? <a id="how-does-the-application-do-useful-work" />
+
+Aun así, un pedido aceptado necesita un correo de confirmación. **Las integraciones realizan efectos fuera de la lógica de la aplicación.** Agrupan ese trabajo por separado para que las decisiones de la tienda no dependan del proveedor que lo ejecuta.
+
+Un worker de integración sabe realizar su tarea. Un worker de correo recibe el destinatario y el mensaje y los envía. No decide si se permite un pedido, cuántas existencias quedan ni qué clientes deben recibir una confirmación. Esas decisiones pertenecen a la lógica pura de la aplicación.
+
+La aplicación puede solicitar ese trabajo después de registrar `OrderPlaced`. Si el proveedor de correo no está disponible, el pedido sigue aceptado. Cambiar el modo de envío del correo modifica la integración, no la política de existencias. Las [guías de integraciones](../guides/integrations/) explican cómo configurar y ejecutar estos workers.
+
+## Ofrece a cada pantalla la respuesta que necesita <a id="give-each-screen-the-answer-it-needs" />
+
+Una vez aceptado el pedido, distintas personas necesitan respuestas distintas. El siguiente comprador necesita saber las existencias disponibles. El cliente necesita una confirmación. El personal necesita saber cuántos pedidos requieren su atención.
+
+Una **consulta** mantiene información útil derivada del estado de la aplicación y ofrece una respuesta a quien la solicita. Para la tienda que empezó con tres tazas y ningún pedido, aceptar un pedido de una produce estas respuestas:
+
+<EventModelTour kind="queries" />
+
+Leer la respuesta sobre las existencias no genera otro pedido. Tampoco hace falta recorrer todo el historial de eventos en cada visita a una página: NeoHaskell actualiza el estado de la consulta a medida que llegan cambios y la pantalla lee la respuesta mantenida.
+
+**Los mismos hechos pueden responder a preguntas distintas.** La pantalla del cliente y el informe del personal pueden tener estructuras diferentes sin necesitar relatos incompatibles de lo ocurrido. Un informe nuevo puede usar el historial conservado para calcular otra respuesta.
+
+Una respuesta mostrada en pantalla puede tardar en reflejar un cambio nuevo. Por eso las existencias que se muestran no autorizan a hacer un pedido: la decisión del comando comprueba el estado pertinente cuando llega la solicitud.
+
+Separar los cambios de las preguntas se llama **CQRS**. Los comandos y las decisiones controlan lo que puede ocurrir; las consultas organizan lo que las personas necesitan saber. Event Sourcing proporciona el historial del que la aplicación deriva su estado.

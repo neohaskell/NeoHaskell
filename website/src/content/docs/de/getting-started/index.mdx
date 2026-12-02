@@ -1,0 +1,74 @@
+---
+title: KI-Agent optional einrichten
+description: Installiere bei Bedarf Workflow-Skills und prüfe die Anleitung für die Framework-Version deines Projekts.
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+prev: false
+next:
+  link: /de/guides/ai-workflow/
+  label: Mit einem Agenten arbeiten
+---
+
+import SetupDiagram from '@components/learn/SetupDiagram.astro';
+
+Diese Einrichtung ist optional. Du kannst die Anwendung und das Tutorial ohne KI-Agenten bearbeiten. Wenn du Unterstützung möchtest, öffne das bestehende Counter-Projekt im Stammverzeichnis mit `neo.json`. [Projektdateien erkunden](./project-files/) zeigt den Ausgangspunkt.
+
+<a id="page-plan" />
+
+<SetupDiagram kind="agent" />
+
+## Workflow-Skills installieren <a id="install-agent-skills" />
+
+Skills geben einem Programmieragenten Arbeitsanweisungen. Die [NeoHaskell-Sammlung](https://github.com/neohaskell/skills) enthält Anleitungen für Entwicklung und Prüfung. Die Installation ändert das Verhalten deiner Anwendung nicht. Neo 0.18.0 bietet diesen Installer. Führe ihn im Projektverzeichnis aus.
+
+```sh
+neo skills setup --tool codex --ci
+```
+
+Der Befehl wählt Codex ohne Rückfragen, benötigt eine Netzwerkverbindung und installiert ohne `--skill`-Filter die gesamte Sammlung samt Ressourcen. Neo unterstützt auch Claude Code, Kiro und Cursor. Die Sammlung hat außerdem [eigene Installationsanweisungen](https://github.com/neohaskell/skills#install). Verwende einen Installationsweg.
+
+Öffne `.agents/skills/neohaskell-feature-pipeline/SKILL.md`. Die Metadaten enthalten den folgenden Namen. Behalte die installierten Skills in der Versionsverwaltung und prüfe spätere Updates als eigene Änderung.
+
+```yaml
+name: neohaskell-feature-pipeline
+```
+
+## Anleitung für die Framework-Version prüfen <a id="prepare-your-environment" />
+
+Öffne die erzeugte `AGENTS.md` und danach `.neo/agent-guidance/active.md`. Diese Datei verweist auf die API-Anleitung für die Framework-Version deines Projekts. Wenn sie verfügbar ist, steht in den Metadaten Folgendes.
+
+```yaml
+status: ready
+```
+
+Das Feld `source-sha` nennt den Framework-Commit. Öffne den verlinkten Index. Diese Version ist unabhängig von der Skills-Sammlung. Neo synchronisiert die Anleitung bei `neo build`, `neo run` und `neo test`. Falls sie nicht verfügbar ist, behebe das genannte Quell- oder Netzwerkproblem, führe `neo guidance retry` aus und prüfe den Index erneut. Ein erfolgreicher Wiederholungsversuch ersetzt keinen Build.
+
+## Eine begrenzte erste Aufgabe beschreiben <a id="describe-a-first-task" />
+
+Für den späteren Tassenladen kannst du dem Agenten diese Aufgabe geben. Ändere Counter während der Einrichtung nicht. Der benannte Workflow umfasst sonst auch die Oberfläche, deshalb begrenzt die Aufgabe den Umfang.
+
+```text wrap
+Verwende neohaskell-feature-pipeline nur für Backend-Verhalten.
+Lass einen Kunden Keramiktassen in einer angegebenen Menge bestellen.
+Akzeptiere nur positive Mengen bei ausreichendem Bestand.
+Zeichne angenommene Bestellungen als OrderPlaced auf und stelle eine Bestandsabfrage bereit.
+Lehne andere Mengen ohne OrderPlaced und ohne Bestandsänderung ab.
+Prüfe Annahme, unzureichenden Bestand, null und negative Mengen.
+Lass Zahlung, Versand und Frontend außerhalb dieser Änderung.
+```
+
+## Den Nachweis prüfen <a id="check-the-result" />
+
+Prüfe jeden Fall unabhängig mit dem angegebenen Anfangsbestand.
+
+Eine Annahme zeichnet `OrderPlaced` auf. Eine Ablehnung zeichnet kein `OrderPlaced` auf und ändert den Bestand nicht.
+
+| Bestand vorher | Menge | Ergebnis und Bestand danach |
+| --- | --- | --- |
+| 3 Tassen | 1 | Annahme, 2 Tassen |
+| 0 Tassen | 1 | Ablehnung, 0 Tassen |
+| 3 Tassen | 4 | Ablehnung, 3 Tassen |
+| 3 Tassen | 0 oder negativ | Ablehnung, 3 Tassen |
+
+Lass dir die Entscheidung, ihre Tests und die beobachteten Abfrageergebnisse zeigen. Du entscheidest, ob diese Fälle das Versprechen des Ladens ausdrücken.

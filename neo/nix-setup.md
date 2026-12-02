@@ -10,6 +10,8 @@ multi-user Nix instructions inside that distribution.
 
 The release installer includes the prebuilt development toolchain on Apple Silicon, Linux ARM64, and Linux x86-64. Run `neo update` to install it for an existing managed installation. Projects with the same toolchain pin reuse it after Nix garbage collection. A project can still need to download or build its own dependencies.
 
+`neo build`, `neo run`, and `neo test` retain each project's development shell and package plan before running Cabal. The links are `.neo/dev-shell` and `.neo/package-plan`. To release their Nix garbage-collection roots, stop the project's running Neo commands and remove `.neo/nix`. Neo recreates the roots the next time it prepares the project.
+
 ## Run the installer as your ordinary user
 
 Run the release installer with your usual account. If the caches are already
@@ -22,6 +24,24 @@ Interactive setup can prompt for your sudo password. With `--yes`, the
 installer uses an existing sudo credential or a passwordless rule. If your
 administrator requires a fresh password for every command, use the manual
 setup below.
+
+## Resume an interrupted update
+
+Run `neo update` again. The updater checks the selected release and fetches
+or repairs the paths that still need work. If the shared store needs repair,
+the interactive installer tells you what it will change and asks for
+administrator access when it runs the repair.
+
+If your installed `neo` still exits at verification, download the native
+installer for your platform from a release with update recovery. Save it as
+`neo-installer` and run it as your ordinary user. Replace `VERSION` with the
+version you want to finish installing.
+[NeoHaskell releases](https://github.com/neohaskell/NeoHaskell/releases)
+
+```sh
+chmod +x ./neo-installer
+./neo-installer update --version VERSION
+```
 
 ## Configure an administrator-managed daemon
 

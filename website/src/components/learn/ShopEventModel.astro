@@ -1,0 +1,83 @@
+---
+import { messages } from '../../i18n/runtime';
+const locale = Astro.locals.starlightRoute.locale ?? 'en';
+const t = messages(locale);
+const horizontalScale = locale === 'en' ? 1 : locale === 'hy' ? 1.75 : locale === 'pt' ? 1.5 : 1.4;
+const xPosition = (x: number) => `${x * horizontalScale / 16}rem`;
+const chapters = [
+  { name: t("lesson.place-order"), x: 0 },
+  { name: t("lesson.cancel-order"), x: 344 },
+];
+const slices = [t("lesson.accept-an-order"), t("lesson.show-remaining-stock"), t("lesson.cancel-before-dispatch"), t("lesson.show-restored-stock")];
+const nodes = [
+  { role: 'screen', title: t("lesson.mug-shop"), detail: t("lesson.3-available"), action: t("lesson.order-one-mug"), x: 14, y: 152 },
+  { role: 'command', title: t("lesson.place-order"), detail: t("lesson.1-mug"), x: 14, y: 328 },
+  { role: 'event', title: t("lesson.order-placed"), detail: t("lesson.1-mug"), x: 14, y: 512 },
+  { role: 'query', title: t("lesson.available-mugs"), detail: '2', x: 186, y: 328 },
+  { role: 'screen', title: t("lesson.your-order"), detail: t("lesson.2-available"), action: t("lesson.cancel-order"), x: 358, y: 152 },
+  { role: 'command', title: t("lesson.cancel-order"), detail: t("lesson.this-order"), x: 358, y: 328 },
+  { role: 'event', title: t("lesson.order-cancelled"), detail: t("lesson.stock-restored"), x: 358, y: 512 },
+  { role: 'query', title: t("lesson.available-mugs"), detail: '3', x: 530, y: 328 },
+];
+const connections = [
+  'M86 280 V322 m-5-7 5 7 5-7',
+  'M86 472 V506 m-5-7 5 7 5-7',
+  'M158 584 C224 584 258 532 258 478 m-5 7 5-7 5 7',
+  'M258 328 V302 Q258 296 272 296 H320 Q334 296 334 280 V222 Q334 216 340 216 H352 m-7-5 7 5-7 5',
+  'M430 280 V322 m-5-7 5 7 5-7',
+  'M430 472 V506 m-5-7 5 7 5-7',
+  'M502 584 C568 584 602 532 602 478 m-5 7 5-7 5 7',
+];
+const roleLabels: Record<string, string> = { command: t("lesson.command"), event: t("lesson.event"), query: t("lesson.query") };
+---
+<figure class="shop-event-model not-content" style={{ "--model-x-scale": horizontalScale }} aria-label={t("lesson.four-vertical-slices-form-two-chapters-place-order-and-cancel-order-each-chapter-contains")}>
+  <div class="event-model-scroll" role="region" aria-label={t("lesson.mug-shop-event-model")} tabindex="0">
+    <div class="event-model-canvas">
+      <svg class="model-connections" viewBox="0 0 688 672" preserveAspectRatio="none" fill="none" aria-hidden="true">
+        {[0, 172, 344, 516, 688].map(x => <path class="slice-boundary" d={`M${x} 88 V664`} />)}
+        {chapters.map(chapter => <path class="chapter-arrow" d={`M${chapter.x} 56 H${chapter.x + 344} m-8-5 8 5-8 5`} />)}
+        {connections.map(d => <path class="information-flow" d={d} />)}
+      </svg>
+      {chapters.map(chapter => <strong class="chapter-name" style={{ left: xPosition(chapter.x) }}>{chapter.name}</strong>)}
+      {slices.map((name, index) => <span class="slice-name" style={{ left: xPosition(index * 172) }}>{name}</span>)}
+      {nodes.map(node => node.role === 'screen' ? (
+        <div class="model-screen" style={{left: xPosition(node.x), top: `${node.y / 16}rem`}}>
+          <strong class="screen-title">{node.title}</strong>
+          <span>{node.detail}</span>
+          <span class="screen-action">{node.action}</span>
+        </div>
+      ) : (
+        <div class="event-model-node" data-diagram-role={node.role} style={{left: xPosition(node.x), top: `${node.y / 16}rem`}}>
+          <span class="node-role">{roleLabels[node.role]}</span>
+          <strong>{node.title}</strong>
+          <span class:list={{ 'node-answer': node.role === 'query' }}>{node.detail}</span>
+        </div>
+      ))}
+    </div>
+  </div>
+</figure>
+<style>
+  .shop-event-model { margin: 2rem 0; color: var(--sl-color-white); font-size: 1rem; line-height: 1.5; }
+  .shop-event-model :is(div, strong, span, svg) { margin: 0; line-height: 1.5; }
+  .event-model-scroll { overflow-x: auto; padding: .25rem .25rem 1rem; scrollbar-width: auto; scrollbar-color: var(--sl-color-gray-3) var(--docs-surface); }
+  .event-model-scroll::-webkit-scrollbar { height: .5rem; }
+  .event-model-scroll::-webkit-scrollbar-track { background: var(--docs-surface); }
+  .event-model-scroll::-webkit-scrollbar-thumb { background: var(--sl-color-gray-3); border-radius: .25rem; }
+  .event-model-canvas { position: relative; width: calc(43rem * var(--model-x-scale)); height: 42rem; }
+  .model-connections { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--sl-color-gray-3); }
+  .model-connections path { stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .model-connections .slice-boundary { stroke: var(--sl-color-gray-4); stroke-width: 1; }
+  :global([data-theme='light']) .model-connections .slice-boundary { stroke: var(--sl-color-gray-3); }
+  .model-connections .chapter-arrow { stroke: var(--sl-color-gray-2); }
+  .chapter-name { position: absolute; top: .5rem; width: calc(21.5rem * var(--model-x-scale)); text-align: center; font-weight: 650; }
+  .slice-name { position: absolute; top: 5.5rem; width: calc(10.75rem * var(--model-x-scale)); padding: .5rem 1rem; color: var(--sl-color-gray-2); }
+  .event-model-node, .model-screen { position: absolute; display: flex; flex-direction: column; gap: .25rem; width: calc(9rem * var(--model-x-scale)); height: 8rem; padding: .75rem; border: 1px solid var(--docs-line); border-radius: .5rem; }
+  .event-model-node { height: 9rem; background: var(--diagram-surface); border-color: var(--diagram-line); }
+  .event-model-node[data-diagram-role='command'] { border-style: dashed; }
+  .node-role { color: var(--diagram-ink); }
+  .event-model-node strong { font-weight: 650; }
+  .event-model-node .node-answer { color: var(--diagram-ink); font-size: 1.75rem; font-weight: 650; line-height: 1.2; }
+  .model-screen { top: 0; background: var(--docs-surface); gap: .5rem; }
+  .screen-title { font-weight: 650; border-bottom: 1px solid var(--docs-line); padding-bottom: .25rem; }
+  .screen-action { color: var(--diagram-command-ink); text-decoration: underline; text-underline-offset: .2em; }
+</style>

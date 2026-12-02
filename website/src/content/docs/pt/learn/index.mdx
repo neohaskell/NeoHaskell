@@ -1,0 +1,78 @@
+---
+title: Proteja alterações e responda a perguntas
+description: Use comandos para pedir alterações, decisões para proteger as promessas de negócio e consultas para fornecer a cada ecrã as respostas de que precisa.
+sidebar:
+  label: Comandos e consultas
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+prev: true
+next: true
+---
+
+import EventModelTour from '@components/learn/EventModelTour.astro';
+
+A loja de canecas em [Guarde os factos por detrás dos números](../introduction/history/#record-what-happened) regista as encomendas aceites como eventos e usa-os para calcular o stock disponível.
+
+Um evento é um facto que a aplicação aceitou. Por isso, a fronteira que o delimita é importante: um cliente não pode declarar que a loja aceitou uma encomenda enviando simplesmente um evento `OrderPlaced`.
+
+Considere um cliente que pede quatro canecas quando só restam três. **Pedir uma encomenda e ter uma encomenda aceite são coisas diferentes.** A aplicação precisa de um modo de receber o pedido, verificá-lo e recusá-lo sem consumir stock.
+
+## Peça uma alteração com um comando <a id="ask-for-a-change-with-a-command" />
+
+Um **comando** exprime a intenção de alterar a aplicação. `PlaceOrder` transporta a informação necessária para pedir uma encomenda. Para uma caneca, essa informação é assim:
+
+```haskell
+PlaceOrder {
+  product = "ceramic mug",
+  quantity = 1
+}
+```
+
+Uma **decisão** avalia esse comando face ao estado atual e à política da loja. A quantidade tem de ser positiva e tem de haver canecas suficientes. Com três em stock, uma encomenda de uma caneca é aceite e uma encomenda de quatro é rejeitada.
+
+<EventModelTour kind="decision" />
+
+A aceitação regista `OrderPlaced`. A rejeição mantém o stock inalterado e não regista nenhum evento `OrderPlaced`. **O comando transporta a intenção; o evento regista o facto aceite.**
+
+NeoHaskell fornece o percurso de execução: obtém o estado relevante, avalia a decisão e acrescenta os eventos aceites. O programador escreve as condições que exprimem a promessa da loja. Um site e uma ferramenta de IA podem enviar o mesmo comando e usar essa mesma decisão.
+
+## Mantenha puras as decisões de negócio <a id="make-business-decisions-pure" />
+
+**NeoHaskell coloca o código puro no centro do desenvolvimento de aplicações.** A lógica de negócio descreve o que deve acontecer com base na informação que recebe. Uma decisão verifica o comando e o estado atual e, em seguida, descreve a aceitação ou a rejeição. Não pode abrir uma ligação à base de dados, enviar um email de confirmação nem invocar um fornecedor de pagamentos.
+
+Para a regra de stock da loja, a mesma encomenda e o mesmo stock disponível produzem sempre a mesma aceitação ou rejeição. Verificar se é possível encomendar quatro canecas quando há três em stock não cria uma encomenda na base de dados. Calcula a resposta da decisão.
+
+Essa fronteira altera o trabalho quotidiano:
+
+- **Teste milhares de casos sem consequências externas.** Gere combinações de stock e quantidades pedidas, incluindo zero, valores negativos e a última caneca disponível. Verifique as decisões sem uma base de dados, ligação de rede ou conta de email.
+- **Reproduza falhas.** Guarde as entradas que revelaram uma regra de stock incorreta e volte a executá-las. Investigar essa regra não depende da disponibilidade de um fornecedor nem dos dados corretos numa base de dados de teste.
+- **Refatore com base no comportamento observável.** Aplique os mesmos casos às regras de stock antigas e novas e compare as decisões. As alterações escritas à mão ou por um agente de IA podem ser verificadas face às promessas da loja.
+- **Altere a infraestrutura sem reescrever a política.** A regra de stock não contém SQL nem chamadas a fornecedores de email. Substituir o armazenamento ou o serviço de email mantém intactas as condições para aceitar uma encomenda.
+- **Compreenda e reutilize a lógica.** Leia as entradas e a decisão resultante sem rastrear escritas ocultas noutros serviços. Extraia um cálculo ou reutilize uma regra sem levar consigo uma ligação à base de dados.
+
+**A lógica pura da aplicação é a forma normal de criar em NeoHaskell.** O programador escreve as regras e os cálculos; a linguagem fornece os mecanismos que carregam o estado e registam as alterações aceites. Não é necessário executar esses mecanismos em torno de cada regra para testar o comportamento de negócio.
+
+## Como executa a aplicação trabalho útil? <a id="how-does-the-application-do-useful-work" />
+
+Uma encomenda aceite ainda precisa de um email de confirmação. **As integrações executam efeitos fora da lógica da aplicação.** Agrupam esse trabalho separadamente, para que as decisões da loja não dependam do fornecedor que o executa.
+
+Um processo de integração sabe executar a sua tarefa. Um processo de email recebe o destinatário e a mensagem e envia-os. Não decide se uma encomenda é permitida, quanto stock resta nem que clientes devem receber uma confirmação. Essas escolhas pertencem à lógica pura da aplicação.
+
+A aplicação pode pedir esse trabalho depois de registar `OrderPlaced`. Se o fornecedor de email estiver indisponível, a encomenda continua aceite. Alterar a forma de entrega do email altera a integração, não a política de stock. Os [guias de integrações](../guides/integrations/) explicam como configurar e executar estes processos.
+
+## Dê a cada ecrã a resposta de que precisa <a id="give-each-screen-the-answer-it-needs" />
+
+Depois de a encomenda ser aceite, diferentes pessoas precisam de respostas diferentes. O próximo cliente precisa de saber o stock disponível. O cliente que fez a encomenda precisa de uma confirmação. A equipa precisa de saber quantas encomendas requerem atenção.
+
+Uma **consulta** mantém informação útil derivada do estado da aplicação e disponibiliza uma resposta a quem a pede. Para a loja que começou com três canecas e nenhuma encomenda, aceitar uma encomenda de uma caneca produz estas respostas:
+
+<EventModelTour kind="queries" />
+
+Ler a resposta do stock não faz outra encomenda. Também não exige percorrer o histórico completo de eventos em cada visita à página: NeoHaskell atualiza o estado da consulta à medida que chegam alterações e o ecrã lê a resposta mantida.
+
+**Os mesmos factos podem responder a perguntas diferentes.** O ecrã do cliente e o relatório da equipa podem ter estruturas diferentes sem precisarem de relatos concorrentes do que aconteceu. Um novo relatório pode usar o histórico retido para calcular outra resposta.
+
+Uma resposta apresentada pode atrasar-se relativamente a uma nova alteração. Por isso, o stock mostrado num ecrã não dá autorização para fazer uma encomenda: a decisão do comando verifica o estado relevante quando o pedido chega.
+
+Separar alterações de perguntas chama-se **CQRS**. Os comandos e as decisões controlam o que pode acontecer; as consultas organizam aquilo que as pessoas precisam de saber. Event Sourcing fornece o histórico a partir do qual a aplicação deriva o seu estado.

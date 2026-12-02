@@ -1,0 +1,17 @@
+---
+title: "Connecter un compte externe"
+description: "Plan de page. Comment un utilisateur autorise-t-il l’accès à un compte chez un fournisseur ?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plan de page <a id="page-plan" />
+
+Cette page enregistrera un fournisseur OAuth et suivra un utilisateur authentifié lors de la connexion, du rappel, de l’utilisation et du renouvellement du jeton, puis de la déconnexion. Un diagramme séquentiel séparera l’identité de l’application des identifiants du fournisseur et de l’état temporaire de connexion. La page expliquera le magasin persistant de secrets fourni par le consommateur et le magasin actuel, en mémoire, des transactions de rappel, y compris le sort d’une connexion inachevée après un redémarrage ou lorsqu’une requête atteint une autre instance.

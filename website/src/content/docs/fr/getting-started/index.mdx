@@ -1,0 +1,74 @@
+---
+title: Configurer un agent IA facultatif
+description: Installez les skills et vérifiez le guide de la révision du framework si vous souhaitez utiliser un agent.
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+prev: false
+next:
+  link: /fr/guides/ai-workflow/
+  label: Travailler avec un agent
+---
+
+import SetupDiagram from '@components/learn/SetupDiagram.astro';
+
+Cette configuration est facultative. Vous pouvez développer l'application et suivre le tutoriel sans agent IA. Si vous souhaitez cette aide, ouvrez la racine du projet Counter existant contenant `neo.json`. [Explorer les fichiers du projet](./project-files/) présente le point de départ.
+
+<a id="page-plan" />
+
+<SetupDiagram kind="agent" />
+
+## Installer les skills de travail <a id="install-agent-skills" />
+
+Les skills donnent des instructions de travail à un agent de programmation. La [collection NeoHaskell](https://github.com/neohaskell/skills) couvre le développement et la vérification des changements. Leur installation ne modifie pas le comportement de votre application. Neo 0.18.0 fournit cet installateur. Exécutez-le depuis la racine du projet.
+
+```sh
+neo skills setup --tool codex --ci
+```
+
+Il sélectionne Codex sans questions, nécessite une connexion réseau et installe toute la collection avec ses ressources sans filtre `--skill`. Neo prend aussi en charge Claude Code, Kiro et Cursor. La collection propose [ses propres instructions](https://github.com/neohaskell/skills#install). Choisissez une seule méthode.
+
+Ouvrez `.agents/skills/neohaskell-feature-pipeline/SKILL.md`. Ses métadonnées contiennent ce nom. Conservez les skills installées dans le contrôle de version et examinez leurs mises à jour séparément.
+
+```yaml
+name: neohaskell-feature-pipeline
+```
+
+## Vérifier le guide de la révision du framework <a id="prepare-your-environment" />
+
+Ouvrez le fichier généré `AGENTS.md`, puis `.neo/agent-guidance/active.md`. Ce dernier donne accès au guide des API de la révision du framework du projet. Lorsque le guide est disponible, ses métadonnées indiquent ce qui suit.
+
+```yaml
+status: ready
+```
+
+Le champ `source-sha` identifie le commit du framework. Ouvrez l'index lié. Cette révision est indépendante de la version des skills. Neo synchronise le guide pendant `neo build`, `neo run` et `neo test`. Si le guide est indisponible, corrigez le problème de source ou de réseau indiqué, exécutez `neo guidance retry`, puis vérifiez de nouveau l'index. Une nouvelle tentative réussie ne remplace pas une compilation.
+
+## Décrire une première tâche limitée <a id="describe-a-first-task" />
+
+Vous pouvez donner cette tâche à l'agent lorsque vous commencez la boutique de mugs. Ne modifiez pas Counter pendant la configuration. Le workflow nommé inclut aussi l'interface, ce qui explique la limite explicite.
+
+```text wrap
+Utilise neohaskell-feature-pipeline uniquement pour le comportement du backend.
+Permets à un client de commander une quantité de mugs en céramique.
+Accepte uniquement les quantités positives si le stock suffit.
+Enregistre les commandes acceptées comme OrderPlaced et fournis une requête de stock.
+Refuse les autres quantités sans OrderPlaced ni modification du stock.
+Vérifie l'acceptation, le stock insuffisant, zéro et les quantités négatives.
+Exclus les paiements, la livraison et le frontend.
+```
+
+## Vérifier les preuves du résultat <a id="check-the-result" />
+
+Vérifiez chaque cas indépendamment avec le stock initial indiqué.
+
+Une acceptation enregistre `OrderPlaced`. Un refus n'enregistre aucun `OrderPlaced` et ne change pas le stock.
+
+| Stock initial | Quantité | Résultat et stock final |
+| --- | --- | --- |
+| 3 mugs | 1 | Acceptation, 2 mugs |
+| 0 mug | 1 | Refus, 0 mug |
+| 3 mugs | 4 | Refus, 3 mugs |
+| 3 mugs | 0 ou négative | Refus, 3 mugs |
+
+Demandez à voir la décision, ses tests et les réponses observées de la requête. Vous décidez si ces cas expriment la promesse de la boutique.

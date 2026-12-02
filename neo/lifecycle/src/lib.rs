@@ -437,6 +437,18 @@ fn format_result(result: Result<installation::RunOutcome, installation::Transact
             );
             Exit { code: 1 }
         }
+        Err(installation::TransactionError::StorePathRecovery { path, step }) => {
+            eprintln!(
+                "Could not {step} for {path}. The current release stays selected. Check access to the release cache and the Nix store, then run neo update again."
+            );
+            Exit { code: 1 }
+        }
+        Err(installation::TransactionError::StoreRepairAuthorization) => {
+            eprintln!(
+                "Could not get administrator authorization to repair the shared Nix store. The current release stays selected. Run neo update in a terminal and authorize the repair when prompted."
+            );
+            Exit { code: 1 }
+        }
         Err(installation::TransactionError::ActivationRecoveryFailed { primary, recovery }) => {
             format_result(Err(*primary));
             eprintln!("{}", english.errors.activation_recovery);
@@ -466,6 +478,14 @@ fn format_result(result: Result<installation::RunOutcome, installation::Transact
 }
 
 #[cfg(unix)]
+fn candidate_paths_summary(valid: usize, missing: usize, mismatched: usize) -> String {
+    format!("Nix store paths: {valid} valid, {missing} missing, {mismatched} mismatched.")
+}
+
+#[cfg(unix)]
+const STORE_REPAIR_SCOPE: &str = "Repair mismatched paths in the shared Nix store. This may require administrator authorization.";
+
+#[cfg(unix)]
 fn write_review(
     output: &mut impl std::io::Write,
     summary: &installation::ReviewSummary,
@@ -489,6 +509,22 @@ fn write_review(
     for change in &summary.changes {
         use installation::ReviewedChange;
         let message = match change {
+            ReviewedChange::CandidatePaths {
+                valid,
+                missing,
+                mismatched,
+                offline,
+            } => {
+                writeln!(
+                    output,
+                    "{}",
+                    candidate_paths_summary(*valid, *missing, *mismatched)
+                )?;
+                if *mismatched > 0 && !*offline {
+                    writeln!(output, "{STORE_REPAIR_SCOPE}")?;
+                }
+                continue;
+            }
             ReviewedChange::CacheSetup { target, additions } => {
                 writeln!(
                     output,

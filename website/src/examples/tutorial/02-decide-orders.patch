@@ -1,0 +1,150 @@
+diff --git a/src/Shop/Commands/PlaceOrder.hs b/src/Shop/Commands/PlaceOrder.hs
+new file mode 100644
+--- /dev/null
++++ b/src/Shop/Commands/PlaceOrder.hs
+@@ -0,0 +1,39 @@
++-- | Accept one mug while stock remains. Register this command in Shop.Feature.
++module Shop.Commands.PlaceOrder (PlaceOrder (..), canAccess, getEntityId, decide) where
++
++import Core
++import Decider qualified
++import Service.AccessControl (AccessError, UserClaims, publicAccess)
++import Service.Auth (RequestContext)
++import Service.Command.Core (TransportsOf)
++import Service.CommandExecutor.TH (command)
++import Service.Transport.Internal (InternalTransport)
++import Shop.Core
++import Shop.Events.OrderPlaced qualified as OrderPlaced
++
++data PlaceOrder = PlaceOrder {
++  entityId :: Uuid
++}
++
++canAccess :: Maybe UserClaims -> Maybe AccessError
++canAccess = publicAccess
++
++getEntityId :: PlaceOrder -> Maybe Uuid
++getEntityId cmd = Just cmd.entityId
++
++decide :: PlaceOrder -> Maybe ShopEntity -> RequestContext -> Decision ShopEvent
++decide _cmd entity _ctx = case entity of
++  Nothing -> Decider.reject "Shop not found"
++  Just shop ->
++    if shop.availableMugs > 0
++      then Decider.acceptExisting [
++        OrderPlaced OrderPlaced.Event {
++          entityId = shop.shopId
++        }
++      ]
++      else Decider.reject "Sold out"
++
++type instance EntityOf PlaceOrder = ShopEntity
++type instance TransportsOf PlaceOrder = '[InternalTransport]
++
++command ''PlaceOrder
+diff --git a/src/Shop/Feature.hs b/src/Shop/Feature.hs
+--- a/src/Shop/Feature.hs
++++ b/src/Shop/Feature.hs
+@@ -3,8 +3,10 @@
+
+ import Service.EventModel
+ import Shop.Commands.OpenShop (OpenShop)
++import Shop.Commands.PlaceOrder (PlaceOrder)
+ import Shop.Core (ShopEntity)
+ import Shop.Events.ShopOpened qualified as ShopOpened
++import Shop.Events.OrderPlaced qualified as OrderPlaced
+
+ shopFlow :: FeatureAction
+ shopFlow = feature "Mug shop" do
+@@ -13,3 +15,8 @@
+       entity @ShopEntity do
+         command @OpenShop do
+           produces @ShopOpened.Event
++
++    slice "Place an order" do
++      entity @ShopEntity do
++        command @PlaceOrder do
++          produces @OrderPlaced.Event
+diff --git a/tests/Shop/PlaceOrderSpec.hs b/tests/Shop/PlaceOrderSpec.hs
+new file mode 100644
+--- /dev/null
++++ b/tests/Shop/PlaceOrderSpec.hs
+@@ -0,0 +1,61 @@
++-- | Run real orders against one fresh stream and compare exact saved payloads.
++module Shop.PlaceOrderSpec (spec) where
++
++import Core
++import Json qualified
++import Service.Auth qualified as Auth
++import Service.CommandExecutor.Core qualified as Executor
++import Service.CommandExecutor.CommandExecutionFailure qualified as Failure
++import Service.EntityFetcher.Core qualified as Fetcher
++import Service.Event.EntityName (EntityName (..))
++import Service.Event.StreamId qualified as StreamId
++import Shop.Commands.OpenShop (OpenShop (..))
++import Shop.Commands.PlaceOrder (PlaceOrder (..))
++import Shop.Context
++import Shop.Event (ShopEvent (..))
++import Shop.Events.OrderPlaced qualified as OrderPlaced
++import Shop.Events.ShopOpened qualified as ShopOpened
++import Task qualified
++import Test
++import Uuid qualified
++
++spec :: Spec Unit
++spec = describe "PlaceOrder stored commands" do
++  it "stores exactly three orders and keeps history unchanged after both rejections" \_ -> withShop \ctx -> do
++    opened <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) (OpenShop ctx.shopId)
++      |> Task.mapError Failure.message
++    requireAccepted opened
++    let order = PlaceOrder ctx.shopId
++    first <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) order
++      |> Task.mapError Failure.message
++    requireAccepted first
++    afterFirst <- history ctx
++    let opening = Json.encode (ShopOpened ShopOpened.Event {entityId = ctx.shopId, openingStock = 3})
++    let ordered = Json.encode (OrderPlaced OrderPlaced.Event {entityId = ctx.shopId})
++    afterFirst |> shouldBe [opening, ordered]
++    second <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) order
++      |> Task.mapError Failure.message
++    requireAccepted second
++    afterSecond <- history ctx
++    afterSecond |> shouldBe [opening, ordered, ordered]
++    third <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) order
++      |> Task.mapError Failure.message
++    requireAccepted third
++    saved <- history ctx
++    saved |> shouldBe [opening, ordered, ordered, ordered]
++    soldOut <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) order
++      |> Task.mapError Failure.message
++    requireRejected "Sold out" soldOut
++    afterSoldOut <- history ctx
++    afterSoldOut |> shouldBe saved
++    missingId <- Uuid.generate
++    missing <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) (PlaceOrder missingId)
++      |> Task.mapError Failure.message
++    requireRejected "Shop not found" missing
++    afterMissing <- history ctx
++    afterMissing |> shouldBe saved
++    absent <- ctx.fetcher.fetch (EntityName "ShopEntity") (StreamId.toStreamId missingId)
++      |> Task.mapError toText
++    case absent of
++      Fetcher.EntityNotFound -> pass
++      Fetcher.EntityFound _ -> fail "A rejected order created a stream"
+diff --git a/tests/Spec.hs b/tests/Spec.hs
+--- a/tests/Spec.hs
++++ b/tests/Spec.hs
+@@ -6,6 +6,7 @@
+ import Decider.Counter.IncrementCounterSpec qualified
+ import Property.CounterReplaySpec qualified
+ import Shop.OpenShopSpec qualified
++import Shop.PlaceOrderSpec qualified
+ import Shop.ShopStockSpec qualified
+
+ main :: IO Unit
+@@ -13,4 +14,5 @@
+   Decider.Counter.IncrementCounterSpec.spec
+   Property.CounterReplaySpec.spec
+   Shop.OpenShopSpec.spec
++  Shop.PlaceOrderSpec.spec
+   Shop.ShopStockSpec.spec

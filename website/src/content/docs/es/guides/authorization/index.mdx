@@ -1,0 +1,17 @@
+---
+title: "Autoriza un comando"
+description: "Plan de la página. ¿Quién puede ejecutar este comando sobre esta entidad?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plan de la página <a id="page-plan" />
+
+Esta página protegerá un comando con una política de acceso declarada y una decisión que compruebe la propiedad de la entidad pertinente. Una tabla comparará a quienes llaman de forma anónima, los propietarios autenticados, otros usuarios y una invocación local de confianza. Las pruebas comprobarán que los comandos denegados no llegan a la decisión ni añaden eventos, y mostrarán por qué es necesario activar la autenticación para que se aplique el control de políticas HTTP.

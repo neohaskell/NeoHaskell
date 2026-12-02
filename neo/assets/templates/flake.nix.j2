@@ -28,6 +28,7 @@
                 "{{ neohaskell_git_url }}/${neohaskellCommit}" = neohaskell;
               };
               shell.buildInputs = with final; [
+                bashInteractive
                 hurl
                 postgresql
                 libpq
@@ -74,11 +75,14 @@
         flake = shellProject.flake { };
       in flake // {
         legacyPackages = pkgs;
+        neoShellNixpkgs = nixpkgs.outPath;
         neoToolchains = if usesSharedTools then {
           storePath = toolchain.bundle.outPath;
           frameworkRevision = neohaskellCommit;
         } else null;
-        packages = flake.packages // pkgs.lib.optionalAttrs usesSharedTools {
+        packages = flake.packages // {
+          neo-project-plan = shellProject.plan-nix;
+        } // pkgs.lib.optionalAttrs usesSharedTools {
           neo-toolchain = toolchain.bundle;
         };
       });

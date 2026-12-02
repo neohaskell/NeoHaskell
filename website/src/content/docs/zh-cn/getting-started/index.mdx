@@ -1,0 +1,74 @@
+---
+title: 按需设置 AI 智能体
+description: 选择智能体辅助时，安装共享技能并检查项目框架修订版本对应的指南。
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+prev: false
+next:
+  link: /zh-cn/guides/ai-workflow/
+  label: 与智能体协作
+---
+
+import SetupDiagram from '@components/learn/SetupDiagram.astro';
+
+此设置是可选的。你可以不使用 AI 智能体来开发应用并完成教程。如果需要辅助，请打开现有 Counter 项目中包含 `neo.json` 的根目录。[查看项目文件](./project-files/)介绍了起始结构。
+
+<a id="page-plan" />
+
+<SetupDiagram kind="agent" />
+
+## 安装工作流技能 <a id="install-agent-skills" />
+
+技能为编程智能体提供工作指令。[NeoHaskell 技能集](https://github.com/neohaskell/skills)包含开发与验证变更的步骤。安装技能不会改变应用的运行行为。Neo 0.18.0 包含此安装器。在项目根目录运行以下命令。
+
+```sh
+neo skills setup --tool codex --ci
+```
+
+它会直接选择 Codex，不再提问。安装需要网络连接。不提供 `--skill` 筛选时，会安装整个技能集及其资源。Neo 还支持 Claude Code、Kiro 和 Cursor。技能集也有[独立的安装说明](https://github.com/neohaskell/skills#install)。请选择一种安装方式。
+
+打开 `.agents/skills/neohaskell-feature-pipeline/SKILL.md`。开头的元数据包含以下名称。将安装的技能纳入版本控制，把以后的技能更新作为独立变更审查。
+
+```yaml
+name: neohaskell-feature-pipeline
+```
+
+## 检查框架版本对应的指南 <a id="prepare-your-environment" />
+
+打开生成的 `AGENTS.md`，然后打开 `.neo/agent-guidance/active.md`。后者指向项目框架修订版本对应的 API 指南。指南可用时，元数据包含以下状态。
+
+```yaml
+status: ready
+```
+
+`source-sha` 字段标识框架提交。打开其中链接的索引。这个版本与技能集的版本相互独立。Neo 会在 `neo build`、`neo run` 和 `neo test` 时同步指南。如果指南不可用，请修复它指出的源码或网络问题，运行 `neo guidance retry`，然后重新检查索引。重试成功不能代替构建。
+
+## 描述范围明确的第一个任务 <a id="describe-a-first-task" />
+
+开始马克杯商店时，可以把下面的任务交给智能体。设置期间不要修改 Counter。指定的工作流默认还包括界面，因此任务明确限制了范围。
+
+```text wrap
+仅将 neohaskell-feature-pipeline 用于后端行为。
+让顾客按指定数量订购陶瓷马克杯。
+仅在数量为正且库存充足时接受订单。
+将接受的订单记录为 OrderPlaced，并提供库存查询。
+拒绝其他数量，不记录 OrderPlaced，也不改变库存。
+检查接受、库存不足、零和负数数量。
+不要包含支付、配送和前端。
+```
+
+## 检查结果证据 <a id="check-the-result" />
+
+使用指定的初始库存，独立检查每个案例。
+
+接受时记录 `OrderPlaced`。拒绝时不记录 `OrderPlaced`，库存也不改变。
+
+| 初始库存 | 数量 | 结果和最终库存 |
+| --- | --- | --- |
+| 3 只 | 1 | 接受，2 只 |
+| 0 只 | 1 | 拒绝，0 只 |
+| 3 只 | 4 | 拒绝，3 只 |
+| 3 只 | 0 或负数 | 拒绝，3 只 |
+
+请智能体展示决策、测试以及实际观察到的查询答案。你来判断这些案例是否表达了商店的承诺。

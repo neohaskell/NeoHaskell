@@ -1,0 +1,17 @@
+---
+title: "Geschützten Wert löschen"
+description: "Seitenplan. Wie mache ich einen geschützten Wert seines Eigentümers unlesbar, ohne den Verlauf zu löschen?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Seitenplan <a id="page-plan" />
+
+Diese Seite behandelt eine eng begrenzte Löschaufgabe mit dem PostgreSQL-gestützten Mechanismus für geschützte Werte. Sie verfolgt eine autorisierte Anfrage des Eigentümers, das Löschen einer geschützten Referenz, das daraus entstehende Kommando und einen ausdrücklichen Wiederholungsversuch. Eine Vorher-nachher-Abbildung unterscheidet den erhaltenen Ereigniseintrag vom nicht mehr verfügbaren geschützten Inhalt. Außerdem erklärt sie, warum Abfragen und externe Kopien bei der Prüfung des gewünschten Ergebnisses getrennt betrachtet werden müssen.

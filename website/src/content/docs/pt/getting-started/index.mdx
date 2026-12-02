@@ -1,0 +1,74 @@
+---
+title: Configure um agente de IA opcional
+description: Se quiser ajuda de um agente, instale as skills e confirme o guia da revisão do framework do projeto.
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+prev: false
+next:
+  link: /pt/guides/ai-workflow/
+  label: Trabalhe com um agente
+---
+
+import SetupDiagram from '@components/learn/SetupDiagram.astro';
+
+Esta configuração é opcional. Pode desenvolver a aplicação e seguir o tutorial sem um agente de IA. Se quiser ajuda, abra a raiz do projeto Counter existente que contém `neo.json`. [Explore os ficheiros do projeto](./project-files/) apresenta o ponto de partida.
+
+<a id="page-plan" />
+
+<SetupDiagram kind="agent" />
+
+## Instale as skills de trabalho <a id="install-agent-skills" />
+
+As skills dão instruções de trabalho a um agente de programação. A [coleção NeoHaskell](https://github.com/neohaskell/skills) inclui instruções de desenvolvimento e verificação. A instalação não altera o comportamento da aplicação. O Neo 0.18.0 inclui este instalador. Execute-o na raiz do projeto.
+
+```sh
+neo skills setup --tool codex --ci
+```
+
+Seleciona o Codex sem perguntas, exige ligação à rede e, sem um filtro `--skill`, instala toda a coleção e os respetivos recursos. O Neo também suporta Claude Code, Kiro e Cursor. A coleção tem [instruções próprias](https://github.com/neohaskell/skills#install). Use uma única via de instalação.
+
+Abra `.agents/skills/neohaskell-feature-pipeline/SKILL.md`. Os metadados contêm este nome. Guarde as skills instaladas no controlo de versões e reveja futuras atualizações como alterações separadas.
+
+```yaml
+name: neohaskell-feature-pipeline
+```
+
+## Confirme o guia da revisão do framework <a id="prepare-your-environment" />
+
+Abra o ficheiro gerado `AGENTS.md` e depois `.neo/agent-guidance/active.md`. Este último aponta para o guia das API da revisão do framework do projeto. Quando está disponível, os metadados indicam o seguinte.
+
+```yaml
+status: ready
+```
+
+O campo `source-sha` identifica o commit do framework. Abra o índice associado. Esta revisão é independente da versão das skills. O Neo sincroniza o guia durante `neo build`, `neo run` e `neo test`. Se estiver indisponível, corrija o problema de origem ou rede indicado, execute `neo guidance retry` e confirme novamente o índice. Uma tentativa bem-sucedida não substitui a compilação.
+
+## Descreva uma primeira tarefa limitada <a id="describe-a-first-task" />
+
+Pode dar esta tarefa ao agente quando começar a loja de canecas. Não altere o Counter durante a configuração. O fluxo indicado também inclui a interface, por isso a tarefa limita expressamente o âmbito.
+
+```text wrap
+Usa neohaskell-feature-pipeline apenas para o comportamento do backend.
+Permite ao cliente encomendar uma quantidade de canecas de cerâmica.
+Aceita apenas quantidades positivas quando existir stock suficiente.
+Regista encomendas aceites como OrderPlaced e disponibiliza uma consulta de stock.
+Rejeita outras quantidades sem OrderPlaced nem alteração do stock.
+Verifica aceitação, stock insuficiente, zero e quantidades negativas.
+Exclui pagamentos, envios e frontend.
+```
+
+## Verifique as provas do resultado <a id="check-the-result" />
+
+Verifique cada caso de forma independente com o stock inicial indicado.
+
+Uma aceitação regista `OrderPlaced`. Uma rejeição não regista `OrderPlaced` nem altera o stock.
+
+| Stock inicial | Quantidade | Resultado e stock final |
+| --- | --- | --- |
+| 3 canecas | 1 | Aceite, 2 canecas |
+| 0 canecas | 1 | Rejeitado, 0 canecas |
+| 3 canecas | 4 | Rejeitado, 3 canecas |
+| 3 canecas | 0 ou negativa | Rejeitado, 3 canecas |
+
+Peça para ver a decisão, os testes e as respostas observadas da consulta. Cabe-lhe decidir se os casos exprimem a promessa da loja.

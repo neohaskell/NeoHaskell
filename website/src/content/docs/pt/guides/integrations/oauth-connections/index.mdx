@@ -1,0 +1,17 @@
+---
+title: "Ligue uma conta externa"
+description: "Plano da página. Como autoriza um utilizador o acesso a uma conta de um fornecedor?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plano da página <a id="page-plan" />
+
+Esta página registará um fornecedor OAuth e acompanhará um utilizador autenticado ao ligar-se, receber o callback, usar e atualizar o token e desligar a conta. Um diagrama sequencial separará a identidade da aplicação das credenciais do fornecedor e do estado temporário da ligação. Explicará o armazenamento persistente de segredos fornecido pelo consumidor e o armazenamento em memória da transação de callback atual, incluindo o que acontece a uma ligação inacabada após um reinício ou quando um pedido chega a outra instância.

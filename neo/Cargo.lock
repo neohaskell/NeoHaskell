@@ -2753,7 +2753,7 @@ dependencies = [
 
 [[package]]
 name = "neo"
-version = "0.19.6"
+version = "0.20.0"
 dependencies = [
  "assert_cmd",
  "axum",
@@ -2764,6 +2764,7 @@ dependencies = [
  "gix",
  "insta",
  "jsonschema",
+ "libc",
  "miette",
  "mime_guess",
  "minijinja",
@@ -2771,6 +2772,7 @@ dependencies = [
  "nodejs-semver",
  "notify",
  "nucleo",
+ "percent-encoding",
  "predicates",
  "ratatui",
  "regex",

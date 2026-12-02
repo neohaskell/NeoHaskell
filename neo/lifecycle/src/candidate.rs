@@ -152,6 +152,10 @@ impl CacheWitness {
         &self.cache
     }
 
+    pub(crate) fn signature_bytes(&self) -> impl Iterator<Item = &[u8; 64]> {
+        self.signatures.iter()
+    }
+
     pub(crate) fn verify(
         &self,
         path: &OutputPath,

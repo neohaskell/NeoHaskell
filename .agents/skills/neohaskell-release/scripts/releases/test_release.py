@@ -1663,7 +1663,17 @@ class Workflow(unittest.TestCase):
             self.assertIn('"$RELEASE_TOOLS/.agents/skills/neohaskell-release/scripts/semantic-release"', block)
         self.assertIn("NEOHASKELL_ROOT: ${{ github.workspace }}", text)
         native = self.job_block(text, "platform_native")
-        self.assertIn("cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086", native)
+        self.assertIn("cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877", native)
+        intel_installer = native.split("      - uses: cachix/install-nix-action@", 1)[1]
+        self.assertEqual(
+            intel_installer.split("\n      - ", 1)[0].splitlines()[1:],
+            [
+                "        if: matrix.reuse != true && matrix.target == 'x86_64-apple-darwin'",
+                "        with:",
+                "          install_url: https://releases.nixos.org/nix/nix-2.35.6/install",
+                "          install_sha256: 6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e",
+            ],
+        )
         self.assertLess(native.index("uses: DeterminateSystems/determinate-nix-action@"), native.index('semantic-release" build-native'))
         consumer = self.job_block(text, "platform_consumer")
         self.assertIn("accept-flake-config = true", consumer)
@@ -1799,6 +1809,7 @@ class Workflow(unittest.TestCase):
         outputs = cli["work_outputs"](items)
         rows = json.loads(outputs["platform_matrix"])["include"]
         self.assertEqual(len(rows), len(items) * len(release.TARGETS))
+        self.assertEqual({row["runner"] for row in rows if row["reuse"]}, {"ubuntu-latest"})
         self.assertEqual({(row["attempt"], row["target"]): row["reuse"] for row in rows},
                          {(item["attempt"], target): item["reuse"] for item in items for target in release.TARGETS})
         expected = {
@@ -1827,7 +1838,6 @@ class Workflow(unittest.TestCase):
         self.assertIn(".agents/skills/neohaskell-consumer-verification/scripts/neo-consumer-contract", contract)
         self.assertIn(".agents/skills/neohaskell-release/scripts/neo-release", contract)
         self.assertIn(".agents/skills/neohaskell-release/scripts/cache-prime --self-test", contract)
-        self.assertNotIn("CACHIX_AUTH_TOKEN", contract)
         self.assertIn("accept-flake-config = true", contract)
         ide = self.job_block(ci, "ide")
         self.assertIn("neo-dist-check --self-test", ide)
@@ -1838,24 +1848,31 @@ class Workflow(unittest.TestCase):
         import re
 
         ci = self.workflow("neo-ci.yml")
-        cache = self.job_block(ci, "cache-populate")
+        contract = self.job_block(ci, "consumer-contract")
         for guard in (
             "github.event_name == 'push'",
             "github.ref == 'refs/heads/main'",
             "github.ref == 'refs/heads/integration/neo-monorepo'",
             "github.repository == 'neohaskell/NeoHaskell'",
         ):
-            self.assertIn(guard, cache)
-        self.assertIn("CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}", cache)
-        self.assertRegex(
-            cache,
-            r"- name: Configure Cachix push\n\s+if: \$\{\{ env\.CACHIX_AUTH_TOKEN != '' \}\}\n\s+uses: cachix/cachix-action@v17",
-        )
-        self.assertIn("neo-consumer-contract", cache)
-        self.assertNotIn("cache-prime", cache)
-        self.assertIn("NEO_BIN=", cache)
+            self.assertIn(guard, contract)
+        self.assertIn("steps.cabal-store.outputs.cache-primary-key", contract)
+        self.assertIn("steps.cabal-store.outputs.cache-hit != 'true'", contract)
+        self.assertIn("steps.cabal-units.outputs.added == 'true'", contract)
+        self.assertIn("restore-keys: ${{ steps.cabal-cache.outputs.prefix }}", contract)
+        self.assertLess(contract.index("actions/cache/save"), contract.index("Test neoctl"))
+        self.assertEqual(contract.count("run: ./.agents/skills/neohaskell-consumer-verification/scripts/neo-consumer-contract\n"), 1)
+        self.assertNotIn("cache-populate:", ci)
+        self.assertNotIn("magic-nix-cache-action", contract)
+        publish = contract.split("- name: Publish and verify the retained starter closure", 1)[1]
+        self.assertIn("github.event_name == 'push'", publish)
+        self.assertIn("github.repository == 'neohaskell/NeoHaskell'", publish)
+        self.assertNotIn("env.TRUSTED_PUSH", contract)
+        self.assertIn("CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}", publish)
+        self.assertEqual(contract.count("secrets.CACHIX_AUTH_TOKEN"), 1)
         release_cache = self.job_block(self.workflow("semantic-release.yml"), "platform_cache")
         self.assertIn("cache-prime", release_cache)
+        self.assertNotIn("magic-nix-cache-action", release_cache)
 
     def test_native_asset_contract_covers_current_and_historical_targets(self):
         script = SKILL_ROOT / "scripts/neo-release"
@@ -1896,19 +1913,7 @@ class Workflow(unittest.TestCase):
         release_script = (SKILL_ROOT / "scripts/semantic-release").read_text()
         self.assertIn("scripts/releases/test_release.py", release_script)
         self.assertIn("fetch-depth: 0", self.job_block(self.workflow("checks.yml"), "tooling"))
-        ci = self.workflow("neo-ci.yml")
-        match = re.search(r"CONTRACT='([^']+)'", ci)
-        self.assertIsNotNone(match)
-        for path in (
-            "neo/src/main.rs",
-            "core/src/Thing.hs",
-            "integrations/src/Thing.hs",
-            ".agents/skills/neohaskell-release/scripts/cache-prime",
-            ".agents/skills/neohaskell-consumer-verification/scripts/neo-consumer-contract",
-            ".agents/skills/neohaskell-consumer-verification/scripts/neo-dist-check",
-        ):
-            with self.subTest(path=path):
-                self.assertRegex(path, match[1])
+
 
     def test_canonical_ledger_retains_recorded_release_history(self):
         ledger = json.loads((ROOT / release.LEDGER_PATH).read_text())

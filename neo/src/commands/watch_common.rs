@@ -1,3 +1,4 @@
+use crate::project_environment::ProjectEnvironment;
 use crate::output::OutputMode;
 use crate::subprocess::ghci::GhciSession;
 use crate::tui::watch::{WatchState, WatchStatus};
@@ -9,7 +10,7 @@ use notify::{Watcher, RecursiveMode};
 use tokio::sync::mpsc;
 use miette::IntoDiagnostic;
 
-pub async fn run_watch(command_name: &str, output_mode: &mut OutputMode) -> miette::Result<()> {
+pub async fn run_watch(command_name: &str, environment: &ProjectEnvironment, output_mode: &mut OutputMode) -> miette::Result<()> {
     let mut terminal = match output_mode {
         OutputMode::Interactive => {
             ratatui::crossterm::terminal::enable_raw_mode().into_diagnostic()?;
@@ -24,7 +25,7 @@ pub async fn run_watch(command_name: &str, output_mode: &mut OutputMode) -> miet
     let mut state = WatchState::new(theme, command_name.to_string());
     
     // Start GHCi session
-    let mut ghci = GhciSession::start().await?;
+    let mut ghci = GhciSession::start(environment).await?;
     
     // Setup file watcher
     let (tx, mut rx) = mpsc::channel(100);

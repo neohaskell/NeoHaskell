@@ -1,0 +1,17 @@
+---
+title: "Modelos de eventos e funcionalidades"
+description: "Plano da página. Como se transformam as funcionalidades declaradas numa aplicação em execução?"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## Plano da página <a id="page-plan" />
+
+Esta página relacionará `EventModel`, `FeatureAction`, `chapter`, `slice`, `entity`, `command`, `produces`, `query` e `readsFrom` com a funcionalidade local `Counter` no código-fonte. Uma figura compacta das relações mostrará a declaração, a validação e a montagem em execução sem confundir o histórico de eventos com as linhas de `query`. As assinaturas dos construtores e as restrições de ordem aparecerão junto ao modelo. A montagem direta de `Service.Application` será uma secção avançada ligada, preservando o seu estatuto público e dando prioridade à arquitetura atual do projeto inicial.

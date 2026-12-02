@@ -1,6 +1,6 @@
 # Project context
 
-This repository develops NeoHaskell's framework, language, and toolchain for event-sourced applications. It contains reusable Haskell libraries, service implementations, integrations, and the `neo` CLI with its bundled IDE and project starter. Work here maintains the platform's APIs and guarantees for application developers. This is not an application repository or the repository for the public website. Interpret tasks and examples as work on framework internals unless the task explicitly targets a generated consumer project.
+This repository develops NeoHaskell's framework, language, and toolchain for event-sourced applications. It contains reusable Haskell libraries, service implementations, integrations, and the `neo` CLI with its bundled IDE and project starter. Work here maintains the platform's APIs and guarantees for application developers. The public website lives in `website/`. Follow `website/AGENTS.md` for website work. Interpret tasks and examples as work on framework internals unless the task explicitly targets a generated consumer project.
 
 # Development workflow
 
@@ -76,6 +76,7 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 
 **Verification**
 
+- **Reuse CI build outputs.** When changing CI or release jobs, apply [the build reuse principle](.agents/skills/principle-reuse-ci-build-outputs/SKILL.md) to environment acquisition, compilation and artifact handoffs.
 - **Prove It Works.** Before declaring done, exercise the real contract. Compiler acceptance or rejection can prove a typechecking, diagnostic or generated-consumer contract. Runtime behavior needs demanded behavior, Task/service execution or the relevant maintained test harness. Read the principle for the required evidence.
 - **Fix Root Causes.** Debugging. Trace each symptom back to the first place the system went wrong and fix it there. A guard is a fix only when the state it handles is legitimate.
 - **Sequence Work into Verifiable Units** (**principle-sequence-verifiable-units**). Multi-step work (sweeps, migrations, runs of similar edits) and how you stack commits and PRs. Break work into small units that each end in a check, verify each before the next, and order delivery so the sequence proves itself.

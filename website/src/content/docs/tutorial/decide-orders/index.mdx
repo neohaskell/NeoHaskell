@@ -1,0 +1,94 @@
+---
+title: Accept or reject an order
+description: Decide whether the mug shop can accept one more order and check what the decision records.
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+prev: true
+next: true
+---
+
+import { Code } from '@astrojs/starlight/components';
+import tutorialPatch from '../../../../examples/tutorial/02-decide-orders.patch?raw';
+import TutorialMechanisms from '@components/learn/TutorialMechanisms.astro';
+
+The shop can accept an order as long as it has a mug left. With one mug available, it accepts the order and commits the last mug. With zero, the same request gets a sold-out reply. We'll put that rule in a command and check the shop's recorded history after each attempt.
+
+Use the project from [Create the shop feature](../first-feature/). It already has an internal `OpenShop` command that records three mugs in `ShopOpened`, and the shop's state subtracts one mug for each `OrderPlaced`. [Plan the mug shop](../) describes the cases we're building against.
+
+The shop in this tutorial has not been deployed yet. Once a command, event or query is deployed, keep its implementation unchanged and add a new slice for different behavior, as [Add a feature safely](../change-safely/) demonstrates.
+
+<TutorialMechanisms kind="decision" />
+
+## Which shop receives the order?
+
+An order needs to identify the shop whose stock it will use. Since every order is for one mug, the command carries just that shop's identifier.
+
+Create `src/Shop/Commands/PlaceOrder.hs` and add its slice to `src/Shop/Feature.hs` with this patch. `tests/Shop/PlaceOrderSpec.hs` runs real commands against one fresh store and compares exact recorded payloads after each order and rejection.
+
+<a href="/examples/tutorial/02-decide-orders.patch" download>Download 02-decide-orders.patch</a> and save it in the project root. Inspect the complete patch below, then apply it from that directory.
+
+```sh
+git apply --check 02-decide-orders.patch
+git apply 02-decide-orders.patch
+git add src tests
+neo test
+```
+
+`git add src tests` makes the new source visible to the Git-based Nix project. It stages the files without committing them. `git apply --check` checks the expected starting files without changing them. If it reports a mismatch, compare the named file with the preceding lesson before applying the patch. Keep your dependency pin and unrelated changes.
+
+<details>
+<summary>Complete PlaceOrder module, registration, and stored-command test</summary>
+
+<Code code={tutorialPatch} lang="diff" />
+
+</details>
+
+Start reading the new source in `src/Shop/Commands/PlaceOrder.hs`. These two declarations describe the command's data and where NeoHaskell should look up the shop.
+
+```haskell wrap
+data PlaceOrder = PlaceOrder {
+  entityId :: Uuid
+}
+
+getEntityId :: PlaceOrder -> Maybe Uuid
+getEntityId cmd = Just cmd.entityId
+```
+
+The caller supplies the UUID used when the shop was opened. Returning `Just cmd.entityId` tells NeoHaskell which shop's history to load before it calls `decide`. If that UUID has no shop history, the current state passed to `decide` is `Nothing`. When the shop exists, `Just shop` gives the decision its current state.
+
+## The decision at one mug and at zero
+
+The first branch of `decide` handles the missing shop. It gives the caller a different answer from the one a shopper gets when an existing shop sells out.
+
+```haskell wrap
+Nothing ->
+  Decider.reject "Shop not found"
+```
+
+In the `Just shop` branch, the condition `shop.availableMugs > 0` is still true when one mug remains. Look at what the accepting branch returns.
+
+```haskell wrap
+Decider.acceptExisting
+  [ OrderPlaced
+      OrderPlaced.Event {
+        entityId = shop.shopId
+      }
+  ]
+```
+
+The brackets hold a list with one event. The event uses the loaded shop's ID so it belongs to that shop's history. Once recorded, the existing update function applies `OrderPlaced` and subtracts a mug. At zero, the same condition is false and the other branch runs.
+
+```haskell wrap
+else Decider.reject "Sold out"
+```
+
+## The connection and the recorded history
+
+With the project model saved as `event-model.json`, run `neo inspect sync` from the project root. Reload the graphical IDE, or open it with `neo ide` if it is closed. In **Ungrouped**, use **Fit View** and select `PlaceOrder` to highlight its connection to `OrderPlaced`. The arrow shows which event the command can produce. The stock condition in `decide` tells us when that arrow is taken.
+
+In the test, use the same store and shop ID for the opening and all four order attempts. After the opening, the history contains one `ShopOpened` with three mugs. The first three attempts each add one `OrderPlaced`. The third attempts to buy the last mug, so its acceptance brings the count to zero.
+
+On the fourth attempt, check for the `Sold out` reply and compare the recorded history with the history just after the third order. It should still contain the opening event and exactly three `OrderPlaced` events. An order using a different UUID that was never opened should return `Shop not found` and leave the same history intact. Both rejections are replies to the caller and record no events.
+
+The patch registers the stored-command test in `tests/Spec.hs`. Each test module exports `spec`, and that entrypoint runs Counter and Shop together. The test expects one opening payload followed by one, two, then three exact order payloads. Both rejected attempts preserve that saved array. The unopened identifier also remains absent from the entity fetcher.

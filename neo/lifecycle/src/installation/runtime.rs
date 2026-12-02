@@ -92,7 +92,7 @@ pub(crate) struct Outcome {
 struct ExecutorEvidence {
     executable: PathBuf,
     native: Option<candidate::FileIdentity>,
-    installed: Option<OutputPath>,
+    installed: Option<Vec<(OutputPath, candidate::NarMetadata)>>,
     sources: Vec<snapshot::SourcePreimage>,
 }
 
@@ -260,24 +260,43 @@ impl InstallationOwner {
             .candidate
             .selected(system)
             .map_err(|_| TransactionError::Verification("candidate system"))?;
-        let published = selected_outputs
-            .output("pair")
-            .zip(selected_outputs.output("toolchain"));
-        self.verify_remote(&lease, &prepared.candidate, system, !offline)
-            .await
-            .map_err(|error| match (error, published) {
-                (
-                    TransactionError::Verification("Nix operation failed"),
-                    Some((pair, toolchain)),
-                ) => super::toolchain::release_acquisition(system, pair, toolchain),
-                (error, _) => error,
-            })?;
+        self.verify_release_signatures(&lease, &prepared.candidate, system)
+            .await?;
+        let candidate_paths = if before.is_some() {
+            Some(
+                self.inspect_candidate_paths(&lease, selected_outputs.closure())
+                    .await?,
+            )
+        } else {
+            None
+        };
+        if candidate_paths.is_none() && !offline {
+            self.verify_initial_substitutes(&lease, selected_outputs.closure())
+                .await
+                .map_err(|error| {
+                    match (
+                        error,
+                        selected_outputs
+                            .output("pair")
+                            .zip(selected_outputs.output("toolchain")),
+                    ) {
+                        (
+                            TransactionError::Verification("Nix operation failed"),
+                            Some((pair, toolchain)),
+                        ) => super::toolchain::release_acquisition(system, pair, toolchain),
+                        (error, _) => error,
+                    }
+                })?;
+        }
         let shell_setup = self.prepare_shell().await?;
         let mut summary = recovery.summary(&request, Some(selected.version.clone()));
         summary.changes.extend([
             super::ReviewedChange::ShellPath,
             super::ReviewedChange::ShellStartup,
         ]);
+        if let Some(paths) = &candidate_paths {
+            summary.changes.push(paths.review(offline));
+        }
         if before
             .as_ref()
             .and_then(|roles| roles.active.selection.as_ref())
@@ -311,6 +330,15 @@ impl InstallationOwner {
         self.recheck_command_path(commands).await?;
         if !offline && self.cache_plan().await? != cache_plan {
             return Err(self.effects.review_changed());
+        }
+        if let Some(paths) = &candidate_paths {
+            if self
+                .inspect_candidate_paths(&lease, selected_outputs.closure())
+                .await?
+                != *paths
+            {
+                return Err(self.effects.review_changed());
+            }
         }
         self.effects.admit_reviewed(review)?;
         if let Some(plan) = cache_plan {
@@ -350,8 +378,17 @@ impl InstallationOwner {
         self.effects.observe(Activity::PreparingPair);
         self.effects.observe_row(3, Row::Working);
         self.effects.observe_row(4, Row::Working);
+        if let Some(paths) = &candidate_paths {
+            self.recover_candidate_paths(&lease, paths, selected_outputs.closure(), offline)
+                .await?;
+        }
         let retained = self
-            .retain_candidate(&lease, &selected, pair, offline)
+            .retain_candidate(
+                &lease,
+                &selected,
+                pair,
+                offline || candidate_paths.is_some(),
+            )
             .await
             .map_err(
                 |error| match (&error, selected_outputs.output("toolchain")) {
@@ -500,14 +537,12 @@ impl InstallationOwner {
                 })
                 .await?;
         }
-        if let Some(output) = &evidence.installed {
-            self.successful_observation(
-                &self.effects,
-                process::WorkerRequest::VerifyContents {
-                    pair: output.as_str().into(),
-                },
-            )
-            .await?;
+        if let Some(installed) = &evidence.installed {
+            let rows: Vec<_> = installed
+                .iter()
+                .map(|(path, metadata)| (path, metadata))
+                .collect();
+            self.verify_candidate_contents(&self.effects, &rows).await?;
         }
         Ok(())
     }
@@ -644,7 +679,8 @@ impl InstallationOwner {
                     if PathBuf::from(neo.as_str()).join("bin/neo") != executable {
                         continue;
                     }
-                    self.verify_remote(lease, &candidate, system, false).await?;
+                    self.verify_release_signatures(lease, &candidate, system)
+                        .await?;
                     let mut closure = BTreeSet::<OutputPath>::new();
                     let mut pending = vec![neo.clone()];
                     while let Some(path) = pending.pop() {
@@ -672,18 +708,15 @@ impl InstallationOwner {
                             ))
                         })
                         .collect::<Result<Vec<_>, TransactionError>>()?;
-                    self.metadata_observations(lease, None, &rows).await?;
-                    self.successful_observation(
-                        lease,
-                        process::WorkerRequest::VerifyContents {
-                            pair: neo.as_str().into(),
-                        },
-                    )
-                    .await?;
+                    self.verify_candidate_contents(lease, &rows).await?;
                     return Ok(ExecutorEvidence {
                         executable,
                         native: None,
-                        installed: Some(neo.clone()),
+                        installed: Some(
+                            rows.into_iter()
+                                .map(|(path, nar)| (path.clone(), nar.clone()))
+                                .collect(),
+                        ),
                         sources: prepared.local,
                     });
                 }

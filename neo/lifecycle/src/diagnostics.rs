@@ -387,7 +387,9 @@ impl ErrorFact {
             | E::ShellZdotdirUnsupported
             | E::ShellVerificationFailed
             | E::Verification(_) => Self::Verification,
-            E::ReleaseAcquisition { .. } => Self::NixBlocked(NixReason::PairAcquisition),
+            E::ReleaseAcquisition { .. }
+            | E::StorePathRecovery { .. }
+            | E::StoreRepairAuthorization => Self::NixBlocked(NixReason::PairAcquisition),
             E::NixBlocked(reason) => {
                 use installation::nix::NixBlock as N;
                 Self::NixBlocked(match reason {

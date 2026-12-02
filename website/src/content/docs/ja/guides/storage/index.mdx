@@ -1,0 +1,17 @@
+---
+title: "再起動後もイベントを保持する"
+description: "ページ案。プロセス停止後も、記録されたアプリケーション履歴を保持する方法。"
+tableOfContents: false
+pagefind: false
+prev: false
+next: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex
+---
+
+## ページ案 <a id="page-plan" />
+
+このページでは、スターターのメモリ内構成を永続イベントストアに置き換え、再起動の前後で同じ動作が記録されていることを確認します。比較表では`SimpleEventStore`によるディスクへの永続化とPostgreSQLの構成を区別し、図ではイベント履歴と導出されたクエリ状態を分けます。選択したフレームワークリビジョンに対応する完全な構成例を使い、存続させる必要があるストレージパスやデータベースボリュームを説明します。

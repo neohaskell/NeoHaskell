@@ -1,0 +1,103 @@
+---
+title: Create the shop feature
+description: Add the mug shop's opening event and stock updates beside the generated Counter feature.
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+prev: true
+next: true
+---
+
+import { Code } from '@astrojs/starlight/components';
+import tutorialPatch from '../../../../examples/tutorial/01-first-feature.patch?raw';
+import TutorialMechanisms from '@components/learn/TutorialMechanisms.astro';
+
+The mug shop starts with three ceramic mugs. In [Plan the mug shop](../), we agreed that opening the shop records how many mugs came into stock and each accepted order removes one. We'll give those two facts a place in the code, then check how the shop's stock changes when we apply them in order.
+
+Use the pinned working Counter copy from [Plan the mug shop](../). It contains the same Counter feature introduced in [Find your project files](../../getting-started/project-files/). We'll add the shop beside Counter so we can compare our changes with a feature we already know.
+
+## Where a feature lives
+
+Four files under `src/Starter/Counter/` show where to look for the state, the events that change it, and the Event Model that connects them to commands.
+
+```text wrap
+src/Starter/Counter/
+  Entity.hs   State
+  Event.hs    Event types
+  Core.hs     Shared import
+  Feature.hs  Event Model
+```
+
+The `update` function in `Entity.hs` applies an event to the current state of one counter. The cases it can handle come from `CounterEvent` in `Event.hs`. To see what data a particular event carries, look under `Events/`. A command can import the entity and its set of events together through `Core.hs`.
+
+Open the Counter diagram from [Find your project files](../../getting-started/project-files/#the-model-in-the-graphical-ide). If you stopped the IDE, start it again with `neo ide`. In **Counter flow**, find **Create a counter** and select the `CreateCounter` node to highlight its arrow to `CounterCreated`. The same connection is declared in the **Create a counter** slice in `Feature.hs`.
+
+```haskell wrap
+command @CreateCounter do
+  produces @CounterCreated.Event
+```
+
+Read this as a declaration that `CreateCounter` can produce the event defined in `Events/CounterCreated.hs`. The declaration connects the command and event in the model. The command's decision determines whether the event is produced when the command runs.
+
+## The shop's first event
+
+The shop needs an equivalent starting point. We'll use an internal setup command named `OpenShop` that records `ShopOpened` for a new shop. Each shop has an identifier so events for that shop can be kept together. The opening event carries the identifier and the opening count. That count belongs in the recorded history because replay needs to recover the same starting stock.
+
+<TutorialMechanisms kind="replay" />
+
+If the Counter app is still running, stop it with Ctrl+C in its terminal. The test suite starts its own copy to check Counter, and the IDE can stay open.
+
+The shop's data shape is one `ShopEntity`, two recorded payloads, and a `ShopEvent` with one constructor for each payload. The patch adds the seven Shop modules, a fresh-store test helper, and complete opening and replay checks. In `src/App.hs`, it imports `shopFlow` and adds that flow immediately after `counterFlow`.
+
+<a href="/examples/tutorial/01-first-feature.patch" download>Download 01-first-feature.patch</a> and save it in the project root. Inspect the complete patch below, then apply it from that directory.
+
+```sh
+git apply --check 01-first-feature.patch
+git apply 01-first-feature.patch
+git add src tests
+neo test
+```
+
+`git add src tests` makes the new source visible to the Git-based Nix project. It stages the files without committing them. `git apply --check` checks the expected starting files without changing them. If it reports a mismatch, compare the named file with the preceding lesson before applying the patch. Keep your dependency pin and unrelated changes.
+
+<details>
+<summary>Complete opening feature and tests</summary>
+
+<Code code={tutorialPatch} lang="diff" />
+
+</details>
+
+With the Counter diagram saved as `event-model.json`, run `neo inspect sync` from the project root to refresh it from the edited source. Reload the IDE and open **Ungrouped**. Use **Fit View** to locate `OpenShop`, then select its command node to highlight the arrow to `ShopOpened`.
+
+Use **Zoom In** to read `openingStock` on the `ShopOpened` node. To see the value that gets recorded, look at the event data created in `src/Shop/Commands/OpenShop.hs`.
+
+```haskell wrap
+ShopOpened.Event {
+  entityId = cmd.entityId,
+  openingStock = 3
+}
+```
+
+Open `tests/Shop/OpenShopSpec.hs`. It runs `OpenShop` for a new shop in an empty event store and read back the recorded `ShopOpened` event and checks that it contains three mugs. Running the test is what invokes the setup command in this lesson. The same test opens the UUID again, expects `Shop already exists`, and compares the stored payloads before and after. `getEntityId` returns the supplied UUID so the executor loads that stream. `acceptNew` also requires a new stream at append time; an opening command cannot reset an existing shop to three mugs.
+
+The commands declare `publicAccess` for this public tutorial. That explicit policy also lets the later browser exercise run without a token. It is not a suitable default for a private shop administration operation.
+
+## Stock after an accepted order
+
+In `src/Shop/Entity.hs`, the `update` function describes what each event does to the shop's state.
+
+```haskell wrap
+ShopOpened e ->
+  ShopEntity {
+    shopId = e.entityId,
+    availableMugs = e.openingStock
+  }
+OrderPlaced _ ->
+  shop {
+    availableMugs = shop.availableMugs - 1
+  }
+```
+
+In the first case, `e` holds the opening event's data. The new state takes its identifier and stock from those recorded values. In the second case, `shop` is the current state. The braces keep its identifier and replace the available count with one less. The underscore tells us the calculation uses no fields from the order event. Every accepted order in this tutorial uses one mug.
+
+The replay test starts from zero, applies a supplied `ShopOpened` event, and then applies three `OrderPlaced` events for the same shop. Check that the test asserts the counts 0, 3, 2, 1, and 0 in order. Those order events represent orders already accepted. When a new order arrives, the decision will use the current count to determine whether it can record another `OrderPlaced`.

@@ -1,0 +1,118 @@
+---
+title: Generate a document
+description: Create an owned retained document and understand stable job keys, retries, and recovery.
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+prev: true
+next: true
+---
+
+import RetainedDocumentFlow from '../../../../../components/learn/RetainedDocumentFlow.astro';
+
+After accepting a mug order, the shop can generate a receipt for its customer. The receipt's bytes belong in file storage; the order's history needs only the reference that identifies them. A retry should recover the same receipt rather than produce a second document for the same job.
+
+[Upload and retrieve files](../) introduced the blob directory, file metadata, and owner-checked downloads. Here we'll use `createFile` to create a server-generated, retained document. Unlike a pending upload, a retained file has no temporary-upload expiry. Retained describes its lifecycle, however, not whether its storage survives an application restart.
+
+## A document job and its reference
+
+A document job captures who owns the receipt and which receipt revision to generate. An authorized command records that request as an event. An outbound integration reacts to the event, renders bytes, and calls `createFile`. It then emits a completion command containing the returned `FileRef`.
+
+<RetainedDocumentFlow />
+
+File creation and completion-command acceptance are separate operations. The file can exist even if the completion command fails. Retrying the same job can recover its reference and try recording completion again. The completion decision should accept a repeated reference without recording duplicate business work, and reject a reference that conflicts with an already completed job.
+
+For this example, use a plain-text receipt so that the storage behavior can be inspected without introducing a PDF renderer. A PDF follows the same path with PDF bytes and `application/pdf` permitted by the file configuration.
+
+## The authorized request
+
+The [complete receipt source](/examples/guides/receipts.patch) supplies all seven modules under `src/Receipt/`, including the request event, stable rendering input, outbound worker, internal result command and owner-filtered query. It targets framework revision `414602b9510a92dfac647bc68d6afadfb594502c` from the tutorial.
+
+Save the linked patch in your development project root and inspect it. From that directory, check and apply it:
+
+```sh
+git apply --check receipts.patch
+git apply receipts.patch
+```
+
+Add `import Receipt.Feature (receiptFlow)` in `src/App.hs` and add `receiptFlow` inside its existing `EventModel.features do` block. Keep the existing Features, HTTP authentication and file configuration. `RecordReceipt` allows `InternalTransport`; the request and release commands allow Web only. Run `neo build` and `neo --ci test`, then restart the application.
+
+`RequestReceipt` captures the authenticated subject, document UUID and the exact plain-text rendering input. On a retry it requires that same text and reuses the recorded owner and UUID. `ReceiptOutbound` derives `receipt-v1-<document UUID>` from that recorded event, rather than inventing a key during execution. Completion accepts an identical reference without another completion event and rejects a conflicting reference.
+
+Use [Verify caller identity](../../authentication/) to configure authentication before working with personal receipts. The temporary-upload example used a shared anonymous owner; that setup cannot distinguish customers.
+
+The owner and job key must come from the authorized request, not from freshly generated values each time the integration runs. `createFile` is trusted server access: it accepts the supplied owner and does not discover the signed-in caller. Never let an untrusted request choose another customer's owner ID.
+
+A key such as `receipt-order-42-revision-1` is an application-chosen example. It identifies one logical document revision, not a filename or a required framework value. Reuse that key when retrying this revision. Choose a new key for a revised receipt. Keys are scoped to their owner, so two owners using the same key have separate documents.
+
+## Creating the retained file
+
+Keep the `EventModel.withFileUpload` configuration factory from [Upload and retrieve files](../). The existing `text/plain` allowlist permits our receipt. The application supplies file access to integration actions through `context.fileAccess`; without file configuration, that field is `Nothing`.
+
+The following excerpt belongs inside an `Integration.action`. The complete source uses `ReceiptRequested` for the recorded input, `Text.toBytes` to render it, and `Receipt.RecordReceipt` for completion. The handler matches `ReceiptRequested identifier owner content _` before this operation. Use the complete source for its imports and surrounding declarations.
+
+```haskell
+files <- case context.fileAccess of
+  Nothing -> Task.throw
+    (Integration.ValidationError "File storage is not configured")
+  Just access -> Task.yield access
+
+ref <- files.createFile Integration.CreateFileRequest {
+  owner = owner,
+  creationKey = Text.joinWith "-" ["receipt", "v1", Uuid.toText identifier],
+  filename = "receipt.txt",
+  contentType = "text/plain",
+  content = Text.toBytes content
+}
+  |> Task.mapError
+    (\_ -> Integration.UnexpectedError "Receipt storage failed")
+
+Integration.emitCommand RecordReceipt {
+  documentId = identifier,
+  fileRef = ref
+}
+```
+
+`createFile` returns a task producing either `Integration.FileCreationError` or a `FileRef`. This short excerpt maps storage errors into an integration error before emitting the command. In the complete handler, preserve the specific error in your internal diagnostics so a creation conflict can be distinguished from a storage failure. A failed creation must not emit a successful completion command.
+
+The request's bytes, size, owner, job key, and metadata are checked before creation. The configured maximum size and content-type allowlist apply to server-generated files too. With `storeOriginalFilename = True`, `receipt.txt` becomes the stored download filename. If filename storage is disabled, filenames are not part of the stored metadata comparison.
+
+## What a retry preserves
+
+Use an authenticated HTTP client to POST `/commands/request-receipt` with this body. The UUID is a fresh example value; use a different UUID if it already exists in your history.
+
+```json
+{
+  "documentId": "4f1943ac-4512-4c61-a553-6618f2be4d9e",
+  "receiptText": "Receipt revision 1: one ceramic mug.\n",
+  "holdCompletion": false
+}
+```
+
+Read `/queries/receipt-status/4f1943ac-4512-4c61-a553-6618f2be4d9e` with the same token until `fileRef` contains a value. Keep that reference, then submit the identical request again and read the row again. The reference stays the same. Download `GET /files/<reference>` with the owner's token and compare its bytes with `receiptText`, including the final newline. A different signed-in user is denied access even with the reference.
+
+The response to `RequestReceipt` establishes that the request event was accepted. The later query reference establishes that the internal completion was accepted. If the row has not caught up, repeat the read rather than creating a different job.
+
+A completed job preserves the first completed document. The retry cases differ in a way that matters when a renderer changes:
+
+| Attempt with the same owner and key | Result |
+| --- | --- |
+| Same metadata and bytes, retained blob exists | Same reference |
+| Same metadata, different valid bytes, retained blob exists | Same reference and original bytes |
+| Different stored filename or valid content type | `FileCreationConflict` |
+| Missing retained blob, original bytes supplied | Original reference and restored bytes |
+| Missing retained blob, different bytes supplied | `FileCreationConflict` |
+
+Every request still passes input validation. A retry with an oversized document or a disallowed content type does not bypass configuration merely because the key already exists. Before the first creation completes, recovering that reserved job also requires its original bytes.
+
+This makes a stable rendering input important. Record the receipt's business inputs and revision, and avoid making its bytes depend on the current clock or mutable order details. If a new document is intended, give it a new revision key. Reusing an old key is not a way to replace an existing receipt. The [creation implementation](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/core/service/Service/FileUpload/Create.hs) distinguishes recovering a completed file from repairing missing bytes.
+
+## Recovery and durable storage
+
+For a controlled completion failure, request a second fresh document UUID with `holdCompletion = true`. The outbound action can create its retained file, but `RecordReceipt` rejects with `Receipt completion is held`. Confirm that result in the runtime's command output and that `ReceiptStatus.fileRef` is still empty. A missing query reference alone does not establish that creation succeeded.
+
+As the same owner, POST `/commands/release-receipt-completion` with `{"documentId":"SECOND_DOCUMENT_UUID"}`, replacing that value with the second job's UUID. This records the release without changing the deployed decision. Resubmit the original request with its original text. Its recorded job key recovers the retained file, and the now-eligible internal result records completion. Read the resulting reference and download the original bytes. Another owner must be unable to release or retry the job.
+
+An abandoned job can leave a retained file without a completed receipt record. Reconcile those jobs explicitly in the application or operational process. Pending-upload cleanup does not remove retained documents, and `createFile` adds no file-deletion API.
+
+For persistence across process restarts, keep both the blob directory and durable file metadata. The preceding guide's `InMemoryStateStore` loses its owner, reference, and creation-key records on restart. Persisting mug-shop events does not reconstruct those records, and keeping only the blob directory cannot recover the retry identity. Use the `PostgresStateStore` file backend for durable metadata, preserve its database and the blob directory together, and keep the application history containing the document references. Verify a restart by retrieving the same receipt and retrying the same job without creating a new request or deleting history.

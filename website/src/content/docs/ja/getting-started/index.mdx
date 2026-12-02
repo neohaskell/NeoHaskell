@@ -1,0 +1,74 @@
+---
+title: 必要に応じてAIエージェントを設定する
+description: エージェントの支援を使う場合に、スキルとプロジェクトのフレームワークリビジョンに対応するガイドを確認します。
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+prev: false
+next:
+  link: /ja/guides/ai-workflow/
+  label: エージェントと作業する
+---
+
+import SetupDiagram from '@components/learn/SetupDiagram.astro';
+
+この設定は任意です。AIエージェントなしで開発し、チュートリアルを進められます。支援を使う場合は、既存のCounterプロジェクトで`neo.json`があるルートディレクトリを開いてください。[プロジェクトのファイルを確認する](./project-files/)で開始時点の構成を確認できます。
+
+<a id="page-plan" />
+
+<SetupDiagram kind="agent" />
+
+## 作業用のスキルをインストールする <a id="install-agent-skills" />
+
+スキルはコーディングエージェントに作業手順を伝えるものです。[NeoHaskellのスキル集](https://github.com/neohaskell/skills)には開発と検証の手順があります。インストールしてもアプリケーションの動作は変わりません。Neo 0.18.0にはこのインストーラーがあります。プロジェクトのルートで実行します。
+
+```sh
+neo skills setup --tool codex --ci
+```
+
+対話なしでCodexを選択し、ネットワーク接続を使います。`--skill`で絞り込まなければ、関連リソースも含めて全体をインストールします。NeoはClaude Code、Kiro、Cursorにも対応しています。スキル集には[独自のインストール手順](https://github.com/neohaskell/skills#install)もあります。一つの方法を選んでください。
+
+`.agents/skills/neohaskell-feature-pipeline/SKILL.md`を開きます。冒頭のメタデータに次の名前があります。インストールしたスキルをバージョン管理に含め、後の更新は別の変更として確認してください。
+
+```yaml
+name: neohaskell-feature-pipeline
+```
+
+## フレームワークリビジョンのガイドを確認する <a id="prepare-your-environment" />
+
+生成された`AGENTS.md`を開き、次に`.neo/agent-guidance/active.md`を開きます。後者は、プロジェクトのフレームワークリビジョンに対応するAPIガイドへ案内します。ガイドが利用できる場合、メタデータに次の表示があります。
+
+```yaml
+status: ready
+```
+
+`source-sha`はフレームワークのコミットを示します。リンク先の索引を開きます。このリビジョンはスキル集のバージョンとは別です。Neoは`neo build`、`neo run`、`neo test`の際にガイドを同期します。利用できない場合、表示されたソースまたはネットワークの問題を修正し、`neo guidance retry`を実行して索引を再確認してください。再試行の成功はビルドの代わりにはなりません。
+
+## 範囲を絞った最初のタスクを伝える <a id="describe-a-first-task" />
+
+マグカップ店を作り始めるときに、次のタスクをエージェントに渡せます。設定中はCounterを変更しません。指定したワークフローは画面も対象にするため、範囲を明示します。
+
+```text wrap
+neohaskell-feature-pipelineをバックエンドの動作だけに使用する。
+顧客が指定した数量の陶器のマグカップを注文できるようにする。
+数量が正で、在庫が足りる場合だけ受け付ける。
+受理した注文をOrderPlacedとして記録し、在庫クエリを用意する。
+それ以外はOrderPlacedを記録せず、在庫も変えずに拒否する。
+受理、在庫不足、ゼロ、負の数量を確認する。
+支払い、配送、フロントエンドは対象に含めない。
+```
+
+## 結果の証拠を確認する <a id="check-the-result" />
+
+各ケースを独立して、指定した開始在庫で確認します。
+
+受理時は`OrderPlaced`を記録します。拒否時は`OrderPlaced`を記録せず、在庫も変わりません。
+
+| 開始在庫 | 数量 | 結果と終了在庫 |
+| --- | --- | --- |
+| 3個 | 1 | 受理、2個 |
+| 0個 | 1 | 拒否、0個 |
+| 3個 | 4 | 拒否、3個 |
+| 3個 | 0または負数 | 拒否、3個 |
+
+判断のコード、テスト、実際に観測したクエリの答えを確認します。これらのケースが店の約束を表しているかは、開発者が判断します。
