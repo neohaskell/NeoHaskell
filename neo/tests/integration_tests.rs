@@ -8,6 +8,17 @@ fn neo_cmd() -> Command {
 #[cfg(unix)]
 #[test]
 fn generate_project_keeps_nix_roots_across_commands_and_refresh_failures() {
+    check_project_nix_roots(true);
+}
+
+#[cfg(unix)]
+#[test]
+fn generate_project_reuses_nix_roots_without_git_metadata() {
+    check_project_nix_roots(false);
+}
+
+#[cfg(unix)]
+fn check_project_nix_roots(git_checkout: bool) {
     use fs2::FileExt;
     use std::{
         fs,
@@ -19,6 +30,16 @@ fn generate_project_keeps_nix_roots_across_commands_and_refresh_failures() {
 
     let temp = tempfile::tempdir().unwrap();
     let project = temp.path();
+    if git_checkout {
+        assert!(
+            std::process::Command::new("git")
+                .args(["init", "--quiet"])
+                .current_dir(project)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
     fs::create_dir(project.join("tools")).unwrap();
     fs::create_dir(project.join("src")).unwrap();
     fs::write(project.join("src/App.hs"), "module App where\n").unwrap();
@@ -32,18 +53,22 @@ fn generate_project_keeps_nix_roots_across_commands_and_refresh_failures() {
         &nix,
         r#"#!/bin/sh
 set -eu
+source="path:/nix/store/source-$REVISION"
+if [ -d .git ]; then source="$source?dir=group%20%26%20app"; fi
 case "$1" in
     --version) echo 'nix (test fixture)';;
     store) printf '%s\n' '{"url":"fixture"}' ;;
     flake)
         case "$2" in
-            prefetch) printf '{"storePath":"/nix/store/source-%s"}\n' "$REVISION" ;;
+            prefetch) printf '{"storePath":"/nix/store/source-%s","original":{"dir":"group & app"}}\n' "$REVISION" ;;
             lock) test -z "${OFFLINE:-}" ;;
             *) exit 2 ;;
         esac
         ;;
     eval)
-        if [ "$2" = --impure ]; then
+        if [ "${NEO_NIX_PROJECT_DIR:-}" ]; then
+            printf '/nix/store/source-%s\n' "$REVISION"
+        elif [ "$2" = --impure ]; then
             printf 'fixture-system\n'
         else
             test -z "${OFFLINE:-}"
@@ -58,12 +83,12 @@ case "$1" in
 
     build)
         test -z "${OFFLINE:-}"
-        test "$2 $3" = "path:/nix/store/source-$REVISION#neo-project-plan --out-link"
+        test "$2 $3" = "${source}#neo-project-plan --out-link"
         ln -s "$PWD/plan-$REVISION" "$4"
         ;;
     print-dev-env)
         test -z "${OFFLINE:-}"
-        test "$2 $3 $4" = "path:/nix/store/source-$REVISION --json --profile"
+        test "$2 $3 $4" = "$source --json --profile"
         ln -s "$PWD/shell-$REVISION" "$5-1-link"
         ln -s "$(basename "$5")-1-link" "$5"
         if [ "${INTERRUPT_REFRESH:-}" ]; then kill -TERM $$; fi

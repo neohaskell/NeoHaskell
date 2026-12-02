@@ -3,6 +3,7 @@ use crate::output::OutputMode;
 use crate::reconcile::ProjectLock;
 use fs2::FileExt;
 use miette::IntoDiagnostic;
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io;
@@ -17,11 +18,27 @@ const GENERATION_PREFIX: &str = "generation-";
 const SHELL: &str = "dev-shell";
 const PLAN: &str = "package-plan";
 const NIXPKGS: &str = "nixpkgs";
+const DIRECTORY_SNAPSHOT: &str = r#"
+    let root = builtins.getEnv "NEO_NIX_PROJECT_DIR";
+    in builtins.path {
+        path = /. + root;
+        name = "source";
+        filter = path: _: !builtins.elem (toString path) [
+            "${root}/.neo" "${root}/.direnv" "${root}/dist-newstyle"
+        ];
+    }
+"#;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FlakeSnapshot {
     store_path: String,
+    original: Option<FlakeReference>,
+}
+
+#[derive(Deserialize)]
+struct FlakeReference {
+    dir: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -63,9 +80,11 @@ impl ProjectEnvironment {
         })?;
         retire_generations(&roots, &current);
 
+        let git_checkout = gix::discover(&project).is_ok();
+        let source = snapshot(&project, git_checkout, None).await?;
         let mut inputs = EnvironmentInputs {
             project,
-            source: snapshot(None).await?,
+            source,
             system: nix_output(
                 "determining the Nix system",
                 &[
@@ -105,8 +124,13 @@ impl ProjectEnvironment {
                 NeoError::io_at("staging the project environment in", &roots, error)
             })?;
         let stage = staged.path();
-        inputs.source = snapshot(Some(&stage.join("project-source"))).await?;
-        let flake = format!("path:{}", inputs.source);
+        inputs.source = snapshot(
+            &inputs.project,
+            git_checkout,
+            Some(&stage.join("project-source")),
+        )
+        .await?;
+        let flake = &inputs.source;
         let plan = format!("{flake}#neo-project-plan");
         let nixpkgs_attr = format!("{flake}#.neoShellNixpkgs.{}", inputs.system);
         run_nix(
@@ -119,7 +143,7 @@ impl ProjectEnvironment {
         run_nix(
             "retaining the project development shell",
             Command::new("nix")
-                .args(["print-dev-env", &flake, "--json", "--profile"])
+                .args(["print-dev-env", flake, "--json", "--profile"])
                 .arg(stage.join(SHELL)),
         )
         .await?;
@@ -128,12 +152,10 @@ impl ProjectEnvironment {
             &["eval", "--raw", &nixpkgs_attr],
         )
         .await?;
-        run_nix(
+        retain_store_path(
             "retaining Nixpkgs for the development shell",
-            Command::new("nix-store")
-                .args(["--realise", "--add-root"])
-                .arg(stage.join(NIXPKGS))
-                .arg(nixpkgs),
+            &stage.join(NIXPKGS),
+            &nixpkgs,
         )
         .await?;
         let inputs_file = stage.join("inputs.json");
@@ -341,19 +363,54 @@ fn retire_generation(generation: &Path) {
     }
 }
 
-async fn snapshot(link: Option<&Path>) -> miette::Result<String> {
+async fn snapshot(
+    project: &Path,
+    git_checkout: bool,
+    link: Option<&Path>,
+) -> miette::Result<String> {
+    let operation = "reading the project's local flake source";
     let mut command = Command::new("nix");
+    if !git_checkout {
+        let path = capture_nix(
+            operation,
+            command
+                .args(["eval", "--impure", "--raw", "--expr", DIRECTORY_SNAPSHOT])
+                .env("NEO_NIX_PROJECT_DIR", project),
+        )
+        .await?;
+        if let Some(link) = link {
+            retain_store_path("retaining the project flake source", link, &path).await?;
+        }
+        return Ok(format!("path:{path}"));
+    }
+
     command.args(["flake", "prefetch", "--json", "."]);
     if let Some(link) = link {
         command.arg("--out-link").arg(link);
     }
-    let json = capture_nix("reading the project's local flake source", &mut command).await?;
+    let json = capture_nix(operation, &mut command).await?;
     let snapshot: FlakeSnapshot = serde_json::from_str(&json).into_diagnostic()?;
-    Ok(snapshot.store_path)
+    let mut source = format!("path:{}", snapshot.store_path);
+    if let Some(dir) = snapshot.original.and_then(|reference| reference.dir) {
+        source.push_str("?dir=");
+        source.push_str(&utf8_percent_encode(&dir, NON_ALPHANUMERIC).to_string());
+    }
+    Ok(source)
 }
 
 async fn nix_output(operation: &str, args: &[&str]) -> miette::Result<String> {
     capture_nix(operation, Command::new("nix").args(args)).await
+}
+
+async fn retain_store_path(operation: &str, link: &Path, path: &str) -> miette::Result<()> {
+    run_nix(
+        operation,
+        Command::new("nix-store")
+            .args(["--realise", "--add-root"])
+            .arg(link)
+            .arg(path),
+    )
+    .await
 }
 
 async fn capture_nix(operation: &str, command: &mut Command) -> miette::Result<String> {

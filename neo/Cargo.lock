@@ -2772,6 +2772,7 @@ dependencies = [
  "nodejs-semver",
  "notify",
  "nucleo",
+ "percent-encoding",
  "predicates",
  "ratatui",
  "regex",

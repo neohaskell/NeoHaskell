@@ -74,6 +74,7 @@ tempfile = "3"
 gix = { version = "0.83", default-features = false, features = ["basic", "index", "sha1"] }
 fs2 = "0.4"
 libc = "0.2"
+percent-encoding = "2"
 
 # JSON Schema validation (used by `neo ide` to validate `event-model.json`)
 jsonschema = { version = "0.30", default-features = false }
