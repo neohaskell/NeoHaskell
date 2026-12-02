@@ -130,7 +130,7 @@ decide :: Uuid -> IncrementCounter -> Maybe CounterEntity
 
 The first UUID is the tenant identity; the returned UUID identifies the counter within that tenant. `RequestContext` remains the final input. With no `MultiTenancy` alias, the generated instance uses the ordinary signatures shown earlier. The public type families `GetEntityIdFunction` and `DecideFunction` select these shapes from `IsMultiTenant`.
 
-When reviewing an agent's command change, trace the selected entity, each decision branch and the permitted transports together. Preserve deployed command definitions and their implementations. A new policy belongs to a separately named command and feature, as in [Add a feature safely](/tutorial/change-safely/).
+When reviewing a command change, trace the selected entity, each decision branch and the permitted transports together. Preserve deployed command definitions and their implementations. A new policy belongs to a separately named command and feature, as in [Add a feature safely](/tutorial/change-safely/).
 
 <style>{`
 .sl-markdown-content table:first-of-type td:first-child code { white-space: nowrap; }

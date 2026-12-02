@@ -8,6 +8,8 @@ prev: true
 next: true
 ---
 
+import { Code } from '@astrojs/starlight/components';
+import tutorialPatch from '../../../../examples/tutorial/04-http-orders.patch?raw';
 import TutorialMechanisms from '@components/learn/TutorialMechanisms.astro';
 
 The mug shop can already decide whether to accept an order and maintain its stock query. To use that behavior from a browser, we need an HTTP entry point for its commands. We'll open a shop with three mugs, place orders against the running application, and read the stock after both acceptance and rejection.
@@ -20,13 +22,27 @@ We are still preparing this shop for its first deployment, so its transport decl
 
 ## The HTTP entry points
 
-A transport is an interface through which a caller reaches application behavior. The starter already runs the Web transport, which serves HTTP. Each command also declares which transports may expose it. Give your agent this task from the project root:
+A transport is an interface through which a caller reaches application behavior. The starter already runs the Web transport, which serves HTTP. Each command also declares which transports may expose it.
 
-```text wrap
-Follow the project's active NeoHaskell guidance. Expose OpenShop and PlaceOrder through WebTransport, replacing their InternalTransport declarations and imports. Preserve the decisions, events, stock query, existing Shop Feature and App composition, and working Counter routes. Keep opening stock at three.
+In both `src/Shop/Commands/OpenShop.hs` and `src/Shop/Commands/PlaceOrder.hs`, replace `Service.Transport.Internal (InternalTransport)` with `Service.Transport.Web (WebTransport)`. Replace the `TransportsOf` type-list member `InternalTransport` with `WebTransport`. The patch makes exactly those source edits and adds the complete `tests/integration/http-orders.hurl` scenario. Preserve the existing App registration.
 
-Run neo test. Add a live HTTP scenario that opens a shop, waits for stock 3, orders one mug and waits for 2, then orders the remaining two and waits for 0. Check Sold out on the next order and Shop not found for an unopened UUID. Both rejections must leave stock unchanged. Keep the existing history checks. Use bounded retries for asynchronous query reads.
+<a href="/examples/tutorial/04-http-orders.patch" download>Download 04-http-orders.patch</a> and save it in the project root. Inspect the complete patch below, then apply it from that directory.
+
+```sh
+git apply --check 04-http-orders.patch
+git apply 04-http-orders.patch
+git add src tests
+neo test
 ```
+
+`git add src tests` makes the new source visible to the Git-based Nix project. It stages the files without committing them. `git apply --check` checks the expected starting files without changing them. If it reports a mismatch, compare the named file with the preceding lesson before applying the patch. Keep your dependency pin and unrelated changes.
+
+<details>
+<summary>Complete transport edits and live HTTP scenario</summary>
+
+<Code code={tutorialPatch} lang="diff" />
+
+</details>
 
 In `src/Shop/Commands/PlaceOrder.hs`, inspect this declaration before `command ''PlaceOrder`:
 
@@ -137,3 +153,5 @@ For the other rejection, change `entityId` in the order body to `a16f8cc5-cb54-4
 ```
 
 The first UUID names an existing shop with no mugs left. The second names no shop at all. These are different decisions even though both reject the command. Reading the original shop's stock still returns zero; reading the unopened UUID returns 404 because it has no query row.
+
+The Hurl scenario repeats these requests using its own fixed shop UUID. `neo test` starts the app for the HTTP checks, so stop a manually running copy before running it. The fixture checks duplicate opening too. Only query reads have retries, limited to ten retries at 200 milliseconds. Command requests run once.

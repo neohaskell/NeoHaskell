@@ -1,0 +1,345 @@
+diff --git a/src/Shop/Commands/PlaceOnlineOrder.hs b/src/Shop/Commands/PlaceOnlineOrder.hs
+new file mode 100644
+--- /dev/null
++++ b/src/Shop/Commands/PlaceOnlineOrder.hs
+@@ -0,0 +1,41 @@
++-- | Keep the final mug for in-person sales. Register in Shop.OnlineFeature.
++module Shop.Commands.PlaceOnlineOrder (PlaceOnlineOrder (..), canAccess, getEntityId, decide) where
++
++import Core
++import Decider qualified
++import Service.AccessControl (AccessError, UserClaims, publicAccess)
++import Service.Auth (RequestContext)
++import Service.Command.Core (TransportsOf)
++import Service.CommandExecutor.TH (command)
++import Service.Transport.Web (WebTransport)
++import Shop.Core
++import Shop.Events.OrderPlaced qualified as OrderPlaced
++
++data PlaceOnlineOrder = PlaceOnlineOrder {
++  entityId :: Uuid
++}
++
++canAccess :: Maybe UserClaims -> Maybe AccessError
++canAccess = publicAccess
++
++getEntityId :: PlaceOnlineOrder -> Maybe Uuid
++getEntityId cmd = Just cmd.entityId
++
++decide :: PlaceOnlineOrder -> Maybe ShopEntity -> RequestContext -> Decision ShopEvent
++decide _cmd entity _ctx = case entity of
++  Nothing -> Decider.reject "Shop not found"
++  Just shop ->
++    if shop.availableMugs <= 0
++      then Decider.reject "Sold out"
++      else if shop.availableMugs > 1
++        then Decider.acceptExisting [
++          OrderPlaced OrderPlaced.Event {
++            entityId = shop.shopId
++          }
++        ]
++        else Decider.reject "Reserved for in-person sales"
++
++type instance EntityOf PlaceOnlineOrder = ShopEntity
++type instance TransportsOf PlaceOnlineOrder = '[WebTransport]
++
++command ''PlaceOnlineOrder
+diff --git a/src/Shop/OnlineFeature.hs b/src/Shop/OnlineFeature.hs
+new file mode 100644
+--- /dev/null
++++ b/src/Shop/OnlineFeature.hs
+@@ -0,0 +1,15 @@
++-- | Add online ordering beside the deployed shop flow. Register onlineShopFlow in App.
++module Shop.OnlineFeature (onlineShopFlow) where
++
++import Service.EventModel
++import Shop.Commands.PlaceOnlineOrder (PlaceOnlineOrder)
++import Shop.Core (ShopEntity)
++import Shop.Events.OrderPlaced qualified as OrderPlaced
++
++onlineShopFlow :: FeatureAction
++onlineShopFlow = feature "Online mug shop" do
++  chapter "Online ordering" do
++    slice "Place an online order" do
++      entity @ShopEntity do
++        command @PlaceOnlineOrder do
++          produces @OrderPlaced.Event
+diff --git a/src/App.hs b/src/App.hs
+--- a/src/App.hs
++++ b/src/App.hs
+@@ -9,6 +9,7 @@
+ import Starter.Config (StarterConfig (..))
+ import Starter.Counter.Feature (counterFlow)
+ import Shop.Feature (shopFlow)
++import Shop.OnlineFeature (onlineShopFlow)
+
+
+ -- To switch to Postgres, see the commented block below.
+@@ -38,6 +39,7 @@
+   EventModel.features do
+     counterFlow
+     shopFlow
++    onlineShopFlow
+
+
+ -- | Postgres event store factory. Uncomment once the Postgres fields exist on
+diff --git a/tests/Shop/PlaceOnlineOrderDecisionSpec.hs b/tests/Shop/PlaceOnlineOrderDecisionSpec.hs
+new file mode 100644
+--- /dev/null
++++ b/tests/Shop/PlaceOnlineOrderDecisionSpec.hs
+@@ -0,0 +1,51 @@
++-- | Check order proposals at the stock boundary without storing any events.
++module Shop.PlaceOnlineOrderDecisionSpec (spec) where
++
++import Core
++import Array qualified
++import Decider qualified
++import Json qualified
++import Service.Auth qualified as Auth
++import Service.Command.Core (DecisionContext (..))
++import Shop.Commands.PlaceOnlineOrder (PlaceOnlineOrder (..), decide)
++import Shop.Core
++import Shop.Events.OrderPlaced qualified as OrderPlaced
++import Test
++import Uuid qualified
++
++runTestDecision :: Decision event -> Task Text (CommandResult event)
++runTestDecision decision = do
++  let context = DecisionContext {genUuid = Uuid.generate}
++  Decider.runDecision context decision
++
++expectAccepted :: Int -> Task Text Unit
++expectAccepted stock = do
++  let shop = ShopEntity {shopId = Uuid.nil, availableMugs = stock}
++  result <- runTestDecision (decide (PlaceOnlineOrder Uuid.nil) (Just shop) Auth.emptyContext)
++  case result of
++    RejectCommand reason -> fail reason
++    AcceptCommand insertion events -> do
++      insertion |> shouldBe ExistingStream
++      Array.map Json.encode events |> shouldBe [Json.encode (OrderPlaced OrderPlaced.Event {entityId = Uuid.nil})]
++
++spec :: Spec Unit
++spec = describe "PlaceOnlineOrder decisions" do
++  it "accepts one exact order at stock three" \_ -> expectAccepted 3
++  it "accepts stock two" \_ -> expectAccepted 2
++  it "rejects the reserved mug at stock one" \_ -> do
++    let shop = ShopEntity {shopId = Uuid.nil, availableMugs = 1}
++    result <- runTestDecision (decide (PlaceOnlineOrder Uuid.nil) (Just shop) Auth.emptyContext)
++    case result of
++      RejectCommand reason -> reason |> shouldBe "Reserved for in-person sales"
++      AcceptCommand _ _ -> fail "Expected reserve rejection"
++  it "rejects zero stock" \_ -> do
++    let shop = ShopEntity {shopId = Uuid.nil, availableMugs = 0}
++    result <- runTestDecision (decide (PlaceOnlineOrder Uuid.nil) (Just shop) Auth.emptyContext)
++    case result of
++      RejectCommand reason -> reason |> shouldBe "Sold out"
++      AcceptCommand _ _ -> fail "Expected sold-out rejection"
++  it "rejects an unopened shop" \_ -> do
++    result <- runTestDecision (decide (PlaceOnlineOrder Uuid.nil) Nothing Auth.emptyContext)
++    case result of
++      RejectCommand reason -> reason |> shouldBe "Shop not found"
++      AcceptCommand _ _ -> fail "Expected missing-shop rejection"
+diff --git a/tests/Shop/PlaceOnlineOrderSpec.hs b/tests/Shop/PlaceOnlineOrderSpec.hs
+new file mode 100644
+--- /dev/null
++++ b/tests/Shop/PlaceOnlineOrderSpec.hs
+@@ -0,0 +1,38 @@
++-- | Prove online rejection preserves history while the deployed route accepts the last mug.
++module Shop.PlaceOnlineOrderSpec (spec) where
++
++import Core
++import Service.Auth qualified as Auth
++import Service.CommandExecutor.Core qualified as Executor
++import Service.CommandExecutor.CommandExecutionFailure qualified as Failure
++import Shop.Commands.OpenShop (OpenShop (..))
++import Shop.Commands.PlaceOrder (PlaceOrder (..))
++import Shop.Commands.PlaceOnlineOrder (PlaceOnlineOrder (..))
++import Shop.Context
++import Task qualified
++import Test
++
++spec :: Spec Unit
++spec = describe "Online and deployed order commands" do
++  it "reserves one mug online and leaves the deployed decision intact" \_ -> withShop \ctx -> do
++    opened <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) (OpenShop ctx.shopId)
++      |> Task.mapError Failure.message
++    requireAccepted opened
++    first <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) (PlaceOnlineOrder ctx.shopId)
++      |> Task.mapError Failure.message
++    requireAccepted first
++    second <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) (PlaceOnlineOrder ctx.shopId)
++      |> Task.mapError Failure.message
++    requireAccepted second
++    saved <- history ctx
++    reserved <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) (PlaceOnlineOrder ctx.shopId)
++      |> Task.mapError Failure.message
++    requireRejected "Reserved for in-person sales" reserved
++    after <- history ctx
++    after |> shouldBe saved
++    old <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) (PlaceOrder ctx.shopId)
++      |> Task.mapError Failure.message
++    requireAccepted old
++    empty <- Executor.execute (dependencies ctx) (Executor.FromRequest Auth.emptyContext) (PlaceOnlineOrder ctx.shopId)
++      |> Task.mapError Failure.message
++    requireRejected "Sold out" empty
+diff --git a/tests/integration/online-orders.hurl b/tests/integration/online-orders.hurl
+new file mode 100644
+--- /dev/null
++++ b/tests/integration/online-orders.hurl
+@@ -0,0 +1,135 @@
++POST http://localhost:8080/commands/open-shop
++Content-Type: application/json
++{"entityId":"91f8e98f-bf30-4c8f-a01a-7535d999b001"}
++HTTP 200
++[Asserts]
++jsonpath "$.tag" == "Accepted"
++jsonpath "$.entityId" == "91f8e98f-bf30-4c8f-a01a-7535d999b001"
++
++GET http://localhost:8080/queries/available-stock/91f8e98f-bf30-4c8f-a01a-7535d999b001
++[Options]
++retry: 10
++retry-interval: 200
++HTTP 200
++[Asserts]
++jsonpath "$.shopId" == "91f8e98f-bf30-4c8f-a01a-7535d999b001"
++jsonpath "$.availableMugs" == 3
++
++POST http://localhost:8080/commands/place-online-order
++Content-Type: application/json
++{"entityId":"91f8e98f-bf30-4c8f-a01a-7535d999b001"}
++HTTP 200
++[Asserts]
++jsonpath "$.tag" == "Accepted"
++jsonpath "$.entityId" == "91f8e98f-bf30-4c8f-a01a-7535d999b001"
++
++GET http://localhost:8080/queries/available-stock/91f8e98f-bf30-4c8f-a01a-7535d999b001
++[Options]
++retry: 10
++retry-interval: 200
++HTTP 200
++[Asserts]
++jsonpath "$.shopId" == "91f8e98f-bf30-4c8f-a01a-7535d999b001"
++jsonpath "$.availableMugs" == 2
++
++POST http://localhost:8080/commands/place-online-order
++Content-Type: application/json
++{"entityId":"91f8e98f-bf30-4c8f-a01a-7535d999b001"}
++HTTP 200
++[Asserts]
++jsonpath "$.tag" == "Accepted"
++jsonpath "$.entityId" == "91f8e98f-bf30-4c8f-a01a-7535d999b001"
++
++GET http://localhost:8080/queries/available-stock/91f8e98f-bf30-4c8f-a01a-7535d999b001
++[Options]
++retry: 10
++retry-interval: 200
++HTTP 200
++[Asserts]
++jsonpath "$.shopId" == "91f8e98f-bf30-4c8f-a01a-7535d999b001"
++jsonpath "$.availableMugs" == 1
++
++POST http://localhost:8080/commands/place-online-order
++Content-Type: application/json
++{"entityId":"91f8e98f-bf30-4c8f-a01a-7535d999b001"}
++HTTP 400
++[Asserts]
++jsonpath "$.tag" == "Rejected"
++jsonpath "$.reason" == "Reserved for in-person sales"
++
++GET http://localhost:8080/queries/available-stock/91f8e98f-bf30-4c8f-a01a-7535d999b001
++[Options]
++retry: 10
++retry-interval: 200
++HTTP 200
++[Asserts]
++jsonpath "$.shopId" == "91f8e98f-bf30-4c8f-a01a-7535d999b001"
++jsonpath "$.availableMugs" == 1
++
++POST http://localhost:8080/commands/place-online-order
++Content-Type: application/json
++{"entityId":"91f8e98f-bf30-4c8f-a01a-7535d999b001"}
++HTTP 400
++[Asserts]
++jsonpath "$.tag" == "Rejected"
++jsonpath "$.reason" == "Reserved for in-person sales"
++
++GET http://localhost:8080/queries/available-stock/91f8e98f-bf30-4c8f-a01a-7535d999b001
++[Options]
++retry: 10
++retry-interval: 200
++HTTP 200
++[Asserts]
++jsonpath "$.shopId" == "91f8e98f-bf30-4c8f-a01a-7535d999b001"
++jsonpath "$.availableMugs" == 1
++
++POST http://localhost:8080/commands/open-shop
++Content-Type: application/json
++{"entityId":"91f8e98f-bf30-4c8f-a01a-7535d999b002"}
++HTTP 200
++[Asserts]
++jsonpath "$.tag" == "Accepted"
++jsonpath "$.entityId" == "91f8e98f-bf30-4c8f-a01a-7535d999b002"
++
++POST http://localhost:8080/commands/place-order
++Content-Type: application/json
++{"entityId":"91f8e98f-bf30-4c8f-a01a-7535d999b002"}
++HTTP 200
++[Asserts]
++jsonpath "$.tag" == "Accepted"
++jsonpath "$.entityId" == "91f8e98f-bf30-4c8f-a01a-7535d999b002"
++
++POST http://localhost:8080/commands/place-order
++Content-Type: application/json
++{"entityId":"91f8e98f-bf30-4c8f-a01a-7535d999b002"}
++HTTP 200
++[Asserts]
++jsonpath "$.tag" == "Accepted"
++jsonpath "$.entityId" == "91f8e98f-bf30-4c8f-a01a-7535d999b002"
++
++GET http://localhost:8080/queries/available-stock/91f8e98f-bf30-4c8f-a01a-7535d999b002
++[Options]
++retry: 10
++retry-interval: 200
++HTTP 200
++[Asserts]
++jsonpath "$.shopId" == "91f8e98f-bf30-4c8f-a01a-7535d999b002"
++jsonpath "$.availableMugs" == 1
++
++POST http://localhost:8080/commands/place-order
++Content-Type: application/json
++{"entityId":"91f8e98f-bf30-4c8f-a01a-7535d999b002"}
++HTTP 200
++[Asserts]
++jsonpath "$.tag" == "Accepted"
++jsonpath "$.entityId" == "91f8e98f-bf30-4c8f-a01a-7535d999b002"
++
++GET http://localhost:8080/queries/available-stock/91f8e98f-bf30-4c8f-a01a-7535d999b002
++[Options]
++retry: 10
++retry-interval: 200
++HTTP 200
++[Asserts]
++jsonpath "$.shopId" == "91f8e98f-bf30-4c8f-a01a-7535d999b002"
++jsonpath "$.availableMugs" == 0
++
+diff --git a/tests/Spec.hs b/tests/Spec.hs
+--- a/tests/Spec.hs
++++ b/tests/Spec.hs
+@@ -7,6 +7,8 @@
+ import Property.CounterReplaySpec qualified
+ import Shop.AvailableStockSpec qualified
+ import Shop.OpenShopSpec qualified
++import Shop.PlaceOnlineOrderDecisionSpec qualified
++import Shop.PlaceOnlineOrderSpec qualified
+ import Shop.PlaceOrderDecisionSpec qualified
+ import Shop.PlaceOrderSpec qualified
+ import Shop.ShopStockSpec qualified
+@@ -17,6 +19,8 @@
+   Property.CounterReplaySpec.spec
+   Shop.AvailableStockSpec.spec
+   Shop.OpenShopSpec.spec
++  Shop.PlaceOnlineOrderDecisionSpec.spec
++  Shop.PlaceOnlineOrderSpec.spec
+   Shop.PlaceOrderDecisionSpec.spec
+   Shop.PlaceOrderSpec.spec
+   Shop.ShopStockSpec.spec

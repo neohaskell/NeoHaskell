@@ -29,7 +29,7 @@ A checkout receives text, but an order needs a number. `Text.toInt` can recogniz
 
 <ScalarFlow />
 
-Even a parsed negative number is still an `Int`. The order decision must separately require a positive quantity and sufficient stock. When reviewing an agent's checkout code, inspect both the conversion failure and the business check; successful parsing only establishes the number's representation.
+Even a parsed negative number is still an `Int`. The order decision must separately require a positive quantity and sufficient stock. When reviewing checkout code, inspect both the conversion failure and the business check; successful parsing only establishes the number's representation.
 
 These signatures show the direction and possible absence of each conversion. They describe library functions, rather than definitions to add to the application:
 

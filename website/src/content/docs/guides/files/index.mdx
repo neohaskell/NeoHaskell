@@ -81,7 +81,7 @@ For an authenticated application, send the uploader's bearer token on both reque
 
 Wait more than 120 seconds after the upload, keeping the application running, then repeat its download. An expired pending reference returns HTTP 404 with `File expired`. The bytes may still exist in the blob directory, but their presence does not override the expiry check.
 
-A confirmed attachment is a different lifecycle state: it no longer has the pending-upload expiry. The current command pipeline does not automatically resolve or confirm a `FileRef` supplied in a command. Adding a field containing the reference therefore does not turn this temporary upload into a permanent order attachment. Keep that distinction when asking your agent to add document behavior; accepting an order must not promise that a pending upload will remain downloadable.
+A confirmed attachment is a different lifecycle state: it no longer has the pending-upload expiry. The current command pipeline does not automatically resolve or confirm a `FileRef` supplied in a command. Adding a field containing the reference therefore does not turn this temporary upload into a permanent order attachment. Keep that distinction when adding document behavior; accepting an order must not promise that a pending upload will remain downloadable.
 
 The [file lifecycle implementation](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/core/service/Service/FileUpload/Lifecycle.hs) separates pending, confirmed, retained, and deleted files. Server-created retained documents have their own creation operation and retry contract. They are a different path from uploading a customer document.
 

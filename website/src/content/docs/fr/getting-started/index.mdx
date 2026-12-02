@@ -1,74 +1,74 @@
 ---
-title: Configurer votre agent
-description: Préparez votre environnement de développement, installez les compétences NeoHaskell pour les agents et construisez un premier comportement que vous pourrez vérifier.
+title: Configurer un agent IA facultatif
+description: Installez les skills et vérifiez le guide de la révision du framework si vous souhaitez utiliser un agent.
 tableOfContents:
   minHeadingLevel: 2
   maxHeadingLevel: 2
-prev: true
-next: false
+prev: false
+next:
+  link: /fr/guides/ai-workflow/
+  label: Travailler avec un agent
 ---
 
-<p class="docs-lead">Préparez votre environnement et confiez à votre agent d’IA une première tâche clairement délimitée.</p>
+import SetupDiagram from '@components/learn/SetupDiagram.astro';
 
-Commencez par [Le travail derrière le code](../introduction/) si les commandes, les décisions, les événements et les requêtes sont nouveaux pour vous. Ce guide reprend le même exemple de boutique : accepter une commande lorsque le stock est disponible et la rejeter lorsque la boutique est en rupture de stock.
+Cette configuration est facultative. Vous pouvez développer l'application et suivre le tutoriel sans agent IA. Si vous souhaitez cette aide, ouvrez la racine du projet Counter existant contenant `neo.json`. [Explorer les fichiers du projet](./project-files/) présente le point de départ.
 
-## Préparer votre environnement <a id="prepare-your-environment" />
+<a id="page-plan" />
 
-La **CLI Neo** crée, compile, exécute et teste une application. Ses [prérequis et instructions d’installation](https://github.com/neohaskell/NeoHaskell/blob/cacc8069070721539ae0aac53286ce9492e906a5/neo/README.md#prerequisites) indiquent Nix et Git ; l’installation depuis les sources documentée utilise aussi Cargo de Rust. Suivez le [guide de création et d’exécution d’un projet](https://github.com/neohaskell/NeoHaskell/blob/cacc8069070721539ae0aac53286ce9492e906a5/docs/agent/project-and-cli.md#create-and-run-an-application) pour créer le dépôt de votre application avant d’installer les compétences pour agents.
+<SetupDiagram kind="agent" />
 
-Pour examiner d’abord l’application Counter, lisez les [prérequis et le guide de démarrage rapide du projet de départ](https://github.com/neohaskell/NeoHaskell/blob/cacc8069070721539ae0aac53286ce9492e906a5/neo/starter/README.md#requirements). Son magasin d’événements est en mémoire par défaut : les événements enregistrés disparaissent à l’arrêt du processus. Le [guide du stockage](https://github.com/neohaskell/NeoHaskell/blob/cacc8069070721539ae0aac53286ce9492e906a5/docs/agent/storage.md) explique les options de stockage persistant.
+## Installer les skills de travail <a id="install-agent-skills" />
 
-Ces liens décrivent la révision du framework examinée. Suivez les instructions correspondant à la version figée dans votre application. Le programme d’installation des compétences pour agents nécessite séparément **Node.js 22.20 ou une version ultérieure**.
+Les skills donnent des instructions de travail à un agent de programmation. La [collection NeoHaskell](https://github.com/neohaskell/skills) couvre le développement et la vérification des changements. Leur installation ne modifie pas le comportement de votre application. Neo 0.18.0 fournit cet installateur. Exécutez-le depuis la racine du projet.
 
-Avant de continuer, ouvrez le dépôt de votre application et préparez votre agent de programmation à y travailler. La collection actuelle de compétences prend en charge **Claude Code** et **Codex**.
-
-## Installer les compétences pour agents <a id="install-agent-skills" />
-
-Les compétences NeoHaskell fournissent à votre agent de programmation des conseils adaptés au projet. Exécutez cette commande depuis la racine Git de votre application :
-
-```sh title="Terminal" wrap
-npx skills add neohaskell/skills --skill '*'
+```sh
+neo skills setup --tool codex --ci
 ```
 
-Le programme d’installation vous demande quel agent et quelle portée d’installation utiliser. Choisissez la collection complète pour que les compétences et ressources associées soient disponibles ensemble. Conservez les fichiers installés et le fichier de verrouillage dans votre projet.
+Il sélectionne Codex sans questions, nécessite une connexion réseau et installe toute la collection avec ses ressources sans filtre `--skill`. Neo prend aussi en charge Claude Code, Kiro et Cursor. La collection propose [ses propres instructions](https://github.com/neohaskell/skills#install). Choisissez une seule méthode.
 
-La commande et les prérequis du programme d’installation proviennent du [fichier README des compétences NeoHaskell](https://github.com/neohaskell/skills/blob/0ff0872d554e79d955f4c92f9b905056b908e9ae/README.md), vérifié le 9 novembre 2026. Consultez les [instructions d’installation actuelles](https://github.com/neohaskell/skills#readme) pour connaître les mises à jour.
+Ouvrez `.agents/skills/neohaskell-feature-pipeline/SKILL.md`. Ses métadonnées contiennent ce nom. Conservez les skills installées dans le contrôle de version et examinez leurs mises à jour séparément.
 
-## Décrire une première tâche <a id="describe-a-first-task" />
-
-Indiquez à l’agent le comportement attendu, y compris ce qui doit se passer si la commande ne peut pas être acceptée. Vous pouvez utiliser cette tâche pour l’exemple de la boutique :
-
-```text title="Exemple de tâche pour votre agent" wrap
-Permets à un client de commander une tasse en céramique.
-
-Accepte la commande uniquement si la quantité est positive et si le stock est suffisant.
-
-Enregistre une commande acceptée sous la forme OrderPlaced et fournis une requête pour le stock restant.
-
-Si le stock est insuffisant, rejette la commande sans enregistrer d’événement de commande acceptée.
-
-Vérifie les résultats acceptés et rejetés.
+```yaml
+name: neohaskell-feature-pipeline
 ```
 
-Commencez par ce seul comportement. Ajoutez les paiements, l’expédition et les autres conditions dans des modifications distinctes, une fois que vous pourrez vérifier le premier résultat.
+## Vérifier le guide de la révision du framework <a id="prepare-your-environment" />
 
-## Vérifier le résultat <a id="check-the-result" />
+Ouvrez le fichier généré `AGENTS.md`, puis `.neo/agent-guidance/active.md`. Ce dernier donne accès au guide des API de la révision du framework du projet. Lorsque le guide est disponible, ses métadonnées indiquent ce qui suit.
 
-Demandez à l’agent de montrer une commande acceptée et une commande rejetée. Pour chaque cas, partez du stock indiqué ci-dessous et comparez le résultat au modèle.
+```yaml
+status: ready
+```
 
-| Stock initial | Commande | Événement attendu | Stock ensuite |
-| --- | --- | --- | --- |
-| 3 tasses | Commander 1 tasse | `OrderPlaced` | 2 tasses |
-| 0 tasse | Commander 1 tasse | Aucun événement de commande acceptée | 0 tasse |
+Le champ `source-sha` identifie le commit du framework. Ouvrez l'index lié. Cette révision est indépendante de la version des skills. Neo synchronise le guide pendant `neo build`, `neo run` et `neo test`. Si le guide est indisponible, corrigez le problème de source ou de réseau indiqué, exécutez `neo guidance retry`, puis vérifiez de nouveau l'index. Une nouvelle tentative réussie ne remplace pas une compilation.
 
-Vérifiez aussi que les quantités nulles ou négatives sont rejetées. Les contrôles techniques aident à repérer les erreurs d’implémentation ; c’est à vous de décider si le comportement correspond à celui attendu de votre application.
+## Décrire une première tâche limitée <a id="describe-a-first-task" />
 
-Si le résultat est inattendu, décrivez la différence à l’agent avec le même vocabulaire : la commande, la décision, l’événement et la requête. Vous indiquerez ainsi précisément quel comportement corriger.
+Vous pouvez donner cette tâche à l'agent lorsque vous commencez la boutique de mugs. Ne modifiez pas Counter pendant la configuration. Le workflow nommé inclut aussi l'interface, ce qui explique la limite explicite.
 
-<section class="docs-plan" data-pagefind-ignore>
+```text wrap
+Utilise neohaskell-feature-pipeline uniquement pour le comportement du backend.
+Permets à un client de commander une quantité de mugs en céramique.
+Accepte uniquement les quantités positives si le stock suffit.
+Enregistre les commandes acceptées comme OrderPlaced et fournis une requête de stock.
+Refuse les autres quantités sans OrderPlaced ni modification du stock.
+Vérifie l'acceptation, le stock insuffisant, zéro et les quantités négatives.
+Exclus les paiements, la livraison et le frontend.
+```
 
-## Plan de page <a id="page-plan" />
+## Vérifier les preuves du résultat <a id="check-the-result" />
 
-Cette page conservera ses conseils existants sur l’installation de l’agent, la tâche de la boutique et les vérifications des résultats acceptés ou rejetés, tout en reliant la préparation de l’environnement et les premières étapes à des pages dédiées. Elle distinguera les compétences de flux de travail commun des conseils adaptés à la révision du framework de l’application, expliquera les choix d’agent pris en charge pour la version de la CLI documentée et vérifiera les instructions installées dans le projet. La première demande restera assez limitée pour que le lecteur puisse en juger avant d’aborder le tutoriel de l’application.
+Vérifiez chaque cas indépendamment avec le stock initial indiqué.
 
-</section>
+Une acceptation enregistre `OrderPlaced`. Un refus n'enregistre aucun `OrderPlaced` et ne change pas le stock.
+
+| Stock initial | Quantité | Résultat et stock final |
+| --- | --- | --- |
+| 3 mugs | 1 | Acceptation, 2 mugs |
+| 0 mug | 1 | Refus, 0 mug |
+| 3 mugs | 4 | Refus, 3 mugs |
+| 3 mugs | 0 ou négative | Refus, 3 mugs |
+
+Demandez à voir la décision, ses tests et les réponses observées de la requête. Vous décidez si ces cas expriment la promesse de la boutique.

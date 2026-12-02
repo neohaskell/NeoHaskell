@@ -2,7 +2,11 @@
 
 @font-face { font-family: Sansation; src: url('/fonts/sansation.woff2') format('woff2'); font-weight: 400; font-display: swap; }
 @font-face { font-family: Manrope; src: url('/fonts/manrope.woff2') format('woff2'); font-weight: 400 800; font-display: swap; }
-@font-face { font-family: Pixelify; src: url('/fonts/pixelify-sans.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'WindSong'; src: url('/fonts/windsong-headline.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Great Vibes'; src: url('/fonts/greatvibes-headline.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Yuji Mai'; src: url('/fonts/yujimai-headline.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Ma Shan Zheng'; src: url('/fonts/mashanzheng-headline.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Noto Serif Armenian'; src: url('/fonts/notoserifarmenian-headline.woff2') format('woff2'); font-display: swap; }
 :root {
   color-scheme: dark;
   --ground: #1c062d;
@@ -65,11 +69,12 @@ p { color: var(--muted); }
 .moon-icon { display: none; }
 :root[data-theme=light] .moon-icon { display: block; }
 :root[data-theme=light] .sun-icon { display: none; }
-.primary-link { display: inline-flex; align-items: center; justify-content: center; gap: 24px; min-height: 52px; padding: 12px 20px; border-radius: 8px; background: var(--action-face); color: var(--action-ink); font-size: 18px; font-weight: 500; text-decoration: none; line-height: 1.5; transition: background-color 160ms var(--ease); }
+.primary-link, .secondary-link { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 12px 20px; border-radius: 8px; font-size: 18px; font-weight: 500; text-decoration: none; line-height: 1.5; transition: background-color 160ms var(--ease); }
+.primary-link { gap: 24px; background: var(--action-face); color: var(--action-ink); }
 .primary-link:hover { background: color-mix(in srgb, var(--action-face) 90%, var(--action-ink)); }
 .primary-link svg, .text-link svg { width: 18px; height: 18px; flex-shrink: 0; }
-.secondary-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 16px; text-decoration-color: var(--line); }
-.secondary-link:hover { color: var(--accent); }
+.secondary-link { border: 1px solid var(--line); background: var(--field); color: var(--ink); }
+.secondary-link:hover { background: color-mix(in srgb, var(--field) 90%, var(--ink)); }
 .text-link { display: inline-flex; gap: 12px; align-items: center; color: var(--accent); font-size: 18px; font-weight: 500; text-decoration: none; min-height: 44px; }
 .text-link:hover { text-decoration: underline; }
 .feature-icon { flex-shrink: 0; }
@@ -78,7 +83,6 @@ p { color: var(--muted); }
 .opening { --hero-gutter: max(clamp(24px, 4.5vw, 72px), calc((100vw - 1392px) / 2)); position: relative; isolation: isolate; width: 100vw; margin-inline: calc(50% - 50vw); min-height: 760px; overflow: clip; padding: 72px var(--hero-gutter) 96px; }
 .hero-copy { position: relative; z-index: 1; max-width: 760px; }
 h1 { font-size: clamp(72px, 7.3vw, 112px); line-height: 1.02; hyphens: none; }
-.pixel-word { display: inline-block; max-width: 100%; font-family: Pixelify, monospace; color: var(--violet); letter-spacing: -.035em; hyphens: none; }
 .hero-description { max-width: 38ch; margin-top: 32px; font-size: 20px; line-height: 1.65; }
 .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; margin-top: 32px; }
 
@@ -261,7 +265,6 @@ h1 { font-size: clamp(72px, 7.3vw, 112px); line-height: 1.02; hyphens: none; }
 .pure-decision { flex-shrink: 0; }
 .pure-decision > span { max-width: 80%; line-height: 1.2; overflow-wrap: anywhere; hyphens: auto; }
 .effect-ports > span, .transport-ports span { min-width: 0; text-align: center; overflow-wrap: anywhere; hyphens: auto; }
-:lang(zh) .pixel-word, :lang(ja) .pixel-word, :lang(hy) .pixel-word, :lang(ru) .pixel-word { font-family: Sansation, Manrope, sans-serif; }
 @media (max-width: 480px) {
   .pure-boundary { flex-direction: column; gap: 16px; padding: 24px 16px; }
   .pure-input, .pure-output { width: 100%; flex: none; flex-direction: column; gap: 8px; text-align: center; }
@@ -310,12 +313,16 @@ h1 { font-size: clamp(72px, 7.3vw, 112px); line-height: 1.02; hyphens: none; }
 }
 @media (max-width: 390px) { .opening { --hero-gutter: 20px; } }
 
+@media (min-width: 1101px) {
+  .opening:lang(en) h1 { font-size: clamp(60px, 5.3vw, 88px); }
+  .opening:lang(en) .hero-description { max-width: 44ch; }
+}
+
 /* Longer translated promises keep whole words and leave the artwork clear of the copy. */
 .opening:lang(es) h1 { font-size: clamp(44px, 6vw, 88px); }
 .opening:lang(de) h1, .opening:lang(fr) h1, .opening:lang(ru) h1,
 .opening:lang(pt) h1 { font-size: clamp(36px, 5vw, 72px); }
 .opening:lang(hy) h1 { font-size: clamp(32px, 4vw, 56px); line-height: 1.15; }
-.opening:not(:lang(en)) .pixel-word { display: inline; overflow-wrap: normal; }
 .opening:lang(de) .hero-actions, .opening:lang(fr) .hero-actions,
 .opening:lang(ru) .hero-actions, .opening:lang(hy) .hero-actions,
 .opening:lang(es) .hero-actions, .opening:lang(pt) .hero-actions { flex-direction: column; align-items: flex-start; gap: 12px; }
@@ -328,4 +335,52 @@ h1 { font-size: clamp(72px, 7.3vw, 112px); line-height: 1.02; hyphens: none; }
   .opening:lang(pt) h1 { font-size: clamp(32px, 9vw, 56px); line-height: 1.12; }
   .opening:lang(hy) h1 { font-size: clamp(28px, 8vw, 48px); }
   .opening:lang(zh) h1, .opening:lang(ja) h1 { font-size: clamp(32px, 10vw, 64px); line-height: 1.2; }
+}
+
+.hero-script {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--violet);
+  font-family: 'WindSong', cursive;
+  font-size: 1.48em;
+  font-weight: 400;
+  line-height: .52;
+  letter-spacing: 0;
+  vertical-align: .025em;
+}
+
+.opening:lang(ru) .hero-script { font-family: 'Great Vibes', cursive; font-size: 1.8em; }
+.opening:lang(hy) .hero-script {
+  font-family: 'Noto Serif Armenian', serif;
+  font-size: 1.36em;
+  line-height: 1.05;
+  transform: skewX(-10deg);
+  transform-origin: left bottom;
+}
+
+.opening:lang(zh) .hero-script,
+.opening:lang(ja) .hero-script {
+  font-family: 'Ma Shan Zheng', serif;
+  font-size: 1.2em;
+  line-height: 1.03;
+  vertical-align: baseline;
+}
+.opening:lang(ja) .hero-script { font-family: 'Yuji Mai', serif; }
+
+.opening:lang(en) h1 { line-height: .96; }
+@media (min-width: 1101px) {
+  .opening:lang(en) .hero-copy { max-width: 930px; }
+}
+@media (max-width: 760px) {
+  .opening:lang(en) h1 { font-size: clamp(32px, 10.2vw, 72px); }
+  .opening:lang(hy) .hero-script { font-size: min(1.34em, 8vw); }
+  .opening:lang(ja) h1 { font-size: clamp(24px, 8.3vw, 54px); }
+}
+
+/* Leave room for WindSong's initial p below the baseline and to the left. */
+.opening:is(:lang(en), :lang(es), :lang(fr), :lang(pt)) .hero-description { margin-top: clamp(36px, 4vw, 64px); }
+.opening:is(:lang(es), :lang(fr)) .hero-script { margin-inline-start: .55em; }
+@media (max-width: 760px) {
+  .opening:is(:lang(en), :lang(es), :lang(fr), :lang(pt)) .hero-script { margin-inline-start: .75em; }
+  .opening:lang(de) .hero-script { font-size: min(1.42em, 12vw); }
 }

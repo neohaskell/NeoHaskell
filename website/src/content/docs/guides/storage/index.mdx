@@ -47,7 +47,7 @@ Keep the event-store factory before `EventModel.features`; we will change that f
 
 The selected commands already permit Web. Do not change a locked `TransportsOf` declaration to switch this local configuration. These edits select existing application behavior; they do not rewrite its commands, events or queries.
 
-In `src/App.hs`, ask the agent to replace the existing event-store factory with this one, inside `EventModel.eventModel do` and before the Features:
+In `src/App.hs`, replace the existing event-store factory with this one, inside `EventModel.eventModel do` and before the Features:
 
 ```haskell wrap
 EventModel.withEventStore

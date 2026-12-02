@@ -1,6 +1,6 @@
 # Product positioning and evidence
 
-NeoHaskell is an AI-first language for building an application with an agent while retaining developer judgment, control and enjoyment. Assume familiarity with application goals. Introduce event modeling and technical vocabulary in context. The One Person Framework philosophy values one developer's ability to understand the whole application. [Philosophical reference](https://world.hey.com/dhh/the-one-person-framework-711e6318)
+NeoHaskell is a programming language with an application framework built in. Lead with the pleasure of building software that developers and their teams can understand and change. Describe AI assistance where it serves a specific workflow. Assume familiarity with application goals. Introduce event modeling and technical vocabulary in context. The One Person Framework philosophy values one developer's ability to understand the whole application. [Philosophical reference](https://world.hey.com/dhh/the-one-person-framework-711e6318)
 
 The homepage leads with developer benefits. The IDE makes behavior inspectable. Existing callers retain their contracts when a requirement changes. History, pure decisions and transport choice lead into an executable specification and included capabilities. Keep the approved promise about an outdated specification preventing the application from running distinct from evidence for any particular release.
 

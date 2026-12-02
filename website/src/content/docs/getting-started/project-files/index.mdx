@@ -5,7 +5,9 @@ tableOfContents:
   minHeadingLevel: 2
   maxHeadingLevel: 2
 prev: true
-next: true
+next:
+  label: Plan the mug shop
+  link: /tutorial/
 ---
 
 import SetupDiagram from '../../../../components/learn/SetupDiagram.astro';
@@ -149,18 +151,12 @@ Other tests follow different parts of the flow:
 | `Property/CounterReplaySpec.hs` | Applying a creation event and generated positive increments leaves a value equal to their total. |
 | `scenarios/counter-flow.hurl` | Through HTTP, create a counter, increment twice, decrement once, read value `1`, and reject creation with an empty label. |
 
-The replay test checks the entity's calculation; the HTTP scenario checks several commands and a query together. Neither decides whether a proposed behavior is what your application needs. Compare the cases with your intended behavior, not only with the code an agent produced.
+The replay test checks the entity's calculation; the HTTP scenario checks several commands and a query together. Neither decides whether a proposed behavior is what your application needs. Compare each case with the behavior you intended.
 
 ## Application source and regenerated files <a id="application-source-and-regenerated-files" />
 
-Neo created both the application source and the files needed to build it. After creation, you and your agent maintain the behavior in `src/` and the test cases in `tests/`. Project settings belong in `neo.json`, as described in [Create a project](../create-project/).
+Neo created both the application source and the files needed to build it. After creation, you maintain the behavior in `src/` and the test cases in `tests/`. Project settings belong in `neo.json`, as described in [Create a project](../create-project/).
 
 Neo uses those settings, the selected framework revision, and the source files it discovers to regenerate `flake.nix`, `cabal.project`, and the project's `.cabal` file. In our example, that last file is `my-neo-app.cabal`; its name follows the project name. Hand-written changes in these build files can be replaced during regeneration. Maintain project settings and dependency choices in `neo.json`, covered by [neo.json and dependencies](../../reference/configuration/project/).
 
 The IDE's `event-model.json` has a different purpose. It stores the diagram, including its grouping and layout. Changing a diagram label is not an implementation of a new command decision. Review the source condition and its test when the intended behavior changes.
-
-For a read-only inspection with your agent, you can ask:
-
-> Without changing any files, trace a zero increment through this Counter starter. Show me the rejection condition in Commands/IncrementCounter.hs, the accepted-event update in Entity.hs, and the test that checks zero is rejected. Explain how those pieces account for the unchanged query value.
-
-Compare the answer with the small excerpts in your own files. The rejection condition and its test belong together; the entity update shows the change that rejection prevents.

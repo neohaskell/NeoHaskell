@@ -7,7 +7,7 @@ import IntegrationContract from '@components/learn/IntegrationContract.astro';
 
 Uma encomenda de canecas aceite pode desencadear um pedido de envio. O fornecedor pode reservar o envio, mas a loja continua a precisar de um comando de receção para registar esse resultado. Uma integração liga estes passos sem transferir a chamada de envio para a decisão da encomenda.
 
-Esta referência parte de [Modelos de eventos e funcionalidades](../) e de [Tarefas e efeitos](../../core/tasks/). Para ver uma camada completa em torno do fornecedor, consulte o guia [Crie uma integração reutilizável](/guides/integrations/create-reusable/). Estes contratos ajudam a inspecionar que trabalho o agente configurou, quem é responsável pelos mapeamentos e o que um worker concluído realmente comprova.
+Esta referência parte de [Modelos de eventos e funcionalidades](../) e de [Tarefas e efeitos](../../core/tasks/). Para ver uma camada completa em torno do fornecedor, consulte o guia [Crie uma integração reutilizável](/guides/integrations/create-reusable/). Estes contratos ajudam a inspecionar que trabalho está configurado, quem é responsável pelos mapeamentos e o que um worker concluído realmente comprova.
 
 ## De um evento registado a outra decisão <a id="outbound" />
 
@@ -124,4 +124,4 @@ O arranque da aplicação reúne os registos e inicia o distribuidor de saída. 
 
 O encerramento do distribuidor de saída inicia a paragem dos workers. O respetivo retorno, por si só, não confirma a libertação dos recursos de todos os workers. O cancelamento forçado e o fim do processo podem ter resultados diferentes para a limpeza. Persista o trabalho de negócio pendente no estado da aplicação, em vez de tratar o ciclo de vida de um cliente em memória como o registo do envio.
 
-`AsyncTask.waitFor`, `waitCatch` e `waitOutcome` observam o término do worker com informações de erro diferentes, como explicado em [Tarefas e efeitos](../../core/tasks/#async-task). Uma emissão de entrada bem-sucedida significa que o processador recetor comunicou a aceitação. Não espera pelos efeitos de saída posteriores nem pela atualização da consulta. O término do worker, por si só, não comprova o sucesso do fornecedor nem a conclusão do trabalho de negócio. Inspecione cada resultado na fronteira responsável por ele.
+`AsyncTask.waitFor`, `waitCatch` e `waitOutcome` observam o término do worker com informações de erro diferentes, como explicado em [Tarefas e efeitos (em inglês)](/reference/core/tasks/#async-task). Uma emissão de entrada bem-sucedida significa que o processador recetor comunicou a aceitação. Não espera pelos efeitos de saída posteriores nem pela atualização da consulta. O término do worker, por si só, não comprova o sucesso do fornecedor nem a conclusão do trabalho de negócio. Inspecione cada resultado na fronteira responsável por ele.

@@ -26,3 +26,6 @@ test-results/
 /dist-newstyle/
 /.i18n/
 /public/images/**/*.webp.json
+
+/public/examples/guides/*.patch
+/public/examples/tutorial/

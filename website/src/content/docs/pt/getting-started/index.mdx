@@ -1,74 +1,74 @@
 ---
-title: Configure o seu agente
-description: Prepare o seu ambiente de desenvolvimento, instale as competências de agente NeoHaskell e crie um primeiro comportamento que possa verificar.
+title: Configure um agente de IA opcional
+description: Se quiser ajuda de um agente, instale as skills e confirme o guia da revisão do framework do projeto.
 tableOfContents:
   minHeadingLevel: 2
   maxHeadingLevel: 2
-prev: true
-next: false
+prev: false
+next:
+  link: /pt/guides/ai-workflow/
+  label: Trabalhe com um agente
 ---
 
-<p class="docs-lead">Prepare o seu ambiente e atribua ao agente de IA uma primeira tarefa pequena e bem definida.</p>
+import SetupDiagram from '@components/learn/SetupDiagram.astro';
 
-Comece por [O trabalho por detrás do código](../introduction/) se os comandos, as decisões, os eventos e as consultas ainda são novos para si. Este guia usa o mesmo exemplo da loja: aceitar uma encomenda quando há stock disponível e rejeitá-la quando a loja está sem stock.
+Esta configuração é opcional. Pode desenvolver a aplicação e seguir o tutorial sem um agente de IA. Se quiser ajuda, abra a raiz do projeto Counter existente que contém `neo.json`. [Explore os ficheiros do projeto](./project-files/) apresenta o ponto de partida.
 
-## Prepare o seu ambiente <a id="prepare-your-environment" />
+<a id="page-plan" />
 
-A **CLI Neo** cria, compila, executa e testa uma aplicação. Os seus [pré-requisitos e instruções de instalação](https://github.com/neohaskell/NeoHaskell/blob/cacc8069070721539ae0aac53286ce9492e906a5/neo/README.md#prerequisites) indicam Nix e Git; a instalação a partir do código-fonte documentada também usa o Cargo do Rust. Siga o [guia de criação e execução de projetos](https://github.com/neohaskell/NeoHaskell/blob/cacc8069070721539ae0aac53286ce9492e906a5/docs/agent/project-and-cli.md#create-and-run-an-application) para criar o repositório da aplicação antes de instalar as competências do agente.
+<SetupDiagram kind="agent" />
 
-Para começar por inspecionar a aplicação Counter, leia os [requisitos e o início rápido do projeto inicial](https://github.com/neohaskell/NeoHaskell/blob/cacc8069070721539ae0aac53286ce9492e906a5/neo/starter/README.md#requirements). O seu armazenamento de eventos predefinido é em memória: os eventos registados desaparecem quando o processo termina. O [guia de armazenamento](https://github.com/neohaskell/NeoHaskell/blob/cacc8069070721539ae0aac53286ce9492e906a5/docs/agent/storage.md) explica as opções de armazenamento persistente.
+## Instale as skills de trabalho <a id="install-agent-skills" />
 
-Estas ligações descrevem a revisão do framework inspecionada. Use as instruções correspondentes à versão fixada pela sua aplicação. O instalador das competências do agente requer, separadamente, **Node.js 22.20 ou posterior**.
+As skills dão instruções de trabalho a um agente de programação. A [coleção NeoHaskell](https://github.com/neohaskell/skills) inclui instruções de desenvolvimento e verificação. A instalação não altera o comportamento da aplicação. O Neo 0.18.0 inclui este instalador. Execute-o na raiz do projeto.
 
-Antes de continuar, tenha aberto o repositório da aplicação e deixe o agente de programação pronto para trabalhar nele. A coleção atual de competências é compatível com **Claude Code** e **Codex**.
-
-## Instale as competências do agente <a id="install-agent-skills" />
-
-As competências NeoHaskell dão ao seu agente de programação orientações específicas para o projeto. Execute este comando a partir da raiz Git da sua aplicação:
-
-```sh title="Terminal" wrap
-npx skills add neohaskell/skills --skill '*'
+```sh
+neo skills setup --tool codex --ci
 ```
 
-O instalador pergunta que agente e âmbito de instalação deve usar. Selecione a coleção completa para disponibilizar em conjunto as competências e os recursos relacionados. Mantenha os ficheiros instalados e o ficheiro de bloqueio no projeto.
+Seleciona o Codex sem perguntas, exige ligação à rede e, sem um filtro `--skill`, instala toda a coleção e os respetivos recursos. O Neo também suporta Claude Code, Kiro e Cursor. A coleção tem [instruções próprias](https://github.com/neohaskell/skills#install). Use uma única via de instalação.
 
-O comando e os requisitos do instalador vêm do [README das competências NeoHaskell](https://github.com/neohaskell/skills/blob/0ff0872d554e79d955f4c92f9b905056b908e9ae/README.md), consultado a 9 de novembro de 2026. Consulte as [instruções de instalação atuais](https://github.com/neohaskell/skills#readme) para obter atualizações.
+Abra `.agents/skills/neohaskell-feature-pipeline/SKILL.md`. Os metadados contêm este nome. Guarde as skills instaladas no controlo de versões e reveja futuras atualizações como alterações separadas.
 
-## Descreva uma primeira tarefa <a id="describe-a-first-task" />
-
-Diga ao agente que comportamento pretende, incluindo o que deve acontecer quando o comando não puder ser aceite. Pode usar esta tarefa para o exemplo da loja:
-
-```text title="Tarefa de exemplo para o agente" wrap
-Permite que um cliente encomende uma caneca de cerâmica.
-
-Aceita a encomenda apenas quando a quantidade é positiva e há stock suficiente.
-
-Regista as encomendas aceites como OrderPlaced e disponibiliza uma consulta para o stock restante.
-
-Se não houver stock suficiente, rejeita o comando sem registar um evento de encomenda aceite.
-
-Verifica os resultados de aceitação e de rejeição.
+```yaml
+name: neohaskell-feature-pipeline
 ```
 
-Comece com este único comportamento. Acrescente pagamentos, expedição e outras condições como alterações separadas depois de conseguir verificar o primeiro resultado.
+## Confirme o guia da revisão do framework <a id="prepare-your-environment" />
 
-## Verifique o resultado <a id="check-the-result" />
+Abra o ficheiro gerado `AGENTS.md` e depois `.neo/agent-guidance/active.md`. Este último aponta para o guia das API da revisão do framework do projeto. Quando está disponível, os metadados indicam o seguinte.
 
-Peça ao agente para demonstrar uma encomenda aceite e outra rejeitada. Em cada caso, comece com o stock abaixo e compare o resultado com o modelo.
+```yaml
+status: ready
+```
 
-| Stock inicial | Comando | Evento esperado | Stock final |
-| --- | --- | --- | --- |
-| 3 canecas | Encomendar 1 caneca | `OrderPlaced` | 2 canecas |
-| 0 canecas | Encomendar 1 caneca | Nenhum evento de encomenda aceite | 0 canecas |
+O campo `source-sha` identifica o commit do framework. Abra o índice associado. Esta revisão é independente da versão das skills. O Neo sincroniza o guia durante `neo build`, `neo run` e `neo test`. Se estiver indisponível, corrija o problema de origem ou rede indicado, execute `neo guidance retry` e confirme novamente o índice. Uma tentativa bem-sucedida não substitui a compilação.
 
-Verifique também se as quantidades iguais ou inferiores a zero são rejeitadas. As verificações técnicas ajudam a detetar erros de implementação; continua a ser sua a decisão sobre se o comportamento corresponde ao que a aplicação deve fazer.
+## Descreva uma primeira tarefa limitada <a id="describe-a-first-task" />
 
-Se um resultado for inesperado, descreva a diferença ao agente usando o mesmo vocabulário: o comando, a decisão, o evento e a consulta. Isso dá-lhe um comportamento concreto para corrigir.
+Pode dar esta tarefa ao agente quando começar a loja de canecas. Não altere o Counter durante a configuração. O fluxo indicado também inclui a interface, por isso a tarefa limita expressamente o âmbito.
 
-<section class="docs-plan" data-pagefind-ignore>
+```text wrap
+Usa neohaskell-feature-pipeline apenas para o comportamento do backend.
+Permite ao cliente encomendar uma quantidade de canecas de cerâmica.
+Aceita apenas quantidades positivas quando existir stock suficiente.
+Regista encomendas aceites como OrderPlaced e disponibiliza uma consulta de stock.
+Rejeita outras quantidades sem OrderPlaced nem alteração do stock.
+Verifica aceitação, stock insuficiente, zero e quantidades negativas.
+Exclui pagamentos, envios e frontend.
+```
 
-## Plano da página <a id="page-plan" />
+## Verifique as provas do resultado <a id="check-the-result" />
 
-Esta página manterá as orientações existentes sobre a instalação do agente, a tarefa da loja e as verificações de aceitação e rejeição, ligando a preparação do ambiente e o primeiro arranque a páginas próprias. Distinguirá as competências de fluxo de trabalho partilhadas das orientações correspondentes à revisão do framework da aplicação, explicará as opções de agente suportadas para a versão documentada da CLI e verificará as instruções instaladas no projeto. O primeiro pedido continuará a ser suficientemente pequeno para o leitor o avaliar antes de entrar no tutorial da aplicação.
+Verifique cada caso de forma independente com o stock inicial indicado.
 
-</section>
+Uma aceitação regista `OrderPlaced`. Uma rejeição não regista `OrderPlaced` nem altera o stock.
+
+| Stock inicial | Quantidade | Resultado e stock final |
+| --- | --- | --- |
+| 3 canecas | 1 | Aceite, 2 canecas |
+| 0 canecas | 1 | Rejeitado, 0 canecas |
+| 3 canecas | 4 | Rejeitado, 3 canecas |
+| 3 canecas | 0 ou negativa | Rejeitado, 3 canecas |
+
+Peça para ver a decisão, os testes e as respostas observadas da consulta. Cabe-lhe decidir se os casos exprimem a promessa da loja.

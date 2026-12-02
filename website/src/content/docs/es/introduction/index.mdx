@@ -1,6 +1,6 @@
 ---
 title: El trabajo que hay detrás del código
-description: Por qué el criterio del desarrollador importa más con la IA y por qué NeoHaskell permite a una sola persona construir una aplicación completa.
+description: Por qué importa el criterio del desarrollador y cómo NeoHaskell ayuda a comprender y construir una aplicación completa.
 sidebar:
   label: El trabajo que hay detrás del código
 tableOfContents:
@@ -12,9 +12,9 @@ next: true
 
 **El valor de un desarrollador nunca ha estado en memorizar API ni en acertar con la sintaxis.** Está en comprender un problema lo bastante bien como para crear algo que lo resuelva. Eso implica hacer preguntas, detectar contradicciones y profundizar en los detalles incómodos que cambian lo que debe hacer el software.
 
-La IA facilita la escritura de una implementación. Eso hace que el criterio sea más valioso. Un agente puede crear una pantalla de pago a partir de una descripción breve; decidir qué promete la tienda cuando alguien pulsa el botón requiere comprender el negocio.
+Escribir una implementación es una parte de ese trabajo. Decidir qué promete la tienda cuando alguien pulsa el botón de pago requiere comprender el negocio.
 
-NeoHaskell está construido en torno a esta forma de entender el desarrollo. **Una persona debería poder comprender y construir una aplicación completa**, con herramientas que apoyen su criterio y hagan agradable el trabajo. Por eso el lenguaje incluye las herramientas para crear una aplicación y por eso la IA ocupa un lugar central en su diseño.
+NeoHaskell está construido en torno a esta forma de entender el desarrollo. **Una persona debería poder comprender y construir una aplicación completa**, con herramientas que apoyen su criterio y hagan agradable el trabajo. Por eso el lenguaje incluye las herramientas para crear una aplicación y hace que sus decisiones recurrentes encajen entre sí.
 
 ## Las preguntas que cambian el software <a id="the-questions-that-change-the-software" />
 
@@ -29,7 +29,7 @@ Estas preguntas van más allá de la pantalla de pago. Conectan las expectativas
 
 **Descubrir y resolver ese desacuerdo es desarrollar software.** La respuesta determina qué debe recordar la aplicación, qué debe impedir y qué debe comunicar a cada persona. Escribir código antes de plantear la pregunta simplemente esconde una decisión de negocio no expresada dentro de la implementación.
 
-Es un trabajo exigente. Requiere escuchar, cuestionar suposiciones y seguir el proceso hasta sus excepciones. Un agente facilita actuar a partir de esa comprensión. Esa comprensión es lo que da valor al software resultante.
+Es un trabajo exigente. Requiere escuchar, cuestionar suposiciones y seguir el proceso hasta sus excepciones. Un agente puede ayudar a implementar esa comprensión. El desarrollador sigue decidiendo qué debe hacer el software.
 
 ## Un lenguaje que se ocupa del trabajo de ensamblaje <a id="a-language-that-takes-on-the-assembly-work" />
 
@@ -39,7 +39,7 @@ NeoHaskell toma esas decisiones técnicas repetitivas. Proporciona una forma com
 
 Por ejemplo, la política de existencias debe tener una sola implementación aunque los pedidos lleguen desde un sitio web o una herramienta de IA. NeoHaskell ofrece a esas interfaces una vía compartida para llegar a la misma decisión de negocio. Añadir una interfaz no implica crear otro lugar donde aplicar la política.
 
-**Integramos estas capacidades en el lenguaje porque una persona no debería tener que especializarse en todas las capas para crear una aplicación útil.** Las convenciones compartidas también proporcionan al agente una estructura de trabajo y al desarrollador una estructura para revisar sus cambios.
+**Integramos estas capacidades en el lenguaje porque una persona no debería tener que especializarse en todas las capas para crear una aplicación útil.** Las convenciones compartidas proporcionan al desarrollador una estructura para trabajar y revisar los cambios.
 
 ## Disfruta al construir algo que tenga sentido <a id="enjoy-building-something-that-makes-sense" />
 
@@ -47,4 +47,4 @@ NeoHaskell considera la satisfacción del desarrollador una prioridad de diseño
 
 Para mantener la comprensión del negocio cerca de la implementación, NeoHaskell usa un método llamado **modelado de eventos**. Conecta lo que las personas quieren hacer, lo que ocurre realmente y lo que necesitan ver después. Esos mismos conceptos organizan la aplicación, por lo que las decisiones acordadas con el propietario de la tienda tienen un lugar reconocible en el código.
 
-Tanto si un agente escribe la implementación como si lo hace un desarrollador a mano, el criterio para valorar el resultado sigue siendo concreto: la petición del cliente, la promesa de la tienda y el comportamiento acordado. Eso permite que un desarrollador comprenda un cambio generado y se responsabilice de él.
+Tanto si un agente escribe la implementación como si lo hace un desarrollador a mano, el criterio para valorar el resultado sigue siendo concreto: la petición del cliente, la promesa de la tienda y el comportamiento acordado. Eso permite que un desarrollador comprenda un cambio y se responsabilice de él.

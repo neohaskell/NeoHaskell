@@ -14,13 +14,24 @@ An AI agent can request an order and read available stock through the Model Cont
 
 This guide uses the project from [Expose an HTTP API](../), with the reserve policy from [Add a feature safely](../../../tutorial/change-safely/). The shop opens with three mugs, each accepted order consumes one, and online orders leave one for in-person sales. If you're arriving directly, [Place an order over HTTP](../../../tutorial/http-orders/) explains the command declarations and shop setup used here.
 
+If you followed [Run commands from a terminal](../cli/), return to the original HTTP project directory before continuing. Do not use the sibling `mug-shop-cli` worktree. In the original `src/App.hs`, Web, Counter, the shop and online-shop Features remain registered, with its original event-store configuration. Keep that HTTP project's source and history for this guide; the CLI worktree remains a separate terminal exercise.
+
 MCP calls a change-making operation a **tool** and readable information a **resource**. NeoHaskell exposes registered commands as tools and registered queries as resources. Here we'll add the local, standard-input/output transport and inspect a conversation with it.
 
 <GuideMcpPaths />
 
 ## The same shop behind another interface
 
-The Web commands may already be deployed and locked. Ask your agent to copy their structure into new `OpenMcpShop` and `PlaceMcpOrder` command modules, retaining the opening-stock and reserve behavior respectively. Give these new commands their own MCP feature and slices, registered alongside the existing Features. Reuse `ShopEntity`, `ShopOpened`, `OrderPlaced`, and `AvailableStock` unchanged. Preserve every locked file and existing Web route.
+The Web commands may already be deployed and locked. The [complete MCP additions](/examples/guides/mcp-shop.patch) supply `src/Shop/Commands/OpenMcpShop.hs`, `src/Shop/Commands/PlaceMcpOrder.hs` and `src/Shop/McpFeature.hs` at framework revision `414602b9510a92dfac647bc68d6afadfb594502c`. They preserve the three-mug opening and one-mug reserve decisions and reuse `ShopEntity`, `ShopOpened`, `OrderPlaced` and `AvailableStock` unchanged.
+
+Save the linked patch in your project root and inspect it. From that directory, check and apply it:
+
+```sh
+git apply --check mcp-shop.patch
+git apply mcp-shop.patch
+```
+
+Add `import Shop.McpFeature (mcpShopFlow)` to `src/App.hs` and add `mcpShopFlow` to its existing Feature registrations. Keep the existing Counter, shop and online Features, Web routes, storage, locked files and stock-query subscriptions. The new Feature declares only its new command slices; `shopFlow` already registers the shared stock query.
 
 For the new commands, select `McpTransport` at creation time. Register MCP in `App.hs` alongside Web. These are new command identities; changing an existing frozen command's `TransportsOf` would edit its deployed contract. Run `neo build` as well as the behavior checks before using the new tools.
 
@@ -144,7 +155,7 @@ The response's `result.contents` contains an entry with `mimeType: "application/
 
 The resource returns a collection even though we've opened only one shop. This MCP read uses a limit of 100 and an offset of zero; adding `?id=...`, `q`, `limit` or `offset` to the URI doesn't select or filter its rows. Use the URI from discovery and find the matching `shopId` in `items`. For keyed reads, filtering or further pages, use the [Expose an HTTP API](../#collections-filters-and-pages).
 
-Query maintenance is asynchronous. If the resource is still empty or shows three mugs, read it again up to five times, waiting one second between reads. If it hasn't caught up, stop and ask your agent to check the query subscriptions and runtime output. Don't resend `PlaceMcpOrder` to refresh stock: that would request another order.
+Query maintenance is asynchronous. If the resource is still empty or shows three mugs, read it again up to five times, waiting one second between reads. If it hasn't caught up, stop and check the query subscriptions and runtime output. Don't resend `PlaceMcpOrder` to refresh stock: that would request another order.
 
 Reuse the `PlaceMcpOrder` request with `id` changed to `7` to buy one more mug. Stock can then reach one. Send it once more with `id` changed to `8`; this order is rejected. Its response still has a JSON-RPC `result`, but that result contains `isError: true` and this content text:
 

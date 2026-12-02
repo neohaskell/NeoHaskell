@@ -21,20 +21,17 @@ Dispatch of the final application command is a separate step after token storage
 
 ## Settings in the application model
 
-Ask your agent to add a new connection Feature and focused configuration changes:
+Start with the complete [account connection example](https://github.com/neohaskell/NeoHaskell/tree/414602b9510a92dfac647bc68d6afadfb594502c/testbed/src/Testbed/AccountConnection). Its [application model](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/testbed/src/Testbed/OAuth2/EventModel.hs) registers a local provider and uses the default in-memory secret store. Open [Configuration.hs](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/testbed/src/Testbed/OAuth2/Configuration.hs) to see how each provider outcome becomes an application command. Then follow the command through the feature to the status query.
 
-```text
-Add a delivery-account connection to the mug shop.
-Keep inbound identity verification and the API audience.
-Register the provider, a secret store, and a state-signing key.
-Add separately named callback commands and a status query.
-Record subjects, status and token references, never credentials.
-Preserve deployed definitions and retained history.
-Test against a controlled local provider, including failed and
-repeated callbacks, refresh, and disconnect.
+From a fresh checkout of [the framework at this revision](https://github.com/neohaskell/NeoHaskell/tree/414602b9510a92dfac647bc68d6afadfb594502c), run the example against a disposable local PostgreSQL server. The test role `neohaskell` needs permission to create databases. The example uses its own test credentials and a local provider. From the repository root, with the three application ports free, run:
+
+```sh
+DB_HOST=127.0.0.1 TESTBED_HTTP_PORT=19150 TESTBED_OAUTH_PORT=19151 TESTBED_FIXTURE_PORT=19152 nix develop --command .agents/skills/neohaskell-test/scripts/run-testbed --strict
 ```
 
-In the named Event Model, these settings belong alongside the existing authentication, transport and Feature registrations. The fragment assumes `persistentStore` has already been initialized by your startup code and `providerConfig` is the provider configuration described below:
+Follow the [account connection scenario](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/testbed/tests/integrations/oauth2-account-connection.hurl) as it runs. The provider checks the callback URI and PKCE verifier. The application reports a connected account and a stored token, then a disconnected account after the removal request. These are separate observations. You can try the complete flow without registering a real delivery account.
+
+For a deployment with a persistent secret store, add these settings alongside the authentication, transport and Feature registrations. This extension assumes `persistentStore` has already been initialized by your startup code and `providerConfig` is the provider configuration described below:
 
 ```haskell
 EventModel.withSecretStore @() (\_ -> persistentStore)
@@ -71,7 +68,7 @@ Validate the callback URL with `mkRedirectUri` and handle a rejected result duri
 
 The callback mappings produce command JSON using `Integration.encodeCommand`. The success mapping receives a subject and a `TokenKey`; the failure mapping receives a subject and an `OAuth2Error`; disconnect receives the subject. Route those inputs into application-owned commands with registered handlers and the required internal transport. The subject is text and need not be a UUID, so explicitly map it to the application's target entity.
 
-For example, suppose your agent defines a new `RecordDeliveryConnection` command with `subject` and `tokenReference` fields. Its mapping can extract the reference:
+For example, suppose you define a new `RecordDeliveryConnection` command with `subject` and `tokenReference` fields. Its mapping can extract the reference:
 
 ```haskell
 recordConnected :: Text -> TokenKey -> Text

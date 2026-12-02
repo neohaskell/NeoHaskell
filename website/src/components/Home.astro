@@ -32,17 +32,17 @@ const capabilities = [
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content={t("meta.neohaskell-is-an-ai-first-language-and-framework-build-")} />
+    <meta name="description" content={t("meta.description")} />
     <meta name="theme-color" content="#1c062d" />
     <link rel="canonical" href={canonical} />
     <link rel="icon" type="image/svg+xml" href={asset('/logo.svg')} />
     <link rel="preload" href={asset('/fonts/sansation.woff2')} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={asset('/fonts/manrope.woff2')} as="font" type="font/woff2" crossorigin />
-    <meta property="og:title" content={t("home.neohaskell-build-with-ai-keep-control")} />
-    <meta property="og:description" content={t("meta.an-ai-first-language-and-framework-with-pure-business-l")} />
+    <meta property="og:title" content={t("home.page-title")} />
+    <meta property="og:description" content={t("meta.social-description")} />
     <meta property="og:type" content="website" />
     <meta property="og:url" content={canonical} />
-    <title>{t("home.neohaskell-build-with-ai-keep-control")}</title>
+    <title>{t("home.page-title")}</title>
     <script is:inline>
       (() => {
         let preference;
@@ -72,8 +72,8 @@ const capabilities = [
       <main id="main">
         <section class="opening" aria-labelledby="headline">
           <div class="hero-copy">
-            <h1 id="headline" set:html={t("home.build-with-ai-keep-control")} />
-            <p class="hero-description" set:html={t("home.an-ai-first-language-and-framework-for-turning-your-ide")} />
+            <h1 id="headline" set:html={t("home.hero-title")} />
+            <p class="hero-description" set:html={t("home.hero-description")} />
             <div class="hero-actions"><a href={path("/introduction/")} class="primary-link">{t("home.explore-the-docs")}<Arrow /></a><a href="#framework" class="secondary-link">{t("home.see-what-s-included")}</a></div>
           </div>
           <HeroArtwork />
@@ -117,11 +117,11 @@ const capabilities = [
         </section>
 
         <section class="agent-section" aria-labelledby="agent-title">
-          <div class="agent-intro"><h2 id="agent-title" set:html={t("home.your-ideas-your-agent-a-shared-way-to-build")} /><p set:html={t("home.give-your-agent-a-framework-it-can-follow-neohaskell-s-")} /><a href={path("/getting-started/")} class="text-link">{t("home.build-with-your-agent")}<Arrow /></a></div>
+          <div class="agent-intro"><h2 id="agent-title" set:html={t("home.workflow-title")} /><p set:html={t("home.workflow-description")} /><a href={path("/getting-started/create-project/")} class="text-link">{t("home.workflow-create-project")}<Arrow /></a></div>
           <div class="agent-workflow">
             <div class="workflow-intent"><span class="workflow-mark" aria-hidden="true"></span><h3 set:html={t("home.start-with-what-should-happen")} /><p set:html={t("home.describe-your-feature-and-the-rules-it-needs-to-follow")} /><blockquote set:html={t("home.customers-can-cancel-an-order-before-it-ships")} /></div>
-            <div class="workflow-build"><span class="workflow-mark" aria-hidden="true"></span><h3 set:html={t("home.let-your-agent-connect-the-pieces")} /><p set:html={t("home.business-logic-api-frontend-and-tests-built-around-the-")} /></div>
-            <div class="workflow-check"><span class="workflow-mark" aria-hidden="true"><FeatureIcon name="check" /></span><h3 set:html={t("home.check-it-against-your-intent")} /><p set:html={t("home.review-the-behavior-run-the-checks-and-make-the-next-ch")} /></div>
+            <div class="workflow-build"><span class="workflow-mark" aria-hidden="true"></span><h3 set:html={t("home.workflow-rule-title")} /><p set:html={t("home.workflow-rule-description")} /></div>
+            <div class="workflow-check"><span class="workflow-mark" aria-hidden="true"><FeatureIcon name="check" /></span><h3 set:html={t("home.workflow-check-title")} /><p set:html={t("home.workflow-check-description")} /></div>
           </div>
         </section>
 

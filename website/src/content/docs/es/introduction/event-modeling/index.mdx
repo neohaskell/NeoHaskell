@@ -97,7 +97,7 @@ La cancelación sigue teniendo que coordinarse con el envío para determinar cu�
 
 Para modificar una cancelación, empieza por el capítulo Cancel order. Localiza el comando que la solicita, el evento que produce y la consulta de existencias que consume ese evento. Esos nombres identifican las declaraciones correspondientes en el código fuente. El mismo recorrido resulta útil al hacerte cargo de un proyecto existente o revisar un cambio escrito por un agente de IA.
 
-El modelo visual se deriva de las declaraciones del código fuente. Cuando esas declaraciones cambian, el IDE actualiza el modelo. Un comando renombrado o una nueva conexión con una consulta forman parte de la estructura de la aplicación y aparecen en el diagrama sin que nadie tenga que mantener otro dibujo a mano.
+El modelo visual se deriva de las declaraciones del código fuente. Después de cambiarlas, ejecuta `neo inspect sync` y recarga la página del IDE. Un comando renombrado o una nueva conexión con una consulta aparecen entonces en el diagrama sin tener que mantener otro dibujo a mano.
 
 ## Mantén la especificación en la aplicación <a id="keep-the-specification-in-the-application" />
 
