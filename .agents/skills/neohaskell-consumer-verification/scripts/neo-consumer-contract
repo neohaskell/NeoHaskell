@@ -396,6 +396,34 @@ printf 'Starter Cabal store: %s\n' "$store"
 ghc --version
 CABAL_STORE
     )
+    python3 - "$proj/dist-newstyle/cache/plan.json" "$CABAL_DIR/store" "${CONTRACT_RESTORED_CABAL_UNITS:-}" <<'CABAL_PLAN'
+import json
+from pathlib import Path
+import sys
+
+plan = json.loads(Path(sys.argv[1]).read_text())
+package_db = Path(sys.argv[2]) / plan["compiler-id"] / "package.db"
+restored = set(Path(sys.argv[3]).read_text().splitlines()) if sys.argv[3] else set()
+expected = {("nhcore", "lib"), ("nhcore", "lib:launcher"), ("nhintegrations", "lib")}
+found = set()
+for unit in plan["install-plan"]:
+    component = (unit["pkg-name"], unit.get("component-name"))
+    if component not in expected:
+        continue
+    registration = package_db / (unit["id"] + ".conf")
+    if not registration.is_file():
+        sys.exit(f"Missing Cabal registration for {component}: {registration}")
+    status = "restored" if str(registration) in restored else "built"
+    print(f"Starter Cabal unit {unit['id']} ({component[0]}:{component[1]}): {status}")
+    found.add(component)
+if found != expected:
+    sys.exit(f"Missing framework components from Cabal plan: {sorted(expected - found)}")
+CABAL_PLAN
+    local cache_roots="$CONTRACT_CACHE_OUTPUT-roots"
+    mkdir -p "$cache_roots"
+    nix-store --realise --add-root "$cache_roots/dev-shell" "$shell"
+    nix-store --realise --add-root "$cache_roots/package-plan" "$plan"
+    nix-store --realise --add-root "$cache_roots/nixpkgs" "$nixpkgs"
     nix path-info "$shell" "$plan" "$nixpkgs" > "$CONTRACT_CACHE_OUTPUT"
   fi
 

@@ -215,13 +215,25 @@ jobs:
             extra-substituters = https://cache.iog.io https://neohaskell.cachix.org
             extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
       - name: Select a stable Cabal store location
-        run: echo "CABAL_DIR=$RUNNER_TEMP/starter-cabal" >> "$GITHUB_ENV"
+        id: cabal-cache
+        env:
+          TOOLCHAIN_INPUTS: ${{ hashFiles('flake.lock', 'neo/starter/flake.lock', 'neo/starter/nix/**', 'neo/starter/flake.nix', 'neo/assets/templates/flake.nix.j2') }}
+          PACKAGE_INPUTS: ${{ hashFiles('core/**', 'integrations/**', 'neo/starter/**', 'neo/assets/templates/**', 'neo/src/**', 'neo/lifecycle/**', 'neo/Cargo.lock', 'neo/Cargo.toml', 'neo/build.rs') }}
+        run: |
+          echo "CABAL_DIR=$RUNNER_TEMP/starter-cabal" >> "$GITHUB_ENV"
+          echo "prefix=starter-cabal-v2-$RUNNER_OS-$RUNNER_ARCH-$TOOLCHAIN_INPUTS-" >> "$GITHUB_OUTPUT"
+          echo "packages=$PACKAGE_INPUTS" >> "$GITHUB_OUTPUT"
       - name: Restore installed starter libraries
         id: cabal-store
         uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ env.CABAL_DIR }}/store
-          key: starter-cabal-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('core/**', 'integrations/**', 'neo/starter/**', 'neo/assets/templates/**', 'flake.lock') }}
+          key: ${{ steps.cabal-cache.outputs.prefix }}${{ steps.cabal-cache.outputs.packages }}
+          restore-keys: ${{ steps.cabal-cache.outputs.prefix }}
+      - name: Record restored Cabal units
+        run: |
+          mkdir -p "$CABAL_DIR/store"
+          find "$CABAL_DIR/store" -name '*.conf' -print | sort > "$RUNNER_TEMP/restored-cabal-units"
       - uses: cachix/cachix-action@v17
         if: >-
           github.event_name == 'push'
@@ -249,31 +261,41 @@ jobs:
       - name: Run the generated-project consumer contract against the installed artifact
         env:
           CONTRACT_CACHE_OUTPUT: ${{ runner.temp }}/starter-cache
+          CONTRACT_RESTORED_CABAL_UNITS: ${{ runner.temp }}/restored-cabal-units
           CONTRACT_BUILD_TIMEOUT: "5400"
           CONTRACT_TEST_TIMEOUT: "2400"
           CONTRACT_READY_DEADLINE: "300"
         run: ./.agents/skills/neohaskell-consumer-verification/scripts/neo-consumer-contract
-      - name: Test neoctl with the same framework checkout
-        working-directory: neoctl
-        env:
-          NEO_NEOHASKELL_SOURCE: ${{ github.workspace }}
-          CABAL_DIR: ${{ runner.temp }}/neoctl-cabal
+      - name: Identify newly installed Cabal units
+        id: cabal-units
         run: |
-          "$NEO_BIN" generate --ci
-          cp ../flake.lock flake.lock
-          "$NEO_BIN" test --ci
-
+          find "$CABAL_DIR/store" -name '*.conf' -print | sort > "$RUNNER_TEMP/built-cabal-units"
+          comm -13 "$RUNNER_TEMP/restored-cabal-units" "$RUNNER_TEMP/built-cabal-units" > "$RUNNER_TEMP/new-cabal-units"
+          cat "$RUNNER_TEMP/new-cabal-units"
+          if [[ -s "$RUNNER_TEMP/new-cabal-units" ]]; then
+            echo "added=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Save installed starter libraries
         if: >-
           github.event_name == 'push'
           && github.repository == 'neohaskell/NeoHaskell'
           && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration/neo-monorepo')
           && steps.cabal-store.outputs.cache-hit != 'true'
+          && steps.cabal-units.outputs.added == 'true'
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
         with:
           path: ${{ env.CABAL_DIR }}/store
           key: ${{ steps.cabal-store.outputs.cache-primary-key }}
+      - name: Test neoctl with the same framework checkout
+        working-directory: neoctl
+        env:
+          NEO_NEOHASKELL_SOURCE: ${{ github.workspace }}
+        run: |
+          "$NEO_BIN" generate --ci
+          cp ../flake.lock flake.lock
+          "$NEO_BIN" test --ci
+
       - name: Publish and verify the retained starter closure
         if: >-
           github.event_name == 'push'
