@@ -1,6 +1,6 @@
 # Project context
 
-This repository develops NeoHaskell's framework, language, and toolchain for event-sourced applications. It contains reusable Haskell libraries, service implementations, integrations, and the `neo` CLI with its bundled IDE and project starter. Work here maintains the platform's APIs and guarantees for application developers. This is not an application repository or the repository for the public website. Interpret tasks and examples as work on framework internals unless the task explicitly targets a generated consumer project.
+This repository develops NeoHaskell's framework, language, and toolchain for event-sourced applications. It contains reusable Haskell libraries, service implementations, integrations, and the `neo` CLI with its bundled IDE and project starter. Work here maintains the platform's APIs and guarantees for application developers. The public website lives in `website/`. Follow `website/AGENTS.md` for website work. Interpret tasks and examples as work on framework internals unless the task explicitly targets a generated consumer project.
 
 # Development workflow
 

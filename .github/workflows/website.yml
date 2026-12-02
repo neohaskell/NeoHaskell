@@ -1,34 +1,47 @@
-name: Deploy website
+name: Website
 on:
   push:
     branches: [main]
+    paths:
+      - 'website/**'
+      - '.github/workflows/website.yml'
+  pull_request:
+    paths:
+      - 'website/**'
+      - '.github/workflows/website.yml'
   workflow_dispatch:
 permissions:
   contents: read
-  pages: write
-  id-token: write
 concurrency:
-  group: pages
+  group: website-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
+          cache-dependency-path: website/package-lock.json
       - run: npm ci
       - name: Require translation files
         run: npm run check:translations
       - run: npm test
       - run: npm run build
       - uses: actions/upload-pages-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
-          path: dist
+          path: website/dist
   deploy:
-    if: github.repository == 'neohaskell/website' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main'
+    permissions:
+      pages: write
+      id-token: write
     needs: build
     runs-on: ubuntu-latest
     environment:
