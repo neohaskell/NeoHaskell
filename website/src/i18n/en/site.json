@@ -48,6 +48,7 @@
   "home.a-safer-foundation-with-room-to-grow": "A safer foundation, with room to grow",
   "home.footer-navigation": "Footer navigation",
   "meta.description": "NeoHaskell is a programming language with an application framework built in. Focus on what your application should do as it grows and changes.",
+  "meta.social-image-alt": "The NeoHaskell logo and name above a violet and cyan relief.",
   "meta.social-description": "NeoHaskell is a programming language with an application framework built in. Focus on what your application should do as it grows and changes.",
   "capability.convention-over-configuration": "Convention over configuration",
   "capability.a-shared-project-structure-and-sensible-defaults-spend-": "A shared project structure and sensible defaults. Spend your time on what makes your application different, not on wiring it together.",

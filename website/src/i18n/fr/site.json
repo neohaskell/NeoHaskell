@@ -36,6 +36,7 @@
   "home.a-safer-foundation-with-room-to-grow": "Une base plus sûre, avec de la place pour évoluer",
   "home.footer-navigation": "Navigation de pied de page",
   "meta.description": "NeoHaskell est un langage de programmation doté d’un framework applicatif.",
+  "meta.social-image-alt": "Le logo et le nom de NeoHaskell au-dessus d’un relief violet et cyan.",
   "meta.social-description": "NeoHaskell est un langage de programmation doté d’un framework applicatif.",
   "capability.convention-over-configuration": "Les conventions plutôt que la configuration",
   "capability.a-shared-project-structure-and-sensible-defaults-spend-": "Une structure de projet commune et des valeurs par défaut sensées. Consacrez votre temps à ce qui distingue votre application, pas à son assemblage.",
