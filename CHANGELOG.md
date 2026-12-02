@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.20.1 — 2026-12-02
+
+### Fixed
+
+- **Integrations**: Video audio extraction now returns playable audio within `maxOutputBytes`, including the default 25,000,000-byte limit. Long videos keep their first complete audio frames. Empty or malformed audio reaches `onError` instead of appearing successful.
+
+Temporary media uses an owner-only folder on Linux and macOS, removed when extraction exits. Error commands no longer include temporary paths or raw ffmpeg diagnostics. This does not sandbox ffmpeg or restrict accepted media formats.
+
+No application changes are needed. Extract a long video and check that the returned WAV plays and its byte length does not exceed your configured limit. Keep the documented dispatcher timeout above the extraction timeout. ([change](https://github.com/neohaskell/NeoHaskell/commit/c0b8beaac522e20aca94902108d721045a5ba84f))
+
+[Compare changes](https://github.com/neohaskell/NeoHaskell/compare/neo-v0.20.0...neo-v0.20.1)
+
 ## 0.20.0 — 2026-12-02
 
 ### Breaking changes
