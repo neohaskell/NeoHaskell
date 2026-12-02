@@ -60,7 +60,10 @@ case "$1" in
     store) printf '%s\n' '{"url":"fixture"}' ;;
     flake)
         case "$2" in
-            prefetch) printf '{"storePath":"/nix/store/source-%s","original":{"dir":"group & app"}}\n' "$REVISION" ;;
+            prefetch)
+                if [ "${5:-}" = --out-link ]; then ln -s "/nix/store/source-$REVISION" "$6"; fi
+                printf '{"storePath":"/nix/store/source-%s","original":{"dir":"group & app"}}\n' "$REVISION"
+                ;;
             lock) test -z "${OFFLINE:-}" ;;
             *) exit 2 ;;
         esac
@@ -217,6 +220,7 @@ esac
     drop(lease);
     command("build", "2").env("OFFLINE", "1").assert().success();
     assert!(!old.exists());
+    assert!(fs::symlink_metadata(current.join("project-source")).is_err());
     assert_eq!(fs::read_dir(current.parent().unwrap()).unwrap().count(), 2);
 }
 

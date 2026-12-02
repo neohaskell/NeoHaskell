@@ -23,9 +23,15 @@ const DIRECTORY_SNAPSHOT: &str = r#"
     in builtins.path {
         path = /. + root;
         name = "source";
-        filter = path: _: !builtins.elem (toString path) [
-            "${root}/.neo" "${root}/.direnv" "${root}/dist-newstyle"
-        ];
+        filter = path: type:
+            let name = baseNameOf path;
+            in toString path == root || (
+                !builtins.elem name [ ".env" ".DS_Store" ]
+                && builtins.match "result(-.*)?|.*[.]swp|.*~" name == null
+                && (type != "directory" || !builtins.elem name [
+                    ".neo" ".direnv" ".idea" "dist" "dist-newstyle" "uploads"
+                ])
+            );
     }
 "#;
 
@@ -112,8 +118,16 @@ impl ProjectEnvironment {
         if output_mode.is_ci() {
             println!("[info] Preparing the project Nix environment...");
         }
-        crate::project_toolchain::prepare().await?;
-        nix_output("locking the project flake", &["flake", "lock", "."]).await?;
+        let mut lock_flake = Command::new("nix");
+        lock_flake.args(["flake", "lock"]);
+        if git_checkout {
+            lock_flake.arg(".");
+        } else {
+            lock_flake
+                .args([&inputs.source, "--output-lock-file"])
+                .arg(inputs.project.join("flake.lock"));
+        }
+        run_nix("locking the project flake", &mut lock_flake).await?;
 
         // Nix's indirect roots record these absolute paths. Publish an alias to the
         // directory without moving the links that Nix registered inside it.
@@ -124,13 +138,10 @@ impl ProjectEnvironment {
                 NeoError::io_at("staging the project environment in", &roots, error)
             })?;
         let stage = staged.path();
-        inputs.source = snapshot(
-            &inputs.project,
-            git_checkout,
-            Some(&stage.join("project-source")),
-        )
-        .await?;
+        let source_root = stage.join("project-source");
+        inputs.source = snapshot(&inputs.project, git_checkout, Some(&source_root)).await?;
         let flake = &inputs.source;
+        crate::project_toolchain::prepare(flake).await?;
         let plan = format!("{flake}#neo-project-plan");
         let nixpkgs_attr = format!("{flake}#.neoShellNixpkgs.{}", inputs.system);
         run_nix(
@@ -158,6 +169,9 @@ impl ProjectEnvironment {
             &nixpkgs,
         )
         .await?;
+        fs::remove_file(&source_root).map_err(|error| {
+            NeoError::io_at("releasing the staging flake source at", source_root, error)
+        })?;
         let inputs_file = stage.join("inputs.json");
         let json = serde_json::to_vec(&inputs).into_diagnostic()?;
         fs::write(&inputs_file, json).map_err(|error| {
