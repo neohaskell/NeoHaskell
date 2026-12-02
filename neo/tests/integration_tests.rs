@@ -5,6 +5,156 @@ fn neo_cmd() -> Command {
     Command::cargo_bin("neo").unwrap()
 }
 
+#[cfg(unix)]
+#[test]
+fn generate_project_keeps_nix_roots_across_commands_and_refresh_failures() {
+    use std::{
+        fs,
+        os::unix::fs::PermissionsExt,
+        process::Stdio,
+        thread,
+        time::{Duration, Instant},
+    };
+
+    let temp = tempfile::tempdir().unwrap();
+    let project = temp.path();
+    fs::create_dir(project.join("tools")).unwrap();
+    fs::create_dir(project.join("src")).unwrap();
+    fs::write(project.join("src/App.hs"), "module App where\n").unwrap();
+    fs::write(
+        project.join("neo.json"),
+        r#"{"name":"retained-project","version":"0.1.0","neo-version":"main"}"#,
+    )
+    .unwrap();
+    let nix = project.join("tools/nix");
+    fs::write(
+        &nix,
+        r#"#!/bin/sh
+set -eu
+case "$1" in
+    --version) echo 'nix (test fixture)';;
+    build)
+        test "$2 $3" = '.#neo-project-plan --out-link'
+        ln -s "$PWD/plan-$REVISION" "$4"
+        ;;
+    print-dev-env)
+        test "$2 $3" = '--json --profile'
+        ln -s "$PWD/shell-$REVISION" "$4-1-link"
+        ln -s "$(basename "$4")-1-link" "$4"
+        if [ "${INTERRUPT_REFRESH:-}" ]; then kill -TERM $$; fi
+        ;;
+    develop)
+        shell="$PWD/shell-$REVISION"
+        if [ "$2" != '--command' ]; then
+            test "$2" = "$shell"
+            test "$(cat .neo/package-plan)" = "plan-$REVISION"
+            test "$(cat .neo/dev-shell)" = "shell-$REVISION"
+        fi
+        for command do :; done
+        case "$command" in cabal\ *) ;; *) exit 2;; esac
+        printf '%s\n' "$command"
+        if [ "${HOLD_COMMAND:-}" ]; then
+            touch .running
+            for attempt in $(seq 1 200); do
+                if [ -e .release ]; then exit 0; fi
+                sleep 0.05
+            done
+            exit 3
+        fi
+        if [ "${FAIL_CABAL:-}" ]; then exit 42; fi
+        ;;
+    *) exit 2;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&nix, fs::Permissions::from_mode(0o755)).unwrap();
+    for revision in ["1", "2"] {
+        for kind in ["shell", "plan"] {
+            let name = format!("{kind}-{revision}");
+            fs::write(project.join(&name), &name).unwrap();
+        }
+    }
+    let path = std::env::join_paths(
+        std::iter::once(project.join("tools"))
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let command = |subcommand, revision| {
+        let mut command = neo_cmd();
+        command
+            .current_dir(project)
+            .env("NEO_SKIP_NETWORK", "1")
+            .env_remove("NEO_NEOHASKELL_SOURCE")
+            .env("PATH", &path)
+            .env("REVISION", revision)
+            .args(["--ci", subcommand]);
+        command
+    };
+    let current = project.join(".neo/nix/current");
+    command("build", "1")
+        .env("FAIL_CABAL", "1")
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains("cabal build all"));
+    assert_eq!(
+        fs::read_to_string(project.join(".neo/dev-shell")).unwrap(),
+        "shell-1"
+    );
+    assert_eq!(
+        fs::read_to_string(project.join(".neo/package-plan")).unwrap(),
+        "plan-1"
+    );
+    command("test", "1")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("cabal test all"));
+
+    let mut running = std::process::Command::new(env!("CARGO_BIN_EXE_neo"));
+    running
+        .current_dir(project)
+        .env("NEO_SKIP_NETWORK", "1")
+        .env_remove("NEO_NEOHASKELL_SOURCE")
+        .env("PATH", &path)
+        .env("REVISION", "1")
+        .env("HOLD_COMMAND", "1")
+        .args(["--ci", "run"])
+        .stdout(Stdio::piped());
+    let running = running.spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !project.join(".running").exists() {
+        assert!(Instant::now() < deadline, "neo run never entered its shell");
+        thread::sleep(Duration::from_millis(10));
+    }
+
+    let first = fs::read_link(&current).unwrap();
+    command("build", "2")
+        .env("INTERRUPT_REFRESH", "1")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "retaining the project development shell",
+        ));
+    assert_eq!(fs::read_link(&current).unwrap(), first);
+    command("build", "2").assert().success();
+    assert_ne!(fs::read_link(&current).unwrap(), first);
+    let old = current.with_file_name(first);
+    assert_eq!(
+        fs::read_to_string(old.join("dev-shell")).unwrap(),
+        "shell-1"
+    );
+    assert_eq!(
+        fs::read_to_string(old.join("package-plan")).unwrap(),
+        "plan-1"
+    );
+    fs::write(project.join(".release"), "").unwrap();
+    let output = running.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("cabal run all"));
+    assert!(!old.exists());
+    assert_eq!(fs::read_dir(current.parent().unwrap()).unwrap().count(), 2);
+}
+
 #[test]
 fn generate_regenerates_project_defaults_without_a_build_toolchain() {
     let temp = tempfile::tempdir().unwrap();
