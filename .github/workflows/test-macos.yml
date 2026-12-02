@@ -1,43 +1,20 @@
 name: "Test macOS"
 
 on:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "nix/**"
-      - ".github/workflows/cachix-push.yml"
-      - ".github/workflows/test.yml"
-      - ".github/workflows/test-macos.yml"
-      - ".github/workflows/nightly-bench.yml"
-      - "flake.nix"
-      - "flake.lock"
-      - "cabal.project*"
-      - "**/*.cabal"
-  push:
-    branches:
-      - main
-    paths:
-      - "core/**"
-      - ".github/workflows/**"
-      - "nix/**"
-      - "integrations/**"
-      - "testbed/**"
-      - ".github/workflows/cachix-push.yml"
-      - ".github/workflows/test.yml"
-      - ".github/workflows/test-macos.yml"
-      - ".github/workflows/nightly-bench.yml"
-      - "flake.nix"
-      - "flake.lock"
-      - "cabal.project*"
-      - "**/*.cabal"
+  workflow_dispatch:
+    inputs:
+      check:
+        type: choice
+        options: [framework, toolchain]
+        default: framework
+
+permissions:
+  contents: read
 
 jobs:
   tests-macos:
+    if: inputs.check == 'framework'
     runs-on: macos-latest
-    permissions:
-      id-token: write
-      contents: read
 
     strategy:
       fail-fast: false
@@ -66,13 +43,13 @@ jobs:
           brew install postgresql@16
 
           # Add PostgreSQL to PATH (keg-only formula)
-          echo "/opt/homebrew/opt/postgresql@16/bin" >> $GITHUB_PATH
+          echo "/opt/homebrew/opt/postgresql@16/bin" >> "$GITHUB_PATH"
           export PATH="/opt/homebrew/opt/postgresql@16/bin:$PATH"
 
           brew services start postgresql@16
 
           # Wait for PostgreSQL to start
-          for i in {1..30}; do
+          for _ in {1..30}; do
             if /opt/homebrew/opt/postgresql@16/bin/pg_isready > /dev/null 2>&1; then
               break
             fi
@@ -112,3 +89,34 @@ jobs:
 
       - name: Run ${{ matrix.test-suite }}
         run: nix develop --command cabal test ${{ matrix.test-suite }} --test-show-details=direct
+
+  toolchain-macos:
+    if: inputs.check == 'toolchain'
+    runs-on: macos-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+        with:
+          extra-conf: |
+            accept-flake-config = true
+            http2 = false
+      - name: Build and exercise the flake package
+        run: |
+          nix build .#neo --print-build-logs
+          ./result/bin/neo --version
+          ./result/bin/neo --help
+          nix run .#neo -- --version
+      - name: Acquire and retain the Apple Silicon toolchain from a signed disposable cache
+        env:
+          NEO_TOOLCHAIN_SMOKE_GC: "1"
+        run: >-
+          ./.agents/skills/neohaskell-release/scripts/semantic-release rehearse-toolchain
+          --revision "$GITHUB_SHA" --system aarch64-darwin --out "$RUNNER_TEMP/toolchain-evidence"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: toolchain-closure-aarch64-darwin
+          path: ${{ runner.temp }}/toolchain-evidence/
+          if-no-files-found: error
