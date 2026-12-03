@@ -27,6 +27,17 @@ import rehearsal
 import test_release_timing as timing_fixture
 
 
+CLOSURE_SIZE_CASES = (
+    ("aarch64-darwin", 15_017_535_064, True),
+    ("aarch64-darwin", 16 * 1024**3, True),
+    ("aarch64-darwin", 16 * 1024**3 + 1, False),
+    ("aarch64-linux", 12 * 1024**3, True),
+    ("aarch64-linux", 12 * 1024**3 + 1, False),
+    ("x86_64-linux", 12 * 1024**3, True),
+    ("x86_64-linux", 12 * 1024**3 + 1, False),
+)
+
+
 def load_script(name):
     loader = importlib.machinery.SourceFileLoader(name, str(SKILL / "scripts" / name))
     spec = importlib.util.spec_from_loader(name, loader)
@@ -204,7 +215,8 @@ class CacheEffects(unittest.TestCase):
         self.assertEqual(openssl, Path("/pinned/openssl"))
         if self.failure == "metadata":
             raise ValueError("Unapproved signature or NAR identity")
-        return [{"store_path": self.pair, "nar_hash": "sha256-test", "nar_size": 512, "references": []}]
+        return [{"store_path": self.pair, "nar_hash": "sha256-test",
+                 "nar_size": local[self.pair]["narSize"], "references": []}]
 
     def cachix(self, command, *, env, **kwargs):
         self.assertEqual(env["CACHIX_AUTH_TOKEN"], "sentinel")
@@ -259,14 +271,28 @@ class CacheEffects(unittest.TestCase):
                 self.snapshots = iter([None, None, readback])
                 self.publish()
 
-    def test_pin_collision_or_oversized_closure_rejects_before_push(self):
+    def test_pin_collision_rejects_before_push(self):
         self.snapshots = iter([self.pin])
         with self.assertRaisesRegex(ValueError, "already exists"):
             self.publish()
-        self.local[self.pair]["narSize"] = rehearsal.MAX_CLOSURE_BYTES + 1
-        with self.assertRaisesRegex(ValueError, "admission limit"):
-            self.publish()
         self.assertFalse(self.operations)
+
+    def test_platform_closure_size_controls_cache_admission(self):
+        for system, size, admitted in CLOSURE_SIZE_CASES:
+            with self.subTest(system=system, size=size):
+                self.system = system
+                self.name = self.run.pin(system)
+                self.local[self.pair]["narSize"] = size
+                self.operations.clear()
+                if admitted:
+                    self.snapshots = iter([None, None, {**self.pin, "name": self.name}])
+                    self.assertEqual(self.publish()["closure_nar_bytes"], size)
+                    self.assertEqual([operation[0] for operation in self.operations], ["push", "pin"])
+                else:
+                    self.snapshots = iter([])
+                    with self.assertRaisesRegex(ValueError, "admission limit"):
+                        self.publish()
+                    self.assertFalse(self.operations)
 
     def test_unknown_cli_output_is_not_evidence(self):
         self.log = "All done.\n"
@@ -361,6 +387,26 @@ class RehearsalArchives(unittest.TestCase):
             self.assertEqual(write_cache.call_args.args[-1], "fixture-token")
         self.platforms[system] = self.save_archive(system, out)
         self.outputs[system] = out / rehearsal.LAYOUT
+
+    def test_platform_closure_size_controls_transfer(self):
+        bundle = f"{rehearsal.LAYOUT}/bundle.json"
+        native = rehearsal.native_targets(self.repo, self.run)
+        for system, size, admitted in CLOSURE_SIZE_CASES:
+            with self.subTest(system=system, size=size):
+                payload = io.BytesIO()
+                with ZipFile(self.platforms[system]) as original, ZipFile(payload, "w") as archive:
+                    report = json.loads(original.read(bundle))
+                    report["network"]["closure_nar_bytes"] = size
+                    report["acquisition"]["installed_nar_bytes"] = size
+                    for name in original.namelist():
+                        archive.writestr(name, candidate.canonical_json(report) if name == bundle else original.read(name))
+                with ZipFile(payload) as archive:
+                    args = (archive, self.run, system, rehearsal.TARGETS[system] in native, self.seed["files"])
+                    if admitted:
+                        self.assertEqual(rehearsal.archive_platform(*args)["network"]["closure_nar_bytes"], size)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "Invalid rehearsal retention or acquisition evidence"):
+                            rehearsal.archive_platform(*args)
 
     def test_whole_transfer_binds_raw_archives_and_refuses_another_retry(self):
         receipt = self.directory / "transfer.json"
