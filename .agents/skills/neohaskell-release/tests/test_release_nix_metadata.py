@@ -150,6 +150,7 @@ class ReleaseNixHttpsMetadata(unittest.TestCase):
                         "-subj", "/CN=release-metadata-fixture", "-addext", "subjectAltName=IP:127.0.0.1",
                         "-keyout", key, "-out", certificate], check=True, capture_output=True, timeout=10)
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.minimum_version = ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(certificate, key)
         environment = patch.dict(os.environ, NIX_CONFIG=NIX_COMMAND + f"ssl-cert-file = {certificate}\n",
                                  CURL_CA_BUNDLE=str(certificate), no_proxy="127.0.0.1")

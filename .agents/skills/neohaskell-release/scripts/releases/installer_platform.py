@@ -393,8 +393,12 @@ def toolchain_output(repo, system, workspace):
 
 
 def pinned_openssl(repo, system, workspace):
-    openssl = build_output(repo, f".#legacyPackages.{system}.openssl.bin", workspace / "openssl")
-    return (Path(openssl) / "bin" / "openssl").resolve(strict=True)
+    openssl_output = output(
+        "nix", "build", "--accept-flake-config", "--no-update-lock-file",
+        "--out-link", workspace / "openssl", "--print-out-paths",
+        f".#legacyPackages.{system}.openssl.bin", cwd=repo.root,
+    )
+    return (Path(openssl_output) / "bin" / "openssl").resolve(strict=True)
 
 
 def verify_toolchain_link(pair, toolchain, system):
