@@ -2021,6 +2021,14 @@
       "kind": "recovery",
       "reason": "Installer assembly rejected four signed dependency lists above the existing 512-reference per-output bound. The reviewed producer repair keeps the HLS and Hoogle tools within that bound and preserves the published installer contract.",
       "source_sha": "1928c0aaebafbbd9b73d851ab6877098156127d9"
+    },
+    {
+      "attempt": "e56450f367a0d6897ee0f691153640a40a2fe94253e7a5e411bc42fae279f6ea",
+      "group": "platform",
+      "id": "000066cbe1c83013b87d583d5d916bc4cb0b984fed687f1206299f2af28e432c",
+      "kind": "recovery",
+      "reason": "Replace unpublished 0.20.1 so the cumulative release includes the installer upgrade and diagnostics fix in #1146 and uses the verified CI build outputs from #1147.",
+      "source_sha": "7826d7e74ae46d275c746b83b86139f65f565d07"
     }
   ],
   "schema": 1
