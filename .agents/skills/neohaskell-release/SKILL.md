@@ -113,12 +113,13 @@ must equal the committed changelog section. Platform tags `neo-vX` and `vX`
 share the same commit. Retries reuse verified inputs and assets; any mismatch
 stops publication.
 
-New platform plans also freeze the installer distribution policy. The release
-workflow builds a portable installer and the seeded Neo and neoctl packages
-on Linux x86-64, Linux ARM64 and Apple Silicon. The installer jobs use the
-repository's `CACHIX_AUTH_TOKEN` to push each package pair. Cache verification
-is required before publication. The separate starter development-shell cache
-job remains optional.
+New platform plans also freeze the installer distribution policy. The reusable
+release build workflow produces the frozen CLI binaries, native installers and
+seeded Nix packages for Linux x86-64, Linux ARM64 and Apple Silicon. It restores
+compatible CI caches, pushes the signed packages and exercises the packaged
+tools on the producing runner. The publication job seals those artifacts and
+promotes the same bytes. Ordinary toolchain CI retains the isolated cache
+acquisition and offline retention rehearsal.
 
 The workflow attaches both bootstraps, the native installers, candidate
 metadata and the candidate locator to the same GitHub release as the native
@@ -140,7 +141,7 @@ not infer a baseline from tags or reset the ledger.
 
 ## Retry or recover a failed release
 
-- For a transient failure, dispatch `operation=auto` on main. The recorded
+- For a failed producer before artifact upload, rerun the failed job and its dependents in the original run. For full frozen-bundle recovery, dispatch `operation=auto` on main. The recorded
   version, source, date, notes and assets remain immutable. Matching uploads are
   reused, and mismatches stop the retry.
 - For a source correction, merge the fix with its own reviewed fragment, then

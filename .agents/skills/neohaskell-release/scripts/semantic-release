@@ -25,6 +25,63 @@ def temporary_directory():
     return tempfile.TemporaryDirectory(dir=STATE, prefix="run-")
 
 
+RELEASE_BUILD_WORKFLOW = ".github/workflows/release-build.yml"
+
+
+def preparation_at(repo, revision):
+    before = repo.ledger(repo.revision(revision + "^1"))
+    existing = {plan["id"] for plan in before["attempts"]}
+    preparations = [
+        plan for plan in repo.ledger(revision)["attempts"]
+        if plan["id"] not in existing and plan.get("distribution_policy") == "installer-v1"
+    ]
+    if not preparations:
+        return None
+    if len(preparations) != 1:
+        raise ValueError("Expected one installer release preparation")
+    plan = preparations[0]
+    release.verify_generated(repo, revision, plan)
+    return plan
+
+
+def assemble_ci_outputs(repo, plan, revision, downloads, out):
+    from assemble_candidate import TARGETS, assemble
+
+    out.mkdir(parents=True, exist_ok=True)
+    platforms = downloads / "platforms"
+    platforms.mkdir()
+    prefix = "ci-release-" + plan["id"] + "-"
+    expected = {prefix + target for target in TARGETS.values()}
+    if {entry.name for entry in downloads.iterdir() if entry != platforms} != expected:
+        raise ValueError("Expected one CI artifact for each installer target")
+    for artifact in sorted(expected):
+        directory = downloads / artifact
+        for role, destination in (("native", out), ("platforms", platforms)):
+            for source in (directory / role).glob("*"):
+                if not source.is_file() or source.is_symlink():
+                    raise ValueError(f"Invalid CI release artifact: {source}")
+                target = destination / source.name
+                if target.exists() and target.read_bytes() != source.read_bytes():
+                    raise ValueError(f"Conflicting CI release asset: {source.name}")
+                shutil.copyfile(source, target)
+    assemble(repo.root, plan["id"], revision, out, platforms)
+
+
+def route_work(repo, items, source, event):
+    promoted, standalone = [], []
+    for item in items:
+        revision = item["revision"]
+        installer = item.get("distribution_policy") == "installer-v1"
+        ci_producer = installer and repo.read(revision, RELEASE_BUILD_WORKFLOW) is not None
+        if installer and not ci_producer and event == "push" and revision != source:
+            continue
+        if ci_producer and not item["reuse"]:
+            promoted.append(item)
+        else:
+            standalone.append(item)
+    return promoted, standalone
+
+
 def work_outputs(items):
     runners = {
         "x86_64-unknown-linux-gnu": "ubuntu-latest",
@@ -305,6 +362,9 @@ def main():
             "check",
             "orchestrate",
             "seed",
+            "ci-plan",
+            "assemble-ci",
+            "smoke-platform",
             "build-native",
             "installer-platform",
             "rehearse-toolchain",
@@ -338,6 +398,13 @@ def main():
             + os.environ.get("RELEASE_PR_BODY", "")
         )
         print(release.check_checkout(repo, args.base, message))
+        return 0
+    if args.command == "ci-plan":
+        revision = repo.revision("HEAD")
+        plan = preparation_at(repo, revision)
+        if plan:
+            with open(os.environ["GITHUB_OUTPUT"], "a") as handle:
+                handle.write(f"attempt={plan['id']}\nrevision={revision}\n")
         return 0
     if args.command == "preview":
         api = remote.GitHub()
@@ -394,7 +461,13 @@ def main():
         output = os.environ.get("GITHUB_OUTPUT")
         if output:
             with open(output, "a") as handle:
-                for key, value in work_outputs(result["items"]).items():
+                promoted, standalone = route_work(
+                    repo, result["items"], source, os.environ.get("GITHUB_EVENT_NAME")
+                )
+                if promoted:
+                    item, = promoted
+                    handle.write(f"ci_attempt={item['attempt']}\nci_revision={item['revision']}\n")
+                for key, value in work_outputs(standalone).items():
                     handle.write(f"{key}={value}\n")
         return 0
     revision = repo.revision(args.revision)
@@ -428,6 +501,15 @@ def main():
             raise ValueError("Release attempt predates installer distribution")
         apply_seed(repo, plan, revision, args.inputs)
         build(repo, plan, revision, args.target, Path(args.inputs), Path(args.out), args.native_neo)
+    elif args.command == "assemble-ci":
+        if repo.read(revision, RELEASE_BUILD_WORKFLOW) is None:
+            raise ValueError("Release attempt predates CI promotion")
+        assemble_ci_outputs(repo, plan, revision, Path(args.inputs), Path(args.out))
+    elif args.command == "smoke-platform":
+        from installer_platform import smoke_built_platform
+
+        apply_seed(repo, plan, revision, args.inputs)
+        smoke_built_platform(repo, plan, revision, args.target, Path(args.inputs), Path(args.out))
     elif args.command == "consumer":
         consumer(repo, plan, revision, args.inputs, args.out)
     elif args.command == "publish":

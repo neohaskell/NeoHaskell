@@ -100,6 +100,7 @@ def run_change_detection(
     changed_paths: tuple[str, ...],
     push_before: str = "1" * 40,
     before_commit_exists: bool = True,
+    release_attempt: str = "",
 ) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
     script = shell_script(workflow(name), "changes")
     with tempfile.TemporaryDirectory(dir=temp_root()) as directory:
@@ -137,6 +138,7 @@ def run_change_detection(
                 "IS_DRAFT": str(draft).lower(),
                 "PATH": f"{bin_dir}:{environment.get('PATH', '')}",
                 "PUSH_BEFORE": push_before,
+                "RELEASE_ATTEMPT": release_attempt,
                 "TEST_GIT_BEFORE_EXISTS": str(before_commit_exists).lower(),
                 "TEST_GIT_LOG": str(git_log),
                 "TEST_CHANGED_PATHS": "\n".join(changed_paths),
@@ -194,7 +196,7 @@ def selected_values(name: str, selected: bool) -> dict[str, str]:
         return {"COMPILED": str(selected).lower()}
     if name == "neo-ci.yml":
         value = str(selected).lower()
-        return {"TOUCHED": value, "CONSUMER": value, "TOOLCHAIN": value}
+        return {"TOUCHED": value, "CONSUMER": value, "TOOLCHAIN": value, "PACKAGE": value}
     return {"TOUCHED": str(selected).lower()}
 
 
@@ -563,6 +565,25 @@ class CiVerificationTests(unittest.TestCase):
                     [f"cat-file -e {before}^{{commit}}", f"diff --no-renames --name-only -z {before}..HEAD"],
                 )
 
+    def test_preparation_push_delegates_only_package_and_consumer_to_release_build(self):
+        for before in ("1" * 40, ""):
+            with self.subTest(before=before):
+                result, outputs = run_change_detection(
+                    "neo-ci.yml", event="push", action="", draft=False, label_event=False,
+                    label_present=False, changed_paths=("neo/Cargo.toml",), push_before=before,
+                    release_attempt="a" * 64,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                results = {}
+                for job, expected in (("rust", True), ("ide", True), ("nix-package", False),
+                                      ("consumer-contract", False), ("toolchain", False)):
+                    self.assertEqual(job_runs("neo-ci.yml", job, outputs), expected, job)
+                    results[job] = "success" if expected else "skipped"
+                selected = {key.upper(): outputs[key] for key in ("touched", "toolchain", "package", "consumer")}
+                gate = run_gate("neo-ci.yml", run_expensive=True, selected=selected,
+                                changes_result="success", job_results=results)
+                self.assertEqual(gate.returncode, 0, gate.stdout + gate.stderr)
+
     def test_neo_push_with_missing_or_invalid_before_selects_all_components(self) -> None:
         for name, before, before_exists in (
             ("missing before", "", True),
@@ -625,7 +646,7 @@ class CiVerificationTests(unittest.TestCase):
 
     def test_neo_contract_gate_requires_a_selected_consumer_run(self) -> None:
         all_skipped = {job: "skipped" for job in CI_GATES["neo-ci.yml"][1]}
-        contract_only = {"TOUCHED": "false", "CONSUMER": "true", "TOOLCHAIN": "false"}
+        contract_only = {"TOUCHED": "false", "CONSUMER": "true", "TOOLCHAIN": "false", "PACKAGE": "false"}
         skipped = run_gate("neo-ci.yml", run_expensive=True, selected=contract_only, changes_result="success", job_results=all_skipped)
         self.assertNotEqual(skipped.returncode, 0)
         completed = run_gate(
@@ -654,7 +675,7 @@ class CiVerificationTests(unittest.TestCase):
                         result = run_gate(
                             "neo-ci.yml",
                             run_expensive=run_expensive,
-                            selected={"TOUCHED": "false", "CONSUMER": contract, "TOOLCHAIN": "false"},
+                            selected={"TOUCHED": "false", "CONSUMER": contract, "TOOLCHAIN": "false", "PACKAGE": "false"},
                             changes_result="success",
                             job_results={
                                 "rust": "skipped",

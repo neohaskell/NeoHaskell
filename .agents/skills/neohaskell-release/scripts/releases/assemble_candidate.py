@@ -91,6 +91,34 @@ def reachable(paths, root):
     return result
 
 
+def read_platform_report(platforms, plan, revision, system, starter_hashes, registry):
+    target = TARGETS[system]
+    report = json.loads((platforms / f"platform-{target}.json").read_bytes())
+    expected = {"attempt": plan["id"], "revision": revision, "version": plan["version"],
+                "system": system, "target": target, "starter_hashes": starter_hashes}
+    if any(report.get(key) != value for key, value in expected.items()):
+        raise ValueError("Native build identity or starter inputs differ for " + system)
+    roots = report["roots"]
+    if set(roots) != set(registry["roles"]["nix_packages"]["outputs"]):
+        raise ValueError("Native build is missing package outputs for " + system)
+    for path in roots.values():
+        candidate._valid_store_path(path, registry["limits"])
+    platform_paths = {row["store_path"]: row for row in report["paths"]}
+    pair = roots["pair"]
+    if len(platform_paths) != len(report["paths"]) or reachable(platform_paths, pair) != set(platform_paths):
+        raise ValueError("Unexpected or duplicate closure path in native report for " + system)
+    references = platform_paths[pair]["references"]
+    if not {roots["neo"], roots["neoctl"]} <= set(references) or len(set(roots.values())) != len(roots):
+        raise ValueError("Published pair has incorrect package members for " + system)
+    toolchain = candidate._valid_store_path(report.get("toolchain"), registry["limits"])
+    if (Path(toolchain).name.split("-", 1)[-1] != "neo-toolchain"
+            or toolchain not in references
+            or not any(location["cache"] == "https://neohaskell.cachix.org"
+                       for location in platform_paths[toolchain]["locations"])):
+        raise ValueError("Missing or inconsistent published starter toolchain for " + system)
+    return report, platform_paths
+
+
 def build_manifest(root, plan, revision, directory, platforms):
     projection = candidate.contract_registry_projection()
     registry, resolved = projection["registry"], projection["resolved"]
@@ -107,35 +135,12 @@ def build_manifest(root, plan, revision, directory, platforms):
     starter_hashes = {name: build["starter"][role + "_sha256"] for role, name in STARTER.items()}
     for system in registry["roles"]["nix_packages"]["systems"]:
         target = TARGETS[system]
-        report = json.loads((platforms / ("platform-" + target + ".json")).read_bytes())
-        expected = {"attempt": plan["id"], "revision": revision, "version": plan["version"],
-                    "system": system, "target": target, "starter_hashes": starter_hashes}
-        if any(report[key] != value for key, value in expected.items()):
-            raise ValueError("Native build identity or starter inputs differ for " + system)
+        report, platform_paths = read_platform_report(platforms, plan, revision, system, starter_hashes, registry)
         roots[system] = report["roots"]
-        if set(roots[system]) != set(registry["roles"]["nix_packages"]["outputs"]):
-            raise ValueError("Native build is missing package outputs for " + system)
-        platform_paths = {row["store_path"]: row for row in report["paths"]}
-        reachable_paths = set.union(*(reachable(platform_paths, path) for path in roots[system].values()))
-        if len(platform_paths) != len(report["paths"]) or reachable_paths != set(platform_paths):
-            raise ValueError("Unexpected or duplicate closure path in native report for " + system)
-        pair = roots[system]["pair"]
-        toolchain = candidate._valid_store_path(report.get("toolchain"), registry["limits"])
-        if (Path(toolchain).name.split("-", 1)[-1] != "neo-toolchain"
-                or toolchain in toolchains
-                or toolchain not in platform_paths[pair]["references"]
-                or not any(
-                    location["cache"] == "https://neohaskell.cachix.org"
-                    for location in platform_paths[toolchain]["locations"]
-                )):
-            raise ValueError("Missing or inconsistent published starter toolchain for " + system)
+        toolchain = report["toolchain"]
+        if toolchain in toolchains:
+            raise ValueError("Duplicate published starter toolchain for " + system)
         toolchains.add(toolchain)
-        acquisition = report["acquisition"]
-        pair_paths = reachable(platform_paths, pair)
-        if (acquisition["build_recipes"] != 0 or acquisition["post_gc_download_paths"] != 0
-                or acquisition["closure_paths"] != len(pair_paths)
-                or acquisition["installed_nar_bytes"] != sum(platform_paths[path]["nar_size"] for path in pair_paths)):
-            raise ValueError("Incomplete clean-store acquisition evidence for " + system)
         for row in platform_paths.values():
             add_path(paths, row)
         filenames = {"native-installer": "neo-installer-" + target}

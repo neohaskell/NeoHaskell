@@ -6,6 +6,7 @@ from pathlib import Path
 import stat
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import installer_platform as platform
@@ -50,20 +51,104 @@ class InstallerPlatform(unittest.TestCase):
             ), self.assertRaisesRegex(ValueError, "Remote NAR identity"):
                 platform.closure_rows({self.path: self.metadata}, {}, self.caches, self.openssl)
 
-    def test_failed_clean_store_acquisition_stops_before_pinning(self):
+    def test_missing_signature_stops_publication_before_pinning(self):
         toolchain = "/nix/store/11111111111111111111111111111111-neo-toolchain"
         signed = {**self.metadata, "signatures": ["project:signature"]}
         closure = {self.path: {**signed, "references": [toolchain]}, toolchain: signed}
         with (patch.object(platform, "output", return_value=json.dumps(closure)),
               patch.object(platform, "remote_info", side_effect=lambda cache, path: closure[path]),
-              patch.object(platform, "verify_clean_store", side_effect=ValueError("acquisition failed")),
+              patch.object(platform, "verify_metadata_signature", side_effect=ValueError("invalid signature")),
               patch.object(subprocess, "run") as command,
-              self.assertRaisesRegex(ValueError, "acquisition failed")):
+              self.assertRaisesRegex(ValueError, "invalid signature")):
             platform.publish_closure({"pair": self.path}, toolchain, "aarch64-linux", "0.18.0",
-                                     self.caches, {}, Path("."), self.openssl)
+                                     self.caches, {}, self.openssl)
         command.assert_called_once_with(
             ["cachix", "push", "neohaskell", self.path], check=True, env={},
         )
+
+    def test_release_smoke_uses_reported_pair_and_detects_changed_bytes_or_version(self):
+        version = "1.2.3"
+        system = "aarch64-linux"
+        target = platform.TARGETS[system]
+        plan = {"id": "attempt", "version": version,
+                "contract_registry_sha256": platform.candidate.contract_registry_sha256()}
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary).resolve()
+            repo = SimpleNamespace(root=directory)
+            pair = directory / "neo-pair"
+            toolchain = directory / "neo-toolchain"
+            toolchain.mkdir()
+            (pair / "bin").mkdir(parents=True)
+            link = pair / platform.TOOLCHAIN_LINK
+            link.parent.mkdir(parents=True)
+            link.symlink_to(toolchain)
+            roots = {"pair": str(pair)}
+            for name in ("neo", "neoctl"):
+                root = directory / name
+                roots[name] = str(root)
+                (root / "bin").mkdir(parents=True)
+                program = root / "bin" / name
+                program.write_text(f"#!/bin/sh\necho '{name} {version}'\n")
+                program.chmod(0o755)
+                (pair / "bin" / name).symlink_to(program)
+            log = directory / "commands"
+            nix = directory / "nix"
+            nix.write_text("""#!/bin/sh
+case "$*" in
+  *builtins.currentSystem) echo aarch64-linux ;;
+  *neoToolchains.aarch64-linux.storePath) echo "$EXPECTED_TOOLCHAIN" ;;
+  *) exit 95 ;;
+esac
+""")
+            nix.chmod(0o755)
+            (pair / "bin/neo").write_text("""#!/bin/sh
+if [ "$1" = "--version" ]; then echo "neo 1.2.3"; exit; fi
+echo "$*" >> "$COMMAND_LOG"
+case "$*" in
+  "--ci new release-smoke") mkdir "$3" ;;
+  "--ci build"|"--ci test") test "${PWD##*/}" = release-smoke ;;
+  *) exit 96 ;;
+esac
+""")
+            report = {"roots": roots, "toolchain": str(toolchain)}
+            references = [roots["neo"], roots["neoctl"], str(toolchain)]
+            local = {path: {**self.metadata, "references": references if path == str(pair) else []}
+                     for path in [str(pair), *references]}
+            paths = {path: {"nar_hash": info["narHash"], "nar_size": info["narSize"],
+                            "references": info["references"]} for path, info in local.items()}
+            run = subprocess.run
+
+            def acquire_or_run(command, **kwargs):
+                if command[:2] != ["nix", "build"]:
+                    return run(command, **kwargs)
+                self.assertEqual(command[-1], str(pair))
+                options = {command[i + 1]: command[i + 2] for i, arg in enumerate(command) if arg == "--option"}
+                self.assertEqual(options["max-jobs"], "0")
+                self.assertEqual(options["builders"], "")
+                self.assertEqual(options["require-sigs"], "true")
+                self.assertNotIn("--store", command)
+                command[command.index("--out-link") + 1].symlink_to(command[-1])
+
+            with (patch.object(platform, "check_platform_inputs", return_value={}),
+                  patch.object(platform, "read_platform_report", return_value=(report, paths)),
+                  patch.object(platform, "output", side_effect=lambda *args: json.dumps(local)),
+                  patch.object(platform, "smoke_neoctl") as smoke_neoctl,
+                  patch.object(subprocess, "run", side_effect=acquire_or_run),
+                  patch.dict(os.environ, PATH=str(directory) + os.pathsep + os.environ["PATH"],
+                             EXPECTED_TOOLCHAIN=str(toolchain), COMMAND_LOG=str(log))):
+                args = (repo, plan, "revision", target, directory, directory)
+                platform.smoke_built_platform(*args)
+                self.assertEqual(smoke_neoctl.call_args.args[0], pair / "bin/neoctl")
+                expected_commands = ["--ci new release-smoke", "--ci build", "--ci test"]
+                self.assertEqual(log.read_text().splitlines(), expected_commands)
+                local[str(pair)]["narSize"] += 1
+                with self.assertRaisesRegex(ValueError, "Acquired closure differs"):
+                    platform.smoke_built_platform(*args)
+                local[str(pair)]["narSize"] -= 1
+                (pair / "bin" / "neo").write_text("#!/bin/sh\necho 'neo 1.2.2'\n")
+                with self.assertRaisesRegex(ValueError, "exact release identity"):
+                    platform.smoke_built_platform(*args)
+                self.assertEqual(log.read_text().splitlines(), expected_commands)
 
     def test_pair_requires_the_exact_starter_toolchain_as_a_direct_reference(self):
         toolchain = "/nix/store/11111111111111111111111111111111-neo-toolchain"
@@ -86,7 +171,7 @@ class InstallerPlatform(unittest.TestCase):
               patch.object(subprocess, "run") as command,
               self.assertRaisesRegex(ValueError, f"{toolchain} has 513 direct references.*512")):
             platform.publish_closure({"pair": self.path}, toolchain, "aarch64-darwin", "1.2.3",
-                                     self.caches, {}, Path("."), self.openssl)
+                                     self.caches, {}, self.openssl)
         command.assert_not_called()
 
     def test_read_only_store_cleanup_preserves_external_symlink_target(self):

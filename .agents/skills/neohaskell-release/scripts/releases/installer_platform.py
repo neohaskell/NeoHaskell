@@ -1,17 +1,19 @@
 """Build and verify one release's installer and signed Nix package closure."""
 import base64
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+import http.client
 import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
 
 import candidate
 import engine as release
-from assemble_candidate import TARGETS, file_identity
+from assemble_candidate import STARTER, TARGETS, file_identity, read_platform_report
 
 
 SYSTEMS = {target: system for system, target in TARGETS.items()}
@@ -47,14 +49,15 @@ def observe_versions(commands, version, revision, target, toolchain):
     }
 
 
-def build_installer(repo, revision, target, workspace, out):
+def build_installer(repo, revision, target, out):
     executable = "neo-installer"
+    target_dir = repo.root / "neo/target"
     subprocess.run([
         "cargo", "build", "--release", "--locked", "--manifest-path", str(repo.root / "neo/Cargo.toml"),
         "--target", target, "--package", "neo-lifecycle", "--bin", executable,
-    ], check=True, env={**os.environ, "NEO_SOURCE_REVISION": revision, "CARGO_TARGET_DIR": str(workspace)})
+    ], check=True, env={**os.environ, "NEO_SOURCE_REVISION": revision, "CARGO_TARGET_DIR": str(target_dir)})
     path = out / f"{executable}-{target}"
-    shutil.copy2(workspace / target / "release" / executable, path)
+    shutil.copy2(target_dir / target / "release" / executable, path)
     if target.endswith("-darwin"):
         subprocess.run([
             "/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none",
@@ -201,16 +204,15 @@ def pair_closure(pair, toolchain, local, system):
     return local
 
 
-def publish_closure(roots, toolchain, system, version, caches, cache_environment, workspace, openssl):
+def publish_closure(roots, toolchain, system, version, caches, cache_environment, openssl):
     pair = roots["pair"]
     local = pair_closure(pair, toolchain, json.loads(output(*path_info_args("--recursive", pair))), system)
     if not set(roots.values()) <= local.keys():
         raise ValueError("The combined package does not include both independently built tools")
     subprocess.run(["cachix", "push", CACHE_NAME, pair], check=True, env=cache_environment)
     rows = closure_rows(local, {**roots, "toolchain": toolchain}, caches, openssl)
-    acquisition = verify_clean_store(pair, local, system, caches, workspace)
     subprocess.run(["cachix", "pin", CACHE_NAME, f"neo-{version}-{system}", pair, "--keep-forever"], check=True, env=cache_environment)
-    return rows, acquisition
+    return rows
 
 
 def build_output(repo, reference, link):
@@ -229,9 +231,10 @@ def verify_toolchain_link(pair, toolchain, system):
         raise ValueError(f"The {system} pair exposes a different toolchain than the starter output {toolchain}")
 
 
-def smoke_toolchain(repo, pair, toolchain):
+def smoke_toolchain(repo, pair, toolchain, *, release_smoke=False):
     smoke = release.SKILL_ROOT.parent / "neohaskell-consumer-verification/scripts/neo-toolchain-smoke"
-    subprocess.run([smoke, "--toolchain", toolchain, "--neo", Path(pair) / "bin" / "neo"], cwd=repo.root, check=True)
+    mode = ["--release"] if release_smoke else []
+    subprocess.run([smoke, *mode, "--toolchain", toolchain, "--neo", Path(pair) / "bin" / "neo"], cwd=repo.root, check=True)
 
 
 def rehearse_toolchain(repo, system, out):
@@ -271,22 +274,95 @@ def build(repo, plan, revision, target, inputs, out, native_neo=None):
         os.environ["CACHIX_AUTH_TOKEN"] = token
 
 
-def _build(repo, plan, revision, target, inputs, out, native_neo, cache_environment):
-    system = SYSTEMS[target]
-    version = plan["version"]
-    if bool(native_neo) != (target in release.targets_for(plan)):
-        raise ValueError("A downloaded native neo is required exactly on the release's standalone CLI targets")
+def check_platform_inputs(repo, plan, system, inputs):
     if output("nix", "eval", "--raw", "--impure", "--expr", "builtins.currentSystem") != system:
         raise ValueError("This release requires a native runner for " + system)
     if plan.get("contract_registry_sha256") != candidate.contract_registry_sha256():
         raise ValueError("Installer policy differs from the frozen release plan")
     starter = repo.root / "neo/starter"
     starter_hashes = {}
-    for name in ("flake.nix", "flake.lock", "cabal.project"):
+    for name in STARTER.values():
         data = (starter / name).read_bytes()
         if data != (inputs / ("neo-starter-" + name)).read_bytes():
             raise ValueError("Build checkout differs from the frozen starter input " + name)
         starter_hashes[name] = release.digest(data)
+    return starter_hashes
+
+
+def smoke_built_platform(repo, plan, revision, target, inputs, report_dir):
+    system = SYSTEMS[target]
+    starter_hashes = check_platform_inputs(repo, plan, system, inputs)
+    registry = candidate._registry()[1]
+    report, paths = read_platform_report(report_dir, plan, revision, system, starter_hashes, registry)
+    roots = report["roots"]
+    pair, toolchain = roots["pair"], report["toolchain"]
+    caches = registry["trusted_cache_keys"]
+    with tempfile.TemporaryDirectory() as temporary:
+        retained = Path(temporary) / "neo-pair"
+        subprocess.run([
+            "nix", "build", "--option", "max-jobs", "0", "--option", "builders", "",
+            "--option", "require-sigs", "true", "--option", "narinfo-cache-negative-ttl", "0",
+            "--option", "trusted-public-keys", " ".join(entry["key"] for entry in caches),
+            "--option", "substituters", " ".join(entry["cache"] for entry in caches),
+            "--out-link", retained, pair,
+        ], check=True)
+        if str(retained.resolve(strict=True)) != pair:
+            raise ValueError("Acquired a different package pair for " + system)
+        local = json.loads(output(*path_info_args("--recursive", pair)))
+        expected = {path: (row["nar_hash"], row["nar_size"], sorted(row["references"])) for path, row in paths.items()}
+        if nar_identities(local) != expected:
+            raise ValueError("Acquired closure differs from the native build report for " + system)
+        verify_toolchain_link(pair, toolchain, system)
+        verify_pair_members(roots)
+        observe_versions({name: Path(pair) / "bin" / name for name in ("neo", "neoctl")},
+                         plan["version"], revision, target, {})
+        smoke_neoctl(Path(pair) / "bin" / "neoctl", Path(temporary))
+        smoke_toolchain(repo, pair, toolchain, release_smoke=True)
+
+
+def smoke_neoctl(binary, workspace, port=8080):
+    address = "127.0.0.1"
+    with socket.socket() as available_port:
+        available_port.bind((address, port))
+    with tempfile.TemporaryFile() as log:
+        process = subprocess.Popen([binary], cwd=workspace, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 30
+            while process.poll() is None and time.monotonic() < deadline:
+                with closing(http.client.HTTPConnection(address, port, timeout=1)) as connection:
+                    try:
+                        connection.request("GET", "/health")
+                        response = connection.getresponse()
+                        if (response.status == 200 and json.loads(response.read(4096)).get("status") == "ok"
+                                and process.poll() is None):
+                            return
+                    except (OSError, http.client.HTTPException, ValueError):
+                        pass
+                time.sleep(0.25)
+            log.seek(0)
+            details = log.read(4096).decode(errors="replace")
+            raise ValueError(f"Packaged neoctl did not become ready on /health: {details}")
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+
+def verify_pair_members(roots):
+    for name in ("neo", "neoctl"):
+        if not (Path(roots["pair"]) / "bin" / name).samefile(Path(roots[name]) / "bin" / name):
+            raise ValueError("Combined package selected a different binary for " + name)
+
+
+def _build(repo, plan, revision, target, inputs, out, native_neo, cache_environment):
+    system = SYSTEMS[target]
+    version = plan["version"]
+    if bool(native_neo) != (target in release.targets_for(plan)):
+        raise ValueError("A downloaded native neo is required exactly on the release's standalone CLI targets")
+    starter_hashes = check_platform_inputs(repo, plan, system, inputs)
     toolchain = {"cargo": output("cargo", "--version"), "rustc": output("rustc", "--version", "--verbose")}
     nix_toolchain = {"nix": output("nix", "--version"), "flake_lock_sha256": file_identity(repo.root / "flake.lock")["sha256"]}
     caches = candidate._registry()[1]["trusted_cache_keys"]
@@ -299,7 +375,7 @@ def _build(repo, plan, revision, target, inputs, out, native_neo, cache_environm
             f".#legacyPackages.{system}.openssl.bin", cwd=repo.root,
         )
         openssl = (Path(openssl_output) / "bin" / "openssl").resolve(strict=True)
-        installer = build_installer(repo, revision, target, workspace / "target", out)
+        installer = build_installer(repo, revision, target, out)
         observations = {
             "native-installer": observe_versions(
                 {"neo-installer": installer.resolve()}, version, revision, target, toolchain
@@ -324,18 +400,15 @@ def _build(repo, plan, revision, target, inputs, out, native_neo, cache_environm
             observations["nix-" + role] = observe_versions(
                 {name: root / "bin" / name for name in programs}, version, revision, target, nix_toolchain
             )
-        for name in ("neo", "neoctl"):
-            if not (Path(roots["pair"]) / "bin" / name).samefile(Path(roots[name]) / "bin" / name):
-                raise ValueError("Combined package selected a different binary for " + name)
+        verify_pair_members(roots)
         verify_toolchain_link(roots["pair"], toolchain, system)
-        paths, acquisition = publish_closure(
-            roots, toolchain, system, version, caches, cache_environment, workspace, openssl
+        paths = publish_closure(
+            roots, toolchain, system, version, caches, cache_environment, openssl
         )
-        smoke_toolchain(repo, roots["pair"], toolchain)
     report = {
         "attempt": plan["id"], "revision": revision, "version": version, "target": target,
         "system": system, "roots": roots, "paths": paths, "observations": observations,
         "native": native, "starter_hashes": starter_hashes,
-        "toolchain": toolchain, "acquisition": acquisition,
+        "toolchain": toolchain,
     }
     (out / f"platform-{target}.json").write_bytes(candidate.canonical_json(report))

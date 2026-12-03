@@ -171,17 +171,11 @@ class ReleaseBindingCases:
                 rows[toolchain] = {**rows[pair], 'store_path': toolchain, 'references': []}
                 rows[pair]['references'] = sorted([*rows[pair]['references'], toolchain])
                 paths = set.union(*(assembler.reachable(rows, path) for path in roots.values()))
-                pair_paths = assembler.reachable(rows, pair)
                 report = {
                     'system': system, 'target': target, 'version': plan['version'],
                     'revision': revision, 'attempt': plan['id'], 'native': native,
                     'roots': roots, 'paths': [rows[path] for path in sorted(paths)],
                     'toolchain': toolchain,
-                    'acquisition': {
-                        'build_recipes': 0, 'post_gc_download_paths': 0,
-                        'closure_paths': len(pair_paths),
-                        'installed_nar_bytes': sum(rows[path]['nar_size'] for path in pair_paths),
-                    },
                     'observations': {r['role']: r['verification_observations'] for r in receipts
                                      if r['platform'] in (system, target)},
                     'starter_hashes': {name: core['build_inputs']['starter'][role + '_sha256']
@@ -197,11 +191,6 @@ class ReleaseBindingCases:
             assembler.assemble(root, plan['id'], revision, artifacts, platforms)
             self.assertEqual((artifacts / 'candidate.json').read_bytes(), manifest)
             self.assertEqual((artifacts / 'candidate.locator').read_text(), locator)
-            report['acquisition']['post_gc_download_paths'] = 1
-            report_file.write_bytes(candidate.canonical_json(report))
-            with self.assertRaisesRegex(ValueError, 'Incomplete clean-store acquisition evidence'):
-                assembler.assemble(root, plan['id'], revision, artifacts, platforms)
-            report['acquisition']['post_gc_download_paths'] = 0
             report['starter_hashes']['flake.lock'] = 'a' * 64
             report_file.write_bytes(candidate.canonical_json(report))
             with self.assertRaisesRegex(ValueError, 'starter inputs differ'):

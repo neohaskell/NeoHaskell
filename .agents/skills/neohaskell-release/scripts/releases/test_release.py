@@ -1629,7 +1629,7 @@ class Workflow(unittest.TestCase):
         }
         self.assertEqual(
             jobs,
-            {"prepare", "platform_seed", "platform_native", "platform_consumer", "platform_cache", "installer_platform", "installer_candidate", "platform_publish", "reconcile"},
+            {"prepare", "platform_seed", "platform_native", "platform_consumer", "build_release", "promote_release", "installer_platform", "installer_candidate", "platform_publish", "reconcile"},
         )
         self.assertIn("push:\n    branches: [main]", text)
         self.assertIn("workflow_dispatch:", text)
@@ -1696,16 +1696,16 @@ class Workflow(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/main'", publish)
         self.assertIn("needs.prepare.outputs.platform_has_work == 'true'", publish)
         self.assertIn("contents: write", publish)
-        cache = self.job_block(text, "platform_cache")
-        self.assertIn("needs: [prepare, platform_native, platform_consumer]", cache)
-        self.assertIn("continue-on-error: true", cache)
-        self.assertIn("PRIME_EXPECTED_REVISION: ${{ matrix.revision }}", cache)
-        self.assertIn("release-${{ matrix.attempt }}-x86_64-unknown-linux-gnu", cache)
-        self.assertIn(".agents-state/release-tooling/.agents/skills/neohaskell-release/scripts/cache-prime", cache)
-        self.assertIn("CACHIX_AUTH_TOKEN", cache)
-        self.assertNotIn("platform_cache", publish)
+        producer = self.job_block(text, "build_release")
+        self.assertIn("uses: ./.github/workflows/release-build.yml", producer)
+        self.assertIn("needs.prepare.outputs.ci_attempt", producer)
+        promote = self.job_block(text, "promote_release")
+        self.assertIn("needs.build_release.result == 'success'", promote)
+        self.assertIn("assemble-ci", promote)
+        self.assertIn("pattern: ci-release-", promote)
+        self.assertNotIn("CACHIX_AUTH_TOKEN", promote)
+        self.assertNotIn("platform_cache", text)
         self.assertNotIn("CACHIX_AUTH_TOKEN", publish)
-        self.assertNotIn("contents: write", cache)
         reconcile = self.job_block(text, "reconcile")
         self.assertIn("needs.platform_publish.result == 'success'", reconcile)
         self.assertIn("contents: write", reconcile)
@@ -1797,6 +1797,21 @@ class Workflow(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "release group"):
             cli["work_outputs"]([{**item, "group": "installer"}])
 
+    def test_new_preparation_still_promotes_when_main_advances(self):
+        import runpy
+        from unittest.mock import Mock
+
+        cli = runpy.run_path(str(SKILL_ROOT / "scripts/semantic-release"))
+        repo = Mock()
+        item = {"revision": "new-preparation", "distribution_policy": "installer-v1", "reuse": False}
+        repo.read.side_effect = lambda revision, _: "workflow" if revision == "new-preparation" else None
+        self.assertEqual(cli["route_work"](repo, [item], "later-main", "push"), ([item], []))
+        frozen = {**item, "revision": "older-preparation"}
+        self.assertEqual(cli["route_work"](repo, [frozen], "later-main", "push"), ([], []))
+        self.assertEqual(cli["route_work"](repo, [frozen], "later-main", "workflow_dispatch"), ([], [frozen]))
+        bundle = {**item, "reuse": True}
+        self.assertEqual(cli["route_work"](repo, [bundle], "later-main", "push"), ([], [bundle]))
+
     def test_matrix_preserves_fresh_and_reused_items_per_target(self):
         import runpy
         from unittest.mock import patch
@@ -1870,9 +1885,6 @@ class Workflow(unittest.TestCase):
         self.assertNotIn("env.TRUSTED_PUSH", contract)
         self.assertIn("CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}", publish)
         self.assertEqual(contract.count("secrets.CACHIX_AUTH_TOKEN"), 1)
-        release_cache = self.job_block(self.workflow("semantic-release.yml"), "platform_cache")
-        self.assertIn("cache-prime", release_cache)
-        self.assertNotIn("magic-nix-cache-action", release_cache)
 
     def test_native_asset_contract_covers_current_and_historical_targets(self):
         script = SKILL_ROOT / "scripts/neo-release"
