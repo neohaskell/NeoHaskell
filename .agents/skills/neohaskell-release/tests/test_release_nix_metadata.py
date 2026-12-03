@@ -13,7 +13,8 @@ from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/releases"))
-from installer_platform import closure_rows, output, path_info_args, verify_clean_store
+from engine import Repo
+from installer_platform import closure_rows, output, path_info_args, pinned_openssl, verify_clean_store
 
 
 STORE_HASH = "0" * 32
@@ -196,6 +197,26 @@ class ReleaseNixHttpsMetadata(unittest.TestCase):
             closure_rows(self.local, {}, self.caches, self.openssl)
         self.assertGreater(self.first.lookups, 0)
         self.assertEqual((self.first.confirmations, self.second.lookups), (0, 0))
+
+
+@unittest.skipUnless(shutil.which("nix"), "Nix is required for the pinned OpenSSL fixture")
+class PinnedOpenSSL(unittest.TestCase):
+    def test_pinned_openssl_runs_the_selected_bin_output_and_keeps_it_rooted(self):
+        repo = Repo()
+        system = output("nix", "eval", "--raw", "--impure", "--expr", "builtins.currentSystem")
+        reference = f".#legacyPackages.{system}.openssl.bin.outPath"
+        with TemporaryDirectory() as temporary:
+            workspace = Path(temporary)
+            openssl = pinned_openssl(repo, system, workspace)
+            expected = Path(output("nix", "eval", "--accept-flake-config", "--no-update-lock-file", "--raw",
+                                   reference, cwd=repo.root))
+            self.assertEqual(openssl, (expected / "bin" / "openssl").resolve(strict=True))
+            self.assertIn(expected, [link.resolve(strict=True) for link in workspace.iterdir() if link.is_symlink()])
+            self.assertTrue(output(openssl, "version", timeout=10).startswith("OpenSSL "))
+
+    def test_pinned_openssl_propagates_nix_build_failure(self):
+        with TemporaryDirectory() as temporary, self.assertRaises(subprocess.CalledProcessError):
+            pinned_openssl(Repo(), "no-such-system", Path(temporary))
 
 
 @unittest.skipUnless(shutil.which("nix") and shutil.which("openssl"), "Nix and OpenSSL are required")
