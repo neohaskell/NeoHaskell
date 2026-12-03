@@ -374,6 +374,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
         with:
