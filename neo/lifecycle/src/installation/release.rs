@@ -1072,6 +1072,62 @@ mod tests {
     }
 
     #[test]
+    fn downloaded_metadata_with_the_wrong_digest_reports_a_verification_failure() {
+        let fixture = &crate::test_fixtures::current_candidate().files;
+        let core = &fixture["candidate.json"];
+        let target = "aarch64-apple-darwin";
+        let manifest = candidate::metadata_manifest(core, target).unwrap();
+        let metadata = &manifest.metadata[0];
+        let mut corrupt = fixture[&metadata.name].clone();
+        corrupt[0] ^= 1;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let metadata_name = metadata.name.clone();
+        let server = std::thread::spawn(move || {
+            for (name, body) in [("candidate.json", core.as_slice()), (&metadata_name, &corrupt)] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let request = read_request(&stream);
+                assert!(request.contains(&format!("/{name} HTTP/")), "{request}");
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .unwrap();
+                stream.write_all(body).unwrap();
+            }
+        });
+        let (temporary, lease) = setup();
+        let state = temporary.path().canonicalize().unwrap();
+        let owner = super::super::InstallationOwner::new(super::super::Layout::new(
+            state.clone(),
+            state.join("bin"),
+        ));
+        let source = ReleaseSource {
+            effects: owner.effects.clone(),
+            target,
+            authority: Some(FixtureAuthority::Loopback { port }),
+        };
+        let selected = PinnedSelection {
+            version: manifest.version,
+            candidate_id: manifest.candidate_id,
+        };
+        let result = super::super::coordinator::test_with(
+            &owner.effects,
+            &lease,
+            owner.prepare_snapshot(&selected, &source, target, false),
+        );
+        let Err(super::super::TransactionError::Verification(reason)) = result else {
+            panic!("expected a verification failure for the downloaded metadata");
+        };
+        assert_eq!(
+            crate::verification_message(reason),
+            "The selected NeoHaskell release failed verification."
+        );
+        server.join().unwrap();
+    }
+
+    #[test]
     fn pinned_snapshot_fetches_exact_files_without_latest_or_native_payloads() {
         let fixture = &crate::test_fixtures::current_candidate().files;
         let core = &fixture["candidate.json"];

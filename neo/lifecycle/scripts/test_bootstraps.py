@@ -119,6 +119,7 @@ printf 200
         result = self.run_bootstrap(self.installer(message=""))
         self.assertEqual(result.returncode, 1)
         self.assertEqual(self.report()["error"], "native_failed")
+        self.assertIn(b"FAILED: The NeoHaskell installer exited with status 1", result.stderr)
         self.assertNotIn(b"installer-download.json", result.stderr)
 
     def test_success_forwards_consent_and_requested_version_through_piped_shell(self):
