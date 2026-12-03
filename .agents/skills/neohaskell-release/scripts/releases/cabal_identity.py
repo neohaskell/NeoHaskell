@@ -27,7 +27,11 @@ def capture(project, destination):
 def collect(project, destination):
     raw = (project / "dist-newstyle/cache/plan.json").read_bytes()
     plan = json.loads(raw)
-    store = Path(tool("cabal", "path", "--store-dir")).resolve(strict=True)
+    paths = json.loads(tool("cabal", "path", "-v0", "--store-dir", "--output-format=json"))
+    store = Path(paths["store-dir"])
+    if not store.is_absolute() or not store.is_dir():
+        raise ValueError("Cabal did not report an existing absolute store directory")
+    store = store.resolve(strict=True)
     compiler = tool("ghc", "--numeric-version")
     if plan["compiler-id"] != "ghc-" + compiler:
         raise ValueError("Cabal plan and retained compiler disagree")
