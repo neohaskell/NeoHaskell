@@ -26,6 +26,18 @@ def output(*command, **kwargs):
     return subprocess.check_output(command, text=True, **kwargs).strip()
 
 
+@contextmanager
+def timed_stage(name):
+    started = time.monotonic()
+    status = "failure"
+    try:
+        yield
+        status = "success"
+    finally:
+        elapsed_ms = round((time.monotonic() - started) * 1000)
+        print(f"release-stage {name} {status} {elapsed_ms}", flush=True)
+
+
 def observe_versions(commands, version, revision, target, toolchain):
     arguments = []
     results = []
@@ -209,9 +221,12 @@ def publish_closure(roots, toolchain, system, version, caches, cache_environment
     local = pair_closure(pair, toolchain, json.loads(output(*path_info_args("--recursive", pair))), system)
     if not set(roots.values()) <= local.keys():
         raise ValueError("The combined package does not include both independently built tools")
-    subprocess.run(["cachix", "push", CACHE_NAME, pair], check=True, env=cache_environment)
-    rows = closure_rows(local, {**roots, "toolchain": toolchain}, caches, openssl)
-    subprocess.run(["cachix", "pin", CACHE_NAME, f"neo-{version}-{system}", pair, "--keep-forever"], check=True, env=cache_environment)
+    with timed_stage("cache-push"):
+        subprocess.run(["cachix", "push", CACHE_NAME, pair], check=True, env=cache_environment)
+    with timed_stage("cache-metadata"):
+        rows = closure_rows(local, {**roots, "toolchain": toolchain}, caches, openssl)
+    with timed_stage("cache-pin"):
+        subprocess.run(["cachix", "pin", CACHE_NAME, f"neo-{version}-{system}", pair, "--keep-forever"], check=True, env=cache_environment)
     return rows
 
 
@@ -369,13 +384,15 @@ def _build(repo, plan, revision, target, inputs, out, native_neo, cache_environm
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temporary:
         workspace = Path(temporary)
-        openssl_output = output(
-            "nix", "build", "--accept-flake-config", "--no-update-lock-file",
-            "--out-link", workspace / "openssl", "--print-out-paths",
-            f".#legacyPackages.{system}.openssl.bin", cwd=repo.root,
-        )
-        openssl = (Path(openssl_output) / "bin" / "openssl").resolve(strict=True)
-        installer = build_installer(repo, revision, target, out)
+        with timed_stage("openssl"):
+            openssl_output = output(
+                "nix", "build", "--accept-flake-config", "--no-update-lock-file",
+                "--out-link", workspace / "openssl", "--print-out-paths",
+                f".#legacyPackages.{system}.openssl.bin", cwd=repo.root,
+            )
+            openssl = (Path(openssl_output) / "bin" / "openssl").resolve(strict=True)
+        with timed_stage("native-installer"):
+            installer = build_installer(repo, revision, target, out)
         observations = {
             "native-installer": observe_versions(
                 {"neo-installer": installer.resolve()}, version, revision, target, toolchain
@@ -392,9 +409,11 @@ def _build(repo, plan, revision, target, inputs, out, native_neo, cache_environm
             native["native-neo"] = file_identity(binary)
             observations["native-neo"] = observe_versions({"neo": binary}, version, revision, target, toolchain)
         roots = {}
-        toolchain = toolchain_output(repo, system, workspace)
+        with timed_stage("starter-toolchain"):
+            toolchain = toolchain_output(repo, system, workspace)
         for role, attribute in (("pair", "neo-pair"), ("neo", "neo"), ("neoctl", "neoctl")):
-            roots[role] = build_output(repo, f".#packages.{system}.{attribute}", workspace / role)
+            with timed_stage(f"nix-{role}"):
+                roots[role] = build_output(repo, f".#packages.{system}.{attribute}", workspace / role)
             root = Path(roots[role])
             programs = ("neo", "neoctl") if role == "pair" else (role,)
             observations["nix-" + role] = observe_versions(

@@ -1,0 +1,219 @@
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from zipfile import ZipFile
+
+sys.dont_write_bytecode = True
+SKILL = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SKILL / "scripts/releases"))
+from assemble_candidate import TARGETS
+import candidate
+import engine
+
+
+REVISION = "1" * 40
+WORKFLOW_REVISION = "2" * 40
+INSTALLER = "Build the native installer and publish its signed packages"
+CLI = "Build and inspect the standalone CLI"
+SMOKE = "Exercise the developer tools in the built package"
+CONSUMER = "Run the generated-project contract with the standalone CLI"
+UPLOAD = "Run actions/upload-artifact@v7"
+
+
+def instant(seconds):
+    return f"2026-12-03T00:{seconds // 60:02}:{seconds % 60:02}Z"
+
+
+def step(name, start, end, conclusion="success"):
+    return {"name": name, "started_at": instant(start), "completed_at": instant(end),
+            "status": "completed", "conclusion": conclusion}
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class ReleaseTiming(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        self.plan = engine.identify({
+            "source_sha": "3" * 40, "group": "platform", "kind": "release", "version": "0.18.0",
+            "distribution_policy": "installer-v1", "target_policy": "native-v2",
+            "contract_registry_sha256": candidate.contract_registry_sha256(),
+        })
+        self.run_record = {
+            "id": 123, "run_attempt": 1, "head_sha": WORKFLOW_REVISION, "head_branch": "main",
+            "path": ".github/workflows/semantic-release.yml", "status": "completed", "run_started_at": instant(0),
+            "repository": {"id": 456, "full_name": engine.REPOSITORY}, "head_repository": {"id": 456},
+            "referenced_workflows": [{"path": f"{engine.REPOSITORY}/.github/workflows/release-build.yml@{WORKFLOW_REVISION}",
+                                      "sha": WORKFLOW_REVISION}],
+        }
+        self.jobs, self.artifacts, self.platforms, self.files = [], [], {}, {}
+        self.job("prepare", 2, 7, [step("Release engine self-tests (offline)", 3, 6)])
+        seed = self.job("build_release / seed", 10, 13, [
+            step("Freeze the starter at the merged release revision", 10, 12), step(UPLOAD, 12, 13),
+        ])
+        starter = {
+            "neo-starter-flake.nix": b"frozen flake", "neo-starter-cabal.project": b"frozen project",
+            "neo-starter-flake.lock": json.dumps({"nodes": {"neohaskell": {"locked": {"rev": REVISION}}}}).encode(),
+            "neo-compatibility.json": b"{}",
+        }
+        self.archive(10, "inputs-" + self.plan["id"], 12, {
+            **starter, "plan.json": json.dumps({"revision": REVISION, "plan": self.plan}).encode(),
+        })
+        self.seed = seed
+        for artifact_id, (system, target) in enumerate(TARGETS.items(), start=11):
+            native = system != "aarch64-linux"
+            consumer = system == "x86_64-linux"
+            steps = [
+                step("Select the starter Cabal cache", 18, 19, "success" if consumer else "skipped"),
+                step("Restore installed starter libraries", 19, 20, "success" if consumer else "skipped"),
+                step(CLI, 20, 40, "success" if native else "skipped"), step(INSTALLER, 40, 410),
+                step(SMOKE, 410, 510), step(CONSUMER, 510, 600, "success" if consumer else "skipped"),
+                step(UPLOAD, 600, 609), step("Post Run actions/checkout@v7.0.1", 610, 615),
+            ]
+            job = self.job(f"build_release / Verify {system} release tools", 17, 617, steps)
+            self.platforms[system] = job
+            stage_names = ("openssl", "native-installer", "starter-toolchain", "nix-pair", "nix-neo", "nix-neoctl",
+                           "cache-push", "cache-metadata", "cache-pin")
+            (self.directory / f"job-{job['id']}.log").write_text("\n".join([
+                f"{instant(17)} ##[group]Runner Image", f"{instant(17)} Image: fixture-{system}",
+                f"{instant(17)} Version: 20261203.1", f"{instant(17)} ##[endgroup]",
+                *(f"{instant(100 + number)} release-stage {name} success 1000" for number, name in enumerate(stage_names)),
+            ]))
+            starter_hashes = {name: sha(starter["neo-starter-" + name]) for name in ("flake.nix", "flake.lock", "cabal.project")}
+            roots = {name: f"/nix/store/{index:032d}-{name}" for index, name in enumerate(("pair", "neo", "neoctl"))}
+            toolchain = "/nix/store/33333333333333333333333333333333-neo-toolchain"
+            installer_name = f"neo-installer-{target}"
+            binary_name = f"neo-{target}"
+            installer = b"native installer"
+            binary = b"standalone binary"
+            location = {"cache": "https://neohaskell.cachix.org", "signatures": []}
+            paths = [{"store_path": path, "references": [roots["neo"], roots["neoctl"], toolchain]
+                      if path == roots["pair"] else [], "locations": [location]} for path in (*roots.values(), toolchain)]
+            identities = {"native-installer": {"name": installer_name, "sha256": sha(installer), "size": len(installer)}}
+            if native:
+                identities["native-neo"] = {"name": binary_name, "sha256": sha(binary), "size": len(binary)}
+            report = {"system": system, "target": target, "attempt": self.plan["id"], "revision": REVISION,
+                      "version": self.plan["version"], "starter_hashes": starter_hashes, "roots": roots,
+                      "toolchain": toolchain, "paths": paths, "native": identities}
+            files = {f"platforms/{installer_name}": installer,
+                     f"platforms/platform-{target}.json": json.dumps(report).encode()}
+            if native:
+                files[f"native/{binary_name}"] = binary
+                files.update({"native/" + name: data for name, data in starter.items()})
+                files[f"native/receipt-{target}.json"] = json.dumps({
+                    "attempt": self.plan["id"], "revision": REVISION, "target": target, "group": "platform",
+                    "binary_hash": sha(binary), "native_verified": True, "starter_hashes": starter_hashes,
+                }).encode()
+            if consumer:
+                files["native/consumer.json"] = json.dumps({
+                    "attempt": self.plan["id"], "revision": REVISION, "binary_hash": sha(binary), "verified": True,
+                }).encode()
+            self.archive(artifact_id, f"ci-release-{self.plan['id']}-{target}", 602, files)
+            self.files[system] = (artifact_id, files)
+
+    def job(self, name, start, end, steps):
+        row = {**step(name, start, end), "id": len(self.jobs) + 1, "run_id": 123, "run_attempt": 1,
+               "head_sha": WORKFLOW_REVISION, "created_at": instant(start - 1), "runner_group_name": "GitHub Actions",
+               "html_url": "https://example.test/job", "steps": [step("Set up job", start, start),
+                 *steps, step("Complete job", end, end)]}
+        self.jobs.append(row)
+        return row
+
+    def archive(self, artifact_id, name, created, files):
+        with ZipFile(self.directory / f"artifact-{artifact_id}.zip", "w") as archive:
+            for path, bytes_ in files.items():
+                archive.writestr(path, bytes_)
+        path = self.directory / f"artifact-{artifact_id}.zip"
+        record = {"id": artifact_id, "name": name, "expired": False, "created_at": instant(created),
+                  "digest": "sha256:" + sha(path.read_bytes()),
+                  "workflow_run": {"id": 123, "head_sha": WORKFLOW_REVISION, "repository_id": 456}}
+        self.artifacts = [old for old in self.artifacts if old["id"] != artifact_id] + [record]
+
+    def check(self, expected=0, *, reason=None):
+        for name, content in {"run": self.run_record, "jobs": {"jobs": self.jobs, "total_count": len(self.jobs)},
+                              "artifacts": {"artifacts": self.artifacts, "total_count": len(self.artifacts)}}.items():
+            (self.directory / f"{name}.json").write_text(json.dumps(content))
+        result = subprocess.run([sys.executable, SKILL / "scripts/release-timing", "--offline", "--evidence", self.directory,
+                                 "--run-id", "123", "--run-attempt", "1", "--release-attempt", self.plan["id"],
+                                 "--workflow-revision", WORKFLOW_REVISION, "--source-revision", REVISION],
+                                text=True, capture_output=True, check=False)
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        report = json.loads(result.stdout)
+        if reason:
+            self.assertIn(reason, "\n".join(report["errors"]))
+        return report
+
+    def test_all_platforms_complete_at_limit_including_cleanup(self):
+        report = self.check()
+        self.assertTrue(report["execution_sample_passed"])
+        self.assertEqual(set(report["platforms"]), {"aarch64-darwin", "aarch64-linux", "x86_64-linux"})
+        for platform in report["platforms"].values():
+            self.assertEqual(platform["seconds"], 600)
+            self.assertEqual(platform["queue_seconds"], 1)
+            self.assertEqual(platform["critical_path_seconds"], 615)
+            self.assertEqual(platform["critical_execution_seconds"], 608)
+            self.assertEqual(platform["installer_stage_ms"]["cache-metadata"], 1000)
+            self.assertEqual(platform["cache_observations"]["condition"], "unclassified")
+
+    def test_601_seconds_fails_even_when_all_steps_pass(self):
+        self.platforms["aarch64-darwin"]["completed_at"] = instant(618)
+        self.check(1, reason="Platform exceeds 600 seconds")
+
+    def test_missing_platform_cannot_pass(self):
+        self.jobs.remove(self.platforms["aarch64-linux"])
+        self.check(1, reason="Expected one name build_release / Verify aarch64-linux release tools")
+
+    def test_failed_post_step_cannot_pass(self):
+        self.platforms["aarch64-darwin"]["steps"][-2]["conclusion"] = "failure"
+        self.check(1, reason="Post Run actions/checkout@v7.0.1 ended with failure")
+
+    def test_skipped_required_consumer_cannot_pass(self):
+        linux = self.platforms["x86_64-linux"]
+        next(step for step in linux["steps"] if step["name"] == CONSUMER)["conclusion"] = "skipped"
+        self.check(1, reason="contract with the standalone CLI ended with skipped")
+
+    def test_jobs_from_another_attempt_cannot_pass(self):
+        self.platforms["aarch64-linux"]["run_attempt"] = 2
+        self.check(1, reason="Mixed run provenance")
+
+    def test_artifact_from_another_upload_cannot_pass(self):
+        self.artifacts[-1]["created_at"] = instant(599)
+        self.check(1, reason="not from this upload interval")
+
+    def test_wrong_artifact_digest_cannot_pass(self):
+        self.artifacts[-1]["digest"] = "sha256:" + "0" * 64
+        self.check(1, reason="Archive digest differs")
+
+    def test_upload_with_missing_or_wrong_consumer_receipt_cannot_pass(self):
+        artifact_id, files = self.files["x86_64-linux"]
+        name = self.artifacts[-1]["name"]
+        for receipt in (None, b'{"verified": true}'):
+            with self.subTest(receipt=receipt):
+                if receipt is None:
+                    files.pop("native/consumer.json")
+                else:
+                    files["native/consumer.json"] = receipt
+                self.archive(artifact_id, name, 602, files)
+                self.check(1, reason="archive files" if receipt is None else "mismatched standalone consumer")
+
+    def test_uncounted_producer_cannot_pass(self):
+        self.job("prepare-new-cache", 7, 9, [])
+        self.check(1, reason="critical-path cost is unaccounted for")
+
+    def test_missing_stage_cannot_pass(self):
+        job_id = self.platforms["aarch64-linux"]["id"]
+        log = self.directory / f"job-{job_id}.log"
+        log.write_text(log.read_text().rsplit("\n", 1)[0])
+        self.check(1, reason="Incomplete installer stage observations")
+
+
+if __name__ == "__main__":
+    unittest.main()

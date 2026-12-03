@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Check complete platform timing for a production release build, without publishing anything."""
+import argparse
+from datetime import datetime, timedelta
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from zipfile import BadZipFile, ZipFile
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent / "releases"))
+from assemble_candidate import STARTER, TARGETS, file_identity, read_platform_report
+import candidate
+import engine as release
+
+
+REPOSITORY = release.REPOSITORY
+WORKFLOW = ".github/workflows/semantic-release.yml"
+BUILD_WORKFLOW = ".github/workflows/release-build.yml"
+LIMIT_SECONDS = 600
+UPLOAD = "Run actions/upload-artifact@v7"
+INSTALLER = "Build the native installer and publish its signed packages"
+STANDALONE = "Build and inspect the standalone CLI"
+SMOKE = "Exercise the developer tools in the built package"
+CONSUMER = "Run the generated-project contract with the standalone CLI"
+SEED = "Freeze the starter at the merged release revision"
+STAGES = (
+    "openssl", "native-installer", "starter-toolchain", "nix-pair", "nix-neo", "nix-neoctl",
+    "cache-push", "cache-metadata", "cache-pin",
+)
+SEED_FILES = {"neo-starter-" + name for name in STARTER.values()} | {"neo-compatibility.json"}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def timestamp(value):
+    value = re.sub(r"(\.\d{6})\d+Z$", r"\1Z", value)
+    result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    require(result.utcoffset() == timedelta(0), "Expected a UTC GitHub timestamp")
+    return result
+
+
+def interval(record):
+    start, end = (timestamp(record[key]) for key in ("started_at", "completed_at"))
+    require(start <= end, "Negative interval for " + record["name"])
+    return start, end
+
+
+def one(rows, field, expected):
+    matches = [row for row in rows if row.get(field) == expected]
+    require(len(matches) == 1, f"Expected one {field} {expected}; found {len(matches)}")
+    return matches[0]
+
+
+def read_json(path):
+    return json.loads(path.read_bytes())
+
+
+def api(path, destination):
+    with destination.open("wb") as stream:
+        subprocess.run(["gh", "api", "--allow-escape-sequences", f"repos/{REPOSITORY}/{path}"],
+                       check=True, stdout=stream, timeout=120)
+
+
+def capture(directory, run_id, run_attempt, attempt):
+    directory.mkdir(parents=True)
+    attempts = f"actions/runs/{run_id}/attempts/{run_attempt}"
+    api(attempts, directory / "run.json")
+    api(f"{attempts}/jobs?per_page=100", directory / "jobs.json")
+    api(f"actions/runs/{run_id}/artifacts?per_page=100", directory / "artifacts.json")
+    for job in read_json(directory / "jobs.json")["jobs"]:
+        if job["name"].startswith("build_release / Verify "):
+            job_id = int(job["id"])
+            api(f"actions/jobs/{job_id}/logs", directory / f"job-{job_id}.log")
+    for artifact in read_json(directory / "artifacts.json")["artifacts"]:
+        name = artifact["name"]
+        if not artifact["expired"] and (name == "inputs-" + attempt or name.startswith(f"ci-release-{attempt}-")):
+            artifact_id = int(artifact["id"])
+            api(f"actions/artifacts/{artifact_id}/zip", directory / f"artifact-{artifact_id}.zip")
+
+
+def check_job(job, run, report, required=(), skipped=()):
+    name = job["name"]
+    require((job["run_id"], job["run_attempt"], job["head_sha"]) ==
+            (run["id"], run["run_attempt"], run["head_sha"]), f"Mixed run provenance for {name}")
+    start, end = interval(job)
+    run_start = timestamp(run["run_started_at"])
+    queued = timestamp(job["created_at"])
+    require(run_start <= queued <= start, f"Invalid queue interval for {name}")
+    report.update(seconds=(end - start).total_seconds(), queue_seconds=(start - queued).total_seconds(),
+                  started_at=job["started_at"], completed_at=job["completed_at"], url=job["html_url"],
+                  conclusion=job["conclusion"], steps={})
+    steps = job["steps"]
+    require(len({step["name"] for step in steps}) == len(steps), f"Duplicate step names in {name}")
+    for step in steps:
+        bounds = interval(step) if step["started_at"] and step["completed_at"] else None
+        report["steps"][step["name"]] = {
+            "conclusion": step["conclusion"], "started_at": step["started_at"], "completed_at": step["completed_at"],
+            "seconds": (bounds[1] - bounds[0]).total_seconds() if bounds else None,
+        }
+    for step in steps:
+        bounds = interval(step) if step["started_at"] and step["completed_at"] else None
+        require(step["status"] == "completed", f"Unfinished step in {name}: {step['name']}")
+        require(step["conclusion"] == ("skipped" if step["name"] in skipped else "success"),
+                f"{name}: {step['name']} ended with {step['conclusion']}")
+        require(step["name"] in skipped or (bounds and start <= bounds[0] <= bounds[1] <= end),
+                f"Missing or invalid step interval in {name}: {step['name']}")
+    for step in (*required, *skipped, "Set up job", "Complete job"):
+        one(steps, "name", step)
+    require(job["status"] == "completed" and job["conclusion"] == "success", f"{name} did not succeed")
+    return start, end
+
+
+def artifact_archive(directory, artifacts, name, run, job, report):
+    artifact = one(artifacts, "name", name)
+    owner = artifact["workflow_run"]
+    require(not artifact["expired"] and (owner["id"], owner["head_sha"], owner["repository_id"]) ==
+            (run["id"], run["head_sha"], run["repository"]["id"]), f"Missing or mismatched artifact {name}")
+    upload = one(job["steps"], "name", UPLOAD)
+    start, end = interval(upload)
+    require(start <= timestamp(artifact["created_at"]) <= end, f"Artifact {name} is not from this upload interval")
+    path = directory / f"artifact-{int(artifact['id'])}.zip"
+    require("sha256:" + file_identity(path)["sha256"] == artifact["digest"], f"Archive digest differs for {name}")
+    report["artifact"] = {key: artifact[key] for key in ("name", "id", "digest")}
+    return ZipFile(path)
+
+
+def check_members(archive, expected):
+    require(sorted(archive.namelist()) == sorted(expected), "Missing, extra or duplicate archive files")
+
+
+def artifact_identity(archive, name):
+    digest = hashlib.sha256()
+    with archive.open(name) as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return {"name": name.rsplit("/", 1)[-1], "sha256": digest.hexdigest(), "size": archive.getinfo(name).file_size}
+
+
+def check_platform_archive(archive, plan, revision, system, native, consumer, seed_hashes, registry):
+    target = TARGETS[system]
+    installer = f"platforms/neo-installer-{target}"
+    platform_report = f"platforms/platform-{target}.json"
+    binary = f"native/neo-{target}"
+    receipt = f"native/receipt-{target}.json"
+    files = {installer, platform_report}
+    if native:
+        files.update({binary, receipt, *("native/" + name for name in SEED_FILES)})
+    if consumer:
+        files.add("native/consumer.json")
+    check_members(archive, files)
+    starter_hashes = {name: seed_hashes["neo-starter-" + name] for name in STARTER.values()}
+    with TemporaryDirectory() as directory:
+        platform_path = Path(directory) / Path(platform_report).name
+        platform_path.write_bytes(archive.read(platform_report))
+        report, _ = read_platform_report(Path(directory), plan, revision, system, starter_hashes, registry)
+    expected = {"native-installer": artifact_identity(archive, installer)}
+    if native:
+        expected["native-neo"] = artifact_identity(archive, binary)
+        for name in SEED_FILES:
+            require(artifact_identity(archive, "native/" + name)["sha256"] == seed_hashes[name],
+                    f"Native starter differs from the frozen seed: {name}")
+        require(json.loads(archive.read(receipt)) == {
+            "attempt": plan["id"], "revision": revision, "target": target, "group": plan["group"],
+            "binary_hash": expected["native-neo"]["sha256"], "native_verified": True, "starter_hashes": starter_hashes,
+        }, "Standalone CLI receipt differs from the release inputs or binary")
+    require(report["native"] == expected, "Package platform report differs from the archived binaries")
+    if consumer:
+        require(json.loads(archive.read("native/consumer.json")) == {
+            "attempt": plan["id"], "revision": revision, "binary_hash": expected["native-neo"]["sha256"], "verified": True,
+        }, "Missing or mismatched standalone consumer verification")
+
+
+def observations(log, job, report):
+    image = re.findall(r"##\[group\]Runner Image\n\S+ Image: (\S+)\n\S+ Version: (\S+)", log)
+    require(len(image) == 1 and job["runner_group_name"] == "GitHub Actions", "Expected one GitHub-hosted runner image")
+    report["runner_image"], report["runner_image_version"] = image[0]
+    report["cache_observations"] = {
+        "nix_substitutions_logged": len(re.findall(r"(?m)^\S+ copying path '.+' from 'https://", log)),
+        "nix_builds_logged": len(re.findall(r"(?m)^\S+ building '.+\.drv'", log)),
+        "actions_cache_restore_logged": "Cache restored successfully" in log,
+        "condition": "unclassified",
+    }
+    build = one(job["steps"], "name", INSTALLER)
+    start, end = interval(build)
+    stages = re.findall(r"(?m)^(\S+) release-stage (\S+) (\S+) ([0-9]+)$", log)
+    require(tuple(name for _, name, _, _ in stages) == STAGES, "Incomplete installer stage observations")
+    require(all(status == "success" and start <= timestamp(at) <= end + timedelta(seconds=1)
+                for at, _, status, _ in stages), "Failed installer stage or stage outside its step interval")
+    report["installer_stage_ms"] = {name: int(ms) for _, name, _, ms in stages}
+    require(sum(report["installer_stage_ms"].values()) <= (end - start).total_seconds() * 1000 + 1000,
+            "Installer stage durations exceed the installer step interval")
+
+
+def verify(directory, run_id, run_attempt, workflow_revision, revision, attempt, report):
+    run = read_json(directory / "run.json")
+    require((run["id"], run["run_attempt"], run["head_sha"], run["path"], run["head_branch"]) ==
+            (run_id, run_attempt, workflow_revision, WORKFLOW, "main"), "Unexpected release workflow identity")
+    require(run["repository"]["full_name"].lower() == REPOSITORY.lower() and
+            run["head_repository"]["id"] == run["repository"]["id"] and run["status"] == "completed",
+            "Expected a completed run from the owning repository")
+    worker = one(run["referenced_workflows"], "path", f"{REPOSITORY}/{BUILD_WORKFLOW}@{workflow_revision}")
+    require(worker["sha"] == workflow_revision, "Wrong reusable workflow revision")
+    jobs = read_json(directory / "jobs.json")
+    artifacts = read_json(directory / "artifacts.json")
+    require(jobs["total_count"] == len(jobs["jobs"]) and artifacts["total_count"] == len(artifacts["artifacts"]),
+            "Incomplete GitHub metadata. Archive all pages before checking the sample")
+    jobs, artifacts = jobs["jobs"], artifacts["artifacts"]
+    registry = candidate.contract_registry_projection()["registry"]
+    systems = registry["roles"]["nix_packages"]["systems"]
+    worker_names = {system: f"build_release / Verify {system} release tools" for system in systems}
+    ancillary = {"promote_release", "reconcile", "platform_seed", "platform_native", "platform_consumer",
+                 "installer_platform", "installer_candidate", "platform_publish"}
+    known = ancillary | {"prepare", "build_release / seed", *worker_names.values()}
+    require(all(job["name"] in known for job in jobs), "Unexpected release job. Its critical-path cost is unaccounted for")
+    prepare = one(jobs, "name", "prepare")
+    seed = one(jobs, "name", "build_release / seed")
+    report["prepare"], report["seed"], report["platforms"] = {}, {}, {}
+    prep_start, prep_end = check_job(prepare, run, report["prepare"], ("Release engine self-tests (offline)",))
+    seed_start, seed_end = check_job(seed, run, report["seed"], (SEED, UPLOAD))
+    require(prep_end <= seed_start, "Seed started before release preparation completed")
+    with artifact_archive(directory, artifacts, "inputs-" + attempt, run, seed, report["seed"]) as archive:
+        check_members(archive, SEED_FILES | {"plan.json"})
+        frozen = json.loads(archive.read("plan.json"))
+        lock = json.loads(archive.read("neo-starter-flake.lock"))
+        seed_hashes = {name: artifact_identity(archive, name)["sha256"] for name in SEED_FILES}
+    plan = frozen["plan"]
+    release.check_identity(plan)
+    require(frozen["revision"] == lock["nodes"]["neohaskell"]["locked"]["rev"] == revision and
+            plan["id"] == attempt and plan["distribution_policy"] == "installer-v1", "Wrong frozen release inputs")
+    report["seed"]["file_hashes"] = seed_hashes
+    require(plan["contract_registry_sha256"] == candidate.contract_registry_sha256(), "Wrong installer policy registry")
+    errors = []
+    for system, name in worker_names.items():
+        platform = report["platforms"][system] = {}
+        try:
+            job = one(jobs, "name", name)
+            native = TARGETS[system] in release.targets_for(plan)
+            consumer = system == "x86_64-linux"
+            cabal = ("Select the starter Cabal cache", "Restore installed starter libraries")
+            optional = {STANDALONE: native, CONSUMER: consumer, **dict.fromkeys(cabal, consumer)}
+            required = (INSTALLER, SMOKE, UPLOAD, *(name for name, enabled in optional.items() if enabled))
+            skipped = tuple(name for name, enabled in optional.items() if not enabled)
+            start, end = check_job(job, run, platform, required, skipped)
+            require(seed_end <= start, "Platform started before seed completed")
+            platform["critical_path_seconds"] = (end - prep_start).total_seconds()
+            platform["critical_execution_seconds"] = sum(report[stage]["seconds"] for stage in ("prepare", "seed")) + platform["seconds"]
+            archive_name = f"ci-release-{attempt}-{TARGETS[system]}"
+            with artifact_archive(directory, artifacts, archive_name, run, job, platform) as archive:
+                check_platform_archive(archive, plan, revision, system, native, consumer, seed_hashes, registry)
+            observations((directory / f"job-{int(job['id'])}.log").read_text(errors="replace"), job, platform)
+        except (BadZipFile, KeyError, OSError, TypeError, ValueError) as error:
+            errors.append(f"{system}: {error}")
+        if platform.get("seconds", 0) > LIMIT_SECONDS:
+            errors.append(f"{system}: Platform exceeds {LIMIT_SECONDS} seconds")
+    return errors
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run-id", required=True, type=int)
+    parser.add_argument("--run-attempt", required=True, type=int)
+    parser.add_argument("--workflow-revision", required=True)
+    parser.add_argument("--source-revision", required=True)
+    parser.add_argument("--release-attempt", required=True)
+    parser.add_argument("--evidence", required=True, type=Path, help="new directory for raw GitHub evidence")
+    parser.add_argument("--offline", action="store_true", help="read previously captured evidence")
+    args = parser.parse_args()
+    if (args.run_id < 1 or args.run_attempt < 1 or not release.SHA.fullmatch(args.workflow_revision) or
+            not release.SHA.fullmatch(args.source_revision) or not re.fullmatch(r"[0-9a-f]{64}", args.release_attempt)):
+        parser.error("Expected positive run IDs and full lowercase revision and release attempt digests")
+    report = {"mode": "production", "run_id": args.run_id, "run_attempt": args.run_attempt,
+              "workflow_revision": args.workflow_revision, "source_revision": args.source_revision,
+              "release_tooling_revision": args.source_revision, "release_attempt": args.release_attempt,
+              "limit_seconds": LIMIT_SECONDS}
+    try:
+        if not args.offline:
+            capture(args.evidence, args.run_id, args.run_attempt, args.release_attempt)
+        errors = verify(args.evidence, args.run_id, args.run_attempt, args.workflow_revision,
+                        args.source_revision, args.release_attempt, report)
+    except (BadZipFile, KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
+        errors = [str(error)]
+    report.update(execution_sample_passed=not errors, errors=errors)
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return bool(errors)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
