@@ -3093,7 +3093,11 @@ impl Coordinator {
 }
 
 #[cfg(test)]
-pub(super) fn dashboard_owned_fixture(layout: Layout, request: snapshot::Request) -> Coordinator {
+pub(super) fn dashboard_owned_fixture(
+    layout: Layout,
+    request: snapshot::Request,
+    executor: runtime::Executor,
+) -> Coordinator {
     let effects = Effects::new(Cancellation::default());
     let flow = effects.clone();
     let continuation = Box::pin(async move {
@@ -3110,7 +3114,7 @@ pub(super) fn dashboard_owned_fixture(layout: Layout, request: snapshot::Request
             fixture: true,
         };
         match owner
-            .run_owned(request, runtime::Executor::NativeInstaller)
+            .run_owned(request, executor)
             .await
         {
             Ok(outcome) if !flow.stopped() => Ok(RunOutcome::Complete(outcome)),

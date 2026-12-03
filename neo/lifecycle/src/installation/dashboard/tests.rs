@@ -184,7 +184,14 @@ fn terminal_owner_fixture() {
             "rollback" => Request::Rollback,
             _ => panic!("unsupported signed owner scenario"),
         };
-        super::super::coordinator::dashboard_owned_fixture(layout, request)
+        let executor = scenario["bootstrap_locator"]
+            .as_str()
+            .map(|value| {
+                super::super::runtime::CandidateLocator::parse(value).unwrap()
+            })
+            .map(super::super::runtime::Executor::Bootstrap)
+            .unwrap_or(super::super::runtime::Executor::NativeInstaller);
+        super::super::coordinator::dashboard_owned_fixture(layout, request, executor)
     } else {
         Coordinator::new(
             Request::RecoverOnly,
