@@ -38,8 +38,9 @@ generate_project() (
 
 if [[ $release_smoke == 1 ]]; then
   skills=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
-  generate_project release-smoke
-  cd "$work/release-smoke"
+  name=neo-consumer-probe
+  generate_project "$name"
+  cd "$work/$name"
   "$neo" --ci build
   collect_cabal package-build
   "$neo" --ci test

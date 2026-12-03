@@ -351,8 +351,8 @@ esac
 if [ "$1" = "--version" ]; then echo "neo 1.2.3"; exit; fi
 echo "$*" >> "$COMMAND_LOG"
 case "$*" in
-  "--ci new release-smoke") mkdir "$3" ;;
-  "--ci build"|"--ci test") test "${PWD##*/}" = release-smoke ;;
+  "--ci new "*) mkdir "$3" && echo "$PWD/$3" > "$COMMAND_LOG.project" ;;
+  "--ci build"|"--ci test") test "$PWD" = "$(cat "$COMMAND_LOG.project")" ;;
   *) exit 96 ;;
 esac
 """)
@@ -385,7 +385,7 @@ esac
                 args = (repo, plan, "revision", target, directory, directory)
                 platform.smoke_built_platform(*args)
                 self.assertEqual(smoke_neoctl.call_args.args[0], pair / "bin/neoctl")
-                expected_commands = ["--ci new release-smoke", "--ci build", "--ci test"]
+                expected_commands = ["--ci new neo-consumer-probe", "--ci build", "--ci test"]
                 self.assertEqual(log.read_text().splitlines(), expected_commands)
                 local[str(pair)]["narSize"] += 1
                 with self.assertRaisesRegex(ValueError, "Acquired closure differs"):
