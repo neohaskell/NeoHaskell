@@ -209,11 +209,19 @@ class ReleaseTiming(unittest.TestCase):
                 self.prepare.update(original_prepare)
                 job.update(original_job)
 
-    def test_fixture_covers_the_release_workflow_runner_matrix(self):
+    def test_fixture_covers_the_release_workflow_runner_matrix_and_steps(self):
         workflow = (SKILL.parents[2] / ".github/workflows/release-build.yml").read_text()
         rows = re.findall(r"(?m)^          - system: (\S+)\n            target: (\S+)\n            runner: (\S+)$", workflow)
         self.assertEqual(sorted(rows), sorted((system, TARGETS[system], runner)
                                              for system, (runner, _) in RUNNER_FAMILIES.items()))
+        seed, platform = workflow.split("\n  platform:\n")
+        for job, source in ((self.seed, seed), *((job, platform) for job in self.platforms.values())):
+            with self.subTest(job=job["name"]):
+                workflow_steps = [name or "Run " + action for name, action in re.findall(
+                    r"(?m)^      - (?:name: (.+)|uses: (\S+))$", source
+                )]
+                self.assertEqual(workflow_steps, [item["name"] for item in job["steps"][1:-1]
+                                                 if not item["name"].startswith("Post ")])
     def test_missing_platform_cannot_pass(self):
         self.jobs.remove(self.platforms["aarch64-linux"])
         self.check(1, reason="Expected one name build_release / Verify aarch64-linux release tools")

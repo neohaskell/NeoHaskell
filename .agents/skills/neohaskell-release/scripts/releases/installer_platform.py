@@ -256,19 +256,26 @@ def closure_rows(local, roots, caches, openssl):
     paths = iter(sorted(local))
     primary_only = frozenset(roots.values())
     signature_limit = candidate._registry()[1]["limits"]["max_signatures_per_location"]
-    cancelled = Event()
+    stop_workers = Event()
+    termination_requested = False
+
+    def request_termination(*_):
+        nonlocal termination_requested
+        termination_requested = True
+
     handle_signal = current_thread() is main_thread()
     if handle_signal:
-        previous = signal.signal(signal.SIGTERM, lambda *_: cancelled.set())
+        previous = signal.signal(signal.SIGTERM, request_termination)
     try:
         with tempfile.TemporaryDirectory(prefix="release-narinfo-") as cache_home:
-            verification = MetadataVerification(cache_home, time.monotonic() + METADATA_STAGE_TIMEOUT, cancelled)
+            verification = MetadataVerification(cache_home, time.monotonic() + METADATA_STAGE_TIMEOUT, stop_workers)
             with ThreadPoolExecutor(max_workers=METADATA_WORKERS) as pool:
                 pending = set()
                 try:
-                    while len(rows) < len(local):
+                    while not termination_requested and len(rows) < len(local):
                         verification.remaining()
-                        while len(pending) < METADATA_WORKERS and (path := next(paths, None)) is not None:
+                        while (not termination_requested and len(pending) < METADATA_WORKERS
+                               and (path := next(paths, None)) is not None):
                             pending.add(pool.submit(closure_row, path, local[path], primary_only, caches, openssl,
                                                     verification, signature_limit))
                         finished, pending = wait(pending, timeout=min(0.1, verification.remaining()), return_when=FIRST_COMPLETED)
@@ -277,12 +284,14 @@ def closure_rows(local, roots, caches, openssl):
                             rows[row["store_path"]] = row
                     verification.remaining()
                 finally:
-                    cancelled.set()
+                    stop_workers.set()
                     for future in pending:
                         future.cancel()
     finally:
         if handle_signal:
             signal.signal(signal.SIGTERM, previous)
+        if termination_requested:
+            raise InterruptedError("Signed cache verification was interrupted")
     return [rows[path] for path in sorted(rows)]
 
 

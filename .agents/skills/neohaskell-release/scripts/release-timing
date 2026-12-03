@@ -22,12 +22,33 @@ REPOSITORY = release.REPOSITORY
 WORKFLOW = ".github/workflows/semantic-release.yml"
 BUILD_WORKFLOW = ".github/workflows/release-build.yml"
 LIMIT_SECONDS = 600
+CHECKOUT = "Run actions/checkout@v7.0.1"
+NIX = "Run DeterminateSystems/determinate-nix-action@v3.24.3"
+RUST_CACHE = "Run Swatinem/rust-cache@v2"
+CACHIX = "Run cachix/cachix-action@v17"
 UPLOAD = "Run actions/upload-artifact@v7"
 INSTALLER = "Build the native installer and publish its signed packages"
 STANDALONE = "Build and inspect the standalone CLI"
 SMOKE = "Exercise the developer tools in the built package"
 CONSUMER = "Run the generated-project contract with the standalone CLI"
 SEED = "Freeze the starter at the merged release revision"
+PREPARE_STEPS = (
+    CHECKOUT, 'Run echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"', "Release engine self-tests (offline)",
+    'Run ./.agents/skills/neohaskell-release/scripts/semantic-release orchestrate --operation "$OPERATION" '
+    '--attempt "$ATTEMPT" --reason "$REASON"', "Post " + CHECKOUT,
+)
+SEED_STEPS = (CHECKOUT, NIX, SEED, UPLOAD, "Post " + NIX, "Post " + CHECKOUT)
+PLATFORM_STEPS = (
+    CHECKOUT, "Run dtolnay/rust-toolchain@1.94.0", RUST_CACHE, NIX, CACHIX, "Run actions/download-artifact@v8",
+    INSTALLER, SMOKE, UPLOAD, *("Post " + action for action in (CACHIX, NIX, RUST_CACHE, CHECKOUT)),
+)
+RUNNER_FAMILIES = {
+    "x86_64-linux": ("ubuntu-24.04", "ubuntu-24.04"),
+    "aarch64-linux": ("ubuntu-24.04-arm", "ubuntu-24.04-arm"),
+    "aarch64-darwin": ("macos-15", "macos-15-arm64"),
+}
+LEGACY_JOBS = frozenset({"platform_seed", "platform_native", "platform_consumer", "installer_platform",
+                         "installer_candidate", "platform_publish"})
 STAGES = (
     "openssl", "native-installer", "starter-toolchain", "nix-pair", "nix-neo", "nix-neoctl",
     "cache-push", "cache-metadata", "cache-pin",
@@ -178,10 +199,14 @@ def check_platform_archive(archive, plan, revision, system, native, consumer, se
         }, "Missing or mismatched standalone consumer verification")
 
 
-def observations(log, job, report):
+def observations(log, job, system, report):
     image = re.findall(r"##\[group\]Runner Image\n\S+ Image: (\S+)\n\S+ Version: (\S+)", log)
     require(len(image) == 1 and job["runner_group_name"] == "GitHub Actions", "Expected one GitHub-hosted runner image")
     report["runner_image"], report["runner_image_version"] = image[0]
+    label, family = RUNNER_FAMILIES[system]
+    require(job["labels"] == [label], f"Expected {label} runner label for {system}")
+    require(report["runner_image"] == family, f"Expected {family} runner image for {system}")
+    report["runner_label"] = label
     report["cache_observations"] = {
         "nix_substitutions_logged": len(re.findall(r"(?m)^\S+ copying path '.+' from 'https://", log)),
         "nix_builds_logged": len(re.findall(r"(?m)^\S+ building '.+\.drv'", log)),
@@ -215,16 +240,19 @@ def verify(directory, run_id, run_attempt, workflow_revision, revision, attempt,
     jobs, artifacts = jobs["jobs"], artifacts["artifacts"]
     registry = candidate.contract_registry_projection()["registry"]
     systems = registry["roles"]["nix_packages"]["systems"]
+    require(set(systems) == RUNNER_FAMILIES.keys(), "Installer policy and release runner families disagree")
     worker_names = {system: f"build_release / Verify {system} release tools" for system in systems}
-    ancillary = {"promote_release", "reconcile", "platform_seed", "platform_native", "platform_consumer",
-                 "installer_platform", "installer_candidate", "platform_publish"}
-    known = ancillary | {"prepare", "build_release / seed", *worker_names.values()}
+    known = LEGACY_JOBS | {"promote_release", "reconcile", "prepare", "build_release / seed", *worker_names.values()}
     require(all(job["name"] in known for job in jobs), "Unexpected release job. Its critical-path cost is unaccounted for")
+    for job in jobs:
+        if job["name"] in LEGACY_JOBS:
+            require(job["status"] == "completed" and job["conclusion"] == "skipped" and not job["steps"],
+                    f"Legacy release job was not skipped: {job['name']}")
     prepare = one(jobs, "name", "prepare")
     seed = one(jobs, "name", "build_release / seed")
     report["prepare"], report["seed"], report["platforms"] = {}, {}, {}
-    prep_start, prep_end = check_job(prepare, run, report["prepare"], ("Release engine self-tests (offline)",))
-    seed_start, seed_end = check_job(seed, run, report["seed"], (SEED, UPLOAD))
+    prep_start, prep_end = check_job(prepare, run, report["prepare"], PREPARE_STEPS)
+    seed_start, seed_end = check_job(seed, run, report["seed"], SEED_STEPS)
     require(prep_end <= seed_start, "Seed started before release preparation completed")
     with artifact_archive(directory, artifacts, "inputs-" + attempt, run, seed, report["seed"]) as archive:
         check_members(archive, SEED_FILES | {"plan.json"})
@@ -246,20 +274,21 @@ def verify(directory, run_id, run_attempt, workflow_revision, revision, attempt,
             consumer = system == "x86_64-linux"
             cabal = ("Select the starter Cabal cache", "Restore installed starter libraries")
             optional = {STANDALONE: native, CONSUMER: consumer, **dict.fromkeys(cabal, consumer)}
-            required = (INSTALLER, SMOKE, UPLOAD, *(name for name, enabled in optional.items() if enabled))
+            required = (*PLATFORM_STEPS, *(name for name, enabled in optional.items() if enabled))
             skipped = tuple(name for name, enabled in optional.items() if not enabled)
-            start, end = check_job(job, run, platform, required, skipped)
+            start, _ = check_job(job, run, platform, required, skipped)
             require(seed_end <= start, "Platform started before seed completed")
-            platform["critical_path_seconds"] = (end - prep_start).total_seconds()
-            platform["critical_execution_seconds"] = sum(report[stage]["seconds"] for stage in ("prepare", "seed")) + platform["seconds"]
             archive_name = f"ci-release-{attempt}-{TARGETS[system]}"
             with artifact_archive(directory, artifacts, archive_name, run, job, platform) as archive:
                 check_platform_archive(archive, plan, revision, system, native, consumer, seed_hashes, registry)
-            observations((directory / f"job-{int(job['id'])}.log").read_text(errors="replace"), job, platform)
+            observations((directory / f"job-{int(job['id'])}.log").read_text(errors="replace"), job, system, platform)
         except (BadZipFile, KeyError, OSError, TypeError, ValueError) as error:
             errors.append(f"{system}: {error}")
-        if platform.get("seconds", 0) > LIMIT_SECONDS:
-            errors.append(f"{system}: Platform exceeds {LIMIT_SECONDS} seconds")
+        if "seconds" in platform and seed_end <= timestamp(platform["started_at"]):
+            platform["critical_path_seconds"] = (timestamp(platform["completed_at"]) - prep_start).total_seconds()
+            platform["critical_execution_seconds"] = report["prepare"]["seconds"] + report["seed"]["seconds"] + platform["seconds"]
+            if platform["critical_execution_seconds"] > LIMIT_SECONDS:
+                errors.append(f"{system}: Critical execution exceeds {LIMIT_SECONDS} seconds")
     return errors
 
 

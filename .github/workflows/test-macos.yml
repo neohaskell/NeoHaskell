@@ -91,8 +91,8 @@ jobs:
         run: nix develop --command cabal test ${{ matrix.test-suite }} --test-show-details=direct
 
   toolchain-macos:
-    if: inputs.check == 'toolchain' || inputs.check == 'release-metadata'
-    runs-on: ${{ inputs.check == 'release-metadata' && 'macos-15' || 'macos-latest' }}
+    if: inputs.check == 'toolchain'
+    runs-on: macos-latest
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v7.0.1
@@ -106,22 +106,39 @@ jobs:
       - name: Check the release Nix metadata client
         run: python3 .agents/skills/neohaskell-release/tests/test_release_nix_metadata.py ReleaseNixMetadata
       - name: Build and exercise the flake package
-        if: inputs.check == 'toolchain'
         run: |
           nix build .#neo --print-build-logs
           ./result/bin/neo --version
           ./result/bin/neo --help
           nix run .#neo -- --version
       - name: Acquire and retain the Apple Silicon toolchain from a signed disposable cache
-        if: inputs.check == 'toolchain'
         env:
           NEO_TOOLCHAIN_SMOKE_GC: "1"
         run: >-
           ./.agents/skills/neohaskell-release/scripts/semantic-release rehearse-toolchain
           --revision "$GITHUB_SHA" --system aarch64-darwin --out "$RUNNER_TEMP/toolchain-evidence"
       - uses: actions/upload-artifact@v7
-        if: inputs.check == 'toolchain'
         with:
           name: toolchain-closure-aarch64-darwin
           path: ${{ runner.temp }}/toolchain-evidence/
           if-no-files-found: error
+
+  release-metadata-macos:
+    if: inputs.check == 'release-metadata'
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+        with:
+          extra-conf: |
+            accept-flake-config = true
+            extra-substituters = https://cache.iog.io https://neohaskell.cachix.org
+            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
+      - name: Check the release Nix and HTTPS metadata clients
+        run: >-
+          nix shell .#legacyPackages.aarch64-darwin.openssl.bin --command
+          python3 .agents/skills/neohaskell-release/tests/test_release_nix_metadata.py
+          ReleaseNixMetadata ReleaseNixHttpsMetadata -v
