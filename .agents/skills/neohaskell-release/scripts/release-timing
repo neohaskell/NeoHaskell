@@ -231,12 +231,46 @@ def observations(log, job, system, report, step=INSTALLER, expected_stages=STAGE
             "Installer stage durations exceed the installer step interval")
 
 
-def rehearsal_rust_cache(log):
-    restore_group = re.search(rf"(?ms)^\S+ ##\[group\]{re.escape(RUST_CACHE)}\n(.*?)^\S+ ##\[group\]Run ", log)
+def check_action_log_interval(log, step):
+    start, end = interval(step)
+    timestamps = re.findall(r"(?m)^(\d{4}-\d{2}-\d{2}T\S+Z) ", log)
+    require(timestamps and all(start <= timestamp(at).replace(microsecond=0) <= end for at in timestamps),
+            f"Log evidence outside the {step['name']} step interval")
+
+
+def rust_cache_post_log(log, steps):
+    post_steps = sorted((step for step in steps if step["name"].startswith("Post ") and step["conclusion"] == "success"),
+                        key=lambda step: step["number"])
+    boundaries = []
+    nested_actions = 0
+    for line in re.finditer(r"(?m)^\S+ (##\[start-action |##\[end-action |Post job cleanup\.$)", log):
+        marker = line[1]
+        if marker == "##[start-action ":
+            nested_actions += 1
+        elif marker == "##[end-action ":
+            nested_actions -= 1
+        elif nested_actions == 0:
+            boundaries.append(line.start())
+    require(nested_actions == 0 and len(boundaries) == len(post_steps), "Missing or ambiguous GitHub post-job cleanup boundaries")
+    post_logs = {step["name"]: log[start:end]
+                 for step, start, end in zip(post_steps, boundaries, boundaries[1:] + [len(log)])}
+    post_step = one(post_steps, "name", "Post " + RUST_CACHE)
+    post = post_logs[post_step["name"]]
+    check_action_log_interval(post, post_step)
+    return post
+
+
+def rehearsal_rust_cache(log, job):
+    steps = job["steps"]
+    restore_group = re.search(rf"(?ms)^\S+ ##\[group\]{re.escape(RUST_CACHE)}\n.*?(?=^\S+ ##\[group\]Run )", log)
     require(restore_group, "Missing Rust cache restore log")
-    restore = restore_group[1]
-    keys = re.findall(r"(?m)^\S+ (?:Restore|Cache) Key:\n\S+ {5}(\S+)$", restore)
-    require(len(keys) == 2 and keys[0].startswith(REHEARSAL_RUST_CACHE_PREFIX) and keys[1].startswith(keys[0] + "-"),
+    restore = restore_group[0]
+    check_action_log_interval(restore, one(steps, "name", RUST_CACHE))
+    key_lines = r"(?m)^\S+ (Restore|Cache) Key:\n\S+ {5}(\S+)$"
+    keys = re.findall(key_lines, restore)
+    require([label for label, _ in keys] == ["Restore", "Cache"], "Missing isolated Rust cache restore configuration")
+    restore_key, save_key = (key for _, key in keys)
+    require(restore_key.startswith(REHEARSAL_RUST_CACHE_PREFIX) and save_key.startswith(restore_key + "-"),
             "Missing isolated Rust cache restore configuration")
     require("Failed to restore:" not in restore and "##[error]" not in restore, "Rust cache restore failed")
     restored = re.findall(r'(?m)^\S+ Restored from cache key "([^"]+)" full match: (true|false)\.$', restore)
@@ -244,20 +278,21 @@ def rehearsal_rust_cache(log):
     require((len(restored) == 1 and not miss) or (not restored and miss), "Missing Rust cache restore result")
     if restored:
         matched, exact = restored[0]
-        require(matched.startswith(keys[0] + "-") and (matched == keys[1]) == (exact == "true"),
+        require(matched.startswith(restore_key + "-") and (matched == save_key) == (exact == "true"),
                 "Unexpected restored Rust cache key")
 
-    post = re.split(r"(?m)^\S+ Post job cleanup\.$", log)[1:]
-    saving = [part for part in post if re.search(r"(?m)^\S+ \.\.\. Saving cache \.\.\.$", part)]
+    post = rust_cache_post_log(log, steps)
+    require(not any(marker in post for marker in ("##[warning]", "##[error]", "Failed to save:")), "Rust cache post-job failed")
+    saving = re.search(r"(?m)^\S+ \.\.\. Saving cache \.\.\.$", post)
     if restored and restored[0][1] == "true":
-        require(not saving and any(re.search(r"(?m)^\S+ Cache up-to-date\.$", part) for part in post),
+        require(not saving and re.search(r"(?m)^\S+ Cache up-to-date\.$", post),
                 "Missing Rust cache post-job confirmation of exact hit")
         return {"restore": "exact", "post": "up-to-date"}
 
-    require(len(saving) == 1 and "... Cleaning cargo registry " in saving[0],
+    require(saving and "... Cleaning cargo registry " in post[:saving.start()],
             "Missing Rust cache post-job cleanup and save")
-    require(not any(marker in saving[0] for marker in ("##[warning]", "##[error]", "Failed to save:")) and
-            re.search(r"(?m)^\S+ Sent ([1-9][0-9]*) of \1 \(100\.0%\), ", saving[0]),
+    require(re.findall(key_lines, post[:saving.start()]) == keys, "Rust cache post-job keys differ from restore keys")
+    require(re.search(r"(?m)^\S+ Sent ([1-9][0-9]*) of \1 \(100\.0%\), ", post[saving.end():]),
             "Missing successful Rust cache post-job upload")
     return {"restore": "fallback" if restored else "miss", "post": "uploaded"}
 
@@ -390,7 +425,7 @@ def verify_rehearsal(directory, repo, identity, report):
         stages += ("generated-consumer",) if consumer else ()
         log = (directory / f"job-{int(job['id'])}.log").read_text(errors="replace")
         observations(log, job, system, platform, REHEARSAL_PLATFORM, stages)
-        platform["rust_cache"] = rehearsal_rust_cache(log)
+        platform["rust_cache"] = rehearsal_rust_cache(log, job)
         require(bundle["image_version"] == platform["runner_image_version"], "Archive and Actions runner image versions differ")
         platform["network"] = bundle["network"]
         platform["acquisition"] = bundle["acquisition"]
