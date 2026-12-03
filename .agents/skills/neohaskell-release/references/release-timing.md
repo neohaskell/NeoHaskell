@@ -14,3 +14,9 @@ Use a new evidence directory for each capture. Add `--offline` to rerun the chec
 A passing sample has every required hosted platform job and its exact seed and output archives in one Actions attempt. The 600-second limit uses each platform's full job interval, including setup, transfer, and post-job cleanup. The JSON report lists preparation and seed time, the time from preparation start to each platform's finish, and job queue time separately. Release promotion is outside the platform limit.
 
 The report counts cache activity visible in the logs. These counts do not establish cache compatibility, invalidation, or a cold or warm cache condition. Retain independent evidence for those conditions before comparing samples. A passing sample does not prove a speedup or establish that a cold build meets the same limit. The checker does not promote archives or replace the production artifact and signature checks.
+
+## Check metadata without publishing
+
+Run `python3 .agents/skills/neohaskell-release/tests/test_release_nix_metadata.py` with Nix and OpenSSL on `PATH`. The test uses a loopback server and a signed disposable file cache. To exercise the Nix client installed on the Apple Silicon release runner, dispatch `test-macos.yml` with `check=release-metadata` on the reviewed branch. This check does not build or upload release assets.
+
+The existing `toolchain` choice still exercises the complete Nix toolchain closure. It verifies signed metadata in a disposable cache before acquisition into an empty store. It then checks retention and offline use after garbage collection. Its time does not represent a production Cachix push, pin, or complete release job.
