@@ -132,11 +132,11 @@ impl InstallationOwner {
             Demand::SelectExact(version) => source
                 .select_exact(&version)
                 .await
-                .map_err(|error| error.transaction("exact candidate selection"))?,
+                .map_err(|error| error.candidate_transaction("exact candidate selection"))?,
             Demand::SelectLatest => source
                 .select_latest()
                 .await
-                .map_err(|error| error.transaction("complete candidate selection"))?,
+                .map_err(|error| error.candidate_transaction("complete candidate selection"))?,
         };
         if record.pinned.as_ref() != Some(&selection) {
             if record.resources.pending.is_some() {
@@ -268,7 +268,7 @@ impl InstallationOwner {
                 source
                     .core(&selected.version)
                     .await
-                    .map_err(|error| error.transaction("pinned candidate download"))?
+                    .map_err(|error| error.candidate_transaction("pinned candidate download"))?
                     .0
             }
         };
@@ -290,7 +290,7 @@ impl InstallationOwner {
                 None => source
                     .file(selected, &file)
                     .await
-                    .map_err(|error| error.transaction("pinned metadata download"))?,
+                    .map_err(|error| error.candidate_transaction("pinned metadata download"))?,
             };
             file.verify(&bytes)
                 .map_err(|_| TransactionError::Verification("snapshot file identity"))?;
@@ -813,6 +813,32 @@ mod tests {
             write_bytes(&directory.join(&file.name), &fixture[&file.name]).unwrap();
         }
         (temporary, owner, lease, selected)
+    }
+
+    #[test]
+    fn missing_offline_snapshot_explains_how_to_fetch_the_release() {
+        let (_temporary, owner, lease, selected) = review_snapshot_fixture();
+        fs::remove_file(
+            owner
+                .layout
+                .state_directory
+                .join("snapshots")
+                .join(&selected.candidate_id)
+                .join("candidate.json"),
+        )
+        .unwrap();
+        let source = ReleaseSource::unavailable_fixture(&owner.effects);
+        let result = super::super::coordinator::test_with(
+            &owner.effects,
+            &lease,
+            owner.prepare_snapshot(&selected, &source, "aarch64-apple-darwin", true),
+        );
+        let Err(TransactionError::Verification(reason)) = result else {
+            panic!("expected a failure for the missing local release file");
+        };
+        let message = crate::verification_message(reason);
+        assert!(message.contains("file is missing"), "{message}");
+        assert!(message.contains("neo update --version VERSION"), "{message}");
     }
 
     #[test]

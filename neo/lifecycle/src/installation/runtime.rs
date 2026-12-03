@@ -248,11 +248,11 @@ impl InstallationOwner {
             snapshot::Demand::SelectExact(version) => source
                 .select_exact(&version)
                 .await
-                .map_err(|error| error.transaction("exact candidate selection"))?,
+                .map_err(|error| error.candidate_transaction("exact candidate selection"))?,
             snapshot::Demand::SelectLatest => source
                 .select_latest()
                 .await
-                .map_err(|error| error.transaction("complete candidate selection"))?,
+                .map_err(|error| error.candidate_transaction("complete candidate selection"))?,
             snapshot::Demand::None => {
                 return Err(TransactionError::InvalidState(
                     "operation has no selected candidate",
@@ -644,7 +644,7 @@ impl InstallationOwner {
                         source
                             .core(build.product_version)
                             .await
-                            .map_err(|error| error.transaction("native executor authorization"))?
+                            .map_err(|error| error.candidate_transaction("native executor authorization"))?
                             .1
                     }
                 };

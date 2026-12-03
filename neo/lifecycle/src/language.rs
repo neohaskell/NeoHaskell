@@ -92,5 +92,6 @@ pub(crate) struct ErrorCopy {
     pub(crate) activation_recovery: String,
     pub(crate) release_selection: String,
     pub(crate) release_download: String,
+    pub(crate) release_local_missing: String,
     pub(crate) release_verification: String,
 }

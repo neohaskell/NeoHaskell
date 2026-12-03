@@ -428,17 +428,23 @@ diag_steps="$diag_steps,\"installer_verified\",\"native_start_attempted\""
 diag_change=native_start_attempted
 diag_step=native
 diag_recovery=inspect_installer_result
+native_install() {
+    NEO_BOOTSTRAP_STATUS=1 "$stage/neo-installer" install --candidate-locator "$locator" "$@"
+}
 if [ -t 1 ] && ( : < /dev/tty ) 2>/dev/null; then
-    "$stage/neo-installer" install --candidate-locator "$locator" "$@" < /dev/tty
+    native_install "$@" < /dev/tty
 else
-    "$stage/neo-installer" install --candidate-locator "$locator" "$@" < /dev/null
+    native_install "$@" < /dev/null
 fi
 native_status=$?
 case "$native_status" in
+    0|130) ;;
+    81|82) native_status=$((native_status - 80)) ;;
     126|127)
         diag_error=native_launch_failed
         diag_recovery=check_installer_launch
         printf 'FAILED: %s\n' "$bootstrap_launch_failed" >&2 ;;
+    *) printf 'FAILED: %s %s.\n' "$bootstrap_native_exit" "$native_status" >&2 ;;
 esac
 exit "$native_status"
 '''

@@ -1156,7 +1156,7 @@ mod report_tests {
             } else if mode == "verification_download" {
                 assert!(
                     stderr.contains(
-                        "FAILED: The installer could not download the selected NeoHaskell release."
+                        "FAILED: The installer could not download NeoHaskell release information or files."
                     ),
                     "{stderr}"
                 );

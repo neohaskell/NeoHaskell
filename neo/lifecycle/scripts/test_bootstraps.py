@@ -69,6 +69,7 @@ printf 200
 
     def installer(self, status=1, message="The existing command blocks installation."):
         body = "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FIXTURE_ARGUMENTS\"\n"
+        body += "[ \"${NEO_BOOTSTRAP_STATUS-}\" = 1 ] || exit 98\n"
         body += "if read -r input; then exit 99; fi\n"
         if message:
             body += "printf '%s\\n' " + generator.shlex.quote(message) + " >&2\n"
@@ -103,11 +104,13 @@ printf 200
     def test_native_failure_preserves_result_and_distinguishes_download_report(self):
         preserved = self.home / "existing-neo"
         preserved.write_bytes(b"standalone command")
-        script = self.installer(message="Existing command blocks installation.\nDiagnostic report saved at native.json")
+        script = self.installer(status=81, message="Existing command blocks installation.\nDiagnostic report saved at native.json")
         result = self.run_bootstrap(script)
         self.assertEqual(result.returncode, 1)
         self.assertTrue(self.arguments.exists())
         self.assertEqual(preserved.read_bytes(), b"standalone command")
+        self.assertIn(b"Existing command blocks installation.", result.stderr)
+        self.assertNotIn(b"exited with status", result.stderr)
         report = self.report()
         self.assertEqual(report["error"], "native_failed")
         self.assertEqual(report["recovery"], "inspect_installer_result")
@@ -369,8 +372,13 @@ exit 1
         self.assertEqual(len(list(directory.glob("*.json"))), 2)
 
     def test_generated_bootstrap_stays_within_windows_transport_bound(self):
-        script = self.installer()
-        powershell = generator.generate_powershell(VERSION, script, MESSAGES)
+        version = "1.2." + "3" * 28
+        artifacts = {
+            target: generator.Artifact("neo-installer-" + target, 256 * 1024 * 1024, "a" * 64)
+            for target in generator.TARGETS.values()
+        }
+        script = generator.generate_posix(version, artifacts, MESSAGES)
+        powershell = generator.generate_powershell(version, script, MESSAGES)
         self.assertIn(hashlib.sha256(script).hexdigest().encode(), powershell)
         self.assertIn(str(len(script)).encode(), powershell)
 

@@ -60,6 +60,38 @@ fn unknown_arguments_are_rejected_without_user_state() {
 }
 
 #[test]
+fn bootstrap_acknowledges_reported_errors_without_changing_direct_exit_codes() {
+    let locator = format!("1.2.3@{}", "a".repeat(64));
+    for (arguments, direct_code, bootstrap_code, message) in [
+        (
+            vec!["install", "--candidate-locator", &locator],
+            1,
+            81,
+            "installation path",
+        ),
+        (
+            vec!["install", "--candidate-locator", "invalid"],
+            2,
+            82,
+            "FAILED:",
+        ),
+        (vec!["--unknown"], 2, 2, "Unknown arguments"),
+    ] {
+        for (mode, expected) in [("0", direct_code), ("1", bootstrap_code)] {
+            let result = Command::new(env!("CARGO_BIN_EXE_neo-installer"))
+                .args(&arguments)
+                .env_clear()
+                .env("NEO_BOOTSTRAP_STATUS", mode)
+                .output()
+                .unwrap();
+            assert_eq!(result.status.code(), Some(expected), "{arguments:?}");
+            let stderr = String::from_utf8(result.stderr).unwrap();
+            assert!(stderr.contains(message), "{stderr}");
+        }
+    }
+}
+
+#[test]
 fn lifecycle_requires_an_explicit_safe_home_without_touching_host_state() {
     let empty_path = tempdir().unwrap();
     let output = run_installer(&["install"], empty_path.path());

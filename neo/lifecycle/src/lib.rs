@@ -348,13 +348,15 @@ fn verification_message(reason: &str) -> &'static str {
         "release transport" | "pinned candidate download" | "pinned metadata download" => {
             &copy.errors.release_download
         }
-        "snapshot core"
+        "offline snapshot missing" | "offline metadata missing" | "offline executor authorization missing" => {
+            &copy.errors.release_local_missing
+        }
+        "release metadata verification"
+        | "snapshot core"
         | "snapshot identity"
         | "snapshot file identity"
         | "snapshot file size"
         | "complete snapshot"
-        | "offline snapshot missing"
-        | "offline metadata missing"
         | "candidate system"
         | "candidate dependency order"
         | "candidate pair"

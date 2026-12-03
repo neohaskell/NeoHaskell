@@ -62,6 +62,15 @@ impl ReleaseError {
             _ => super::TransactionError::Verification(label),
         }
     }
+
+    pub(super) fn candidate_transaction(self, unavailable: &'static str) -> super::TransactionError {
+        let label = match self {
+            Self::Network => "release transport",
+            Self::Bounds | Self::Metadata | Self::Identity => "release metadata verification",
+            _ => unavailable,
+        };
+        self.transaction(label)
+    }
 }
 
 pub(super) struct ReleaseSource {
@@ -1120,9 +1129,10 @@ mod tests {
         let Err(super::super::TransactionError::Verification(reason)) = result else {
             panic!("expected a verification failure for the downloaded metadata");
         };
-        assert_eq!(
-            crate::verification_message(reason),
-            "The selected NeoHaskell release failed verification."
+        let message = crate::verification_message(reason);
+        assert!(
+            message.starts_with("The selected NeoHaskell release failed verification."),
+            "{message}"
         );
         server.join().unwrap();
     }

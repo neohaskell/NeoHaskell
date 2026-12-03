@@ -103,13 +103,14 @@
   "diagnostic_uninstall_cleanup_failed": "The tools were removed, but retained diagnostic reports could not be cleared. Run uninstall again to retry report cleanup.",
   "uninstall_complete": "SUCCESS: NeoHaskell commands, saved versions and managed PATH entries were removed. Nix and your projects were kept. Shell backups and installation locks remain.",
   "uninstall_pending": "Uninstall did not finish. Some installation files may remain. Resolve the specific error below before running uninstall again.",
-  "bootstrap_tools": "The installer could not start because a required shell tool is missing. It needs curl, standard shell tools, and sha256sum or shasum. Check that these tools are available in PATH, then run the install command again.",
+  "bootstrap_tools": "A required tool is missing. Check PATH for curl, standard shell tools, and sha256sum or shasum, then retry.",
   "bootstrap_platform": "NeoHaskell cannot be installed on this system. This installer supports Apple Silicon macOS and Linux on x86-64 or ARM64. On Windows, use the PowerShell installer with WSL2.",
-  "bootstrap_staging": "The installer could not create its temporary download files. Check free disk space and write access to TMPDIR, or /tmp when TMPDIR is not set. Installation has not started.",
-  "bootstrap_locator": "The release information is invalid or belongs to a different release. Installation has not started. Get the install command from the NeoHaskell release page.",
+  "bootstrap_staging": "Could not create temporary download files. Check disk space and write access to TMPDIR or /tmp.",
+  "bootstrap_locator": "The release information is invalid or belongs to another release. Get a fresh install command from the release page.",
   "bootstrap_download": "The installer download failed. Installation has not started. Check your internet connection and access to GitHub, then try the install command again.",
   "bootstrap_integrity": "The downloaded installer failed its size or checksum check, so it was not run. Get a fresh copy using the install command from the NeoHaskell release page.",
   "bootstrap_launch_failed": "The verified installer could not run. Check the system error above.",
+  "bootstrap_native_exit": "The NeoHaskell installer exited with status",
   "bootstrap_cleanup_failed": "The temporary installer download files could not be removed. This does not change the installation result above. Check write access to TMPDIR, or /tmp when TMPDIR is not set.",
   "bootstrap_preparing": "Downloading the NeoHaskell installer and checking its checksum.",
   "windows_start_failed": "Windows could not start wsl.exe. Check your existing WSL installation.",
@@ -140,8 +141,9 @@
     "verification": "The installer could not verify a download, saved package or installation file. Check the release source before trying again. Do not bypass verification.",
     "activation_recovery": "Restoring the previous active version also failed. The next message describes that recovery failure. Keep the installation report before making further changes.",
     "signal_cleanup": "The installer could not restore its signal handlers. The operation result above still applies. Keep the installation report before starting another installer command.",
-    "release_selection": "The installer could not select a complete NeoHaskell release. Check your internet connection and access to GitHub, then try again.",
-    "release_download": "The installer could not download the selected NeoHaskell release. Check your internet connection and access to GitHub, then try again.",
-    "release_verification": "The selected NeoHaskell release failed verification. The installer did not activate it. Get a fresh installer before retrying."
+    "release_selection": "The installer could not select a complete NeoHaskell release. Check which versions are available on GitHub before retrying.",
+    "release_download": "The installer could not download NeoHaskell release information or files. Check your connection and that the release is available on GitHub.",
+    "release_verification": "The selected NeoHaskell release failed verification. The installer did not activate it. Check the release source. If the failure persists, report it and keep your installation report.",
+    "release_local_missing": "A required local NeoHaskell release file is missing. To fetch the release again, run neo update --version VERSION with the version you need."
   }
 }
