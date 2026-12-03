@@ -382,6 +382,13 @@ impl OpenRecord {
         }
         let bytes = encode(report, &self.id)?;
         let _lock = self.store.lock()?;
+        let mut current = open_at(&self.store.directory, &self.name, libc::O_RDONLY, 0)
+            .map_err(|_| ())?;
+        private_file(&current)?;
+        let (created, id) = read_header(&mut current)?;
+        if identity(&current)? != self.identity || created != self.created || id != self.id {
+            return Err(());
+        }
         self.store
             .prepare(now_ms()?, Some((&self.name, self.identity)))?;
         self.store
@@ -979,6 +986,22 @@ mod tests {
         assert!(open.finish(&report).is_err());
         assert!(!path.exists());
         assert!(export.exists());
+    }
+
+    #[test]
+    fn finish_does_not_replace_a_different_run_header_at_the_same_inode() {
+        let (_temporary, store) = setup();
+        let report = started(now_ms().unwrap());
+        let open = store.begin(&report).unwrap();
+        let path = open.store.path.join(&open.name);
+        let expected_identity = open.identity;
+        let other_id = "f".repeat(32);
+        fs::write(&path, encode(&report, &other_id).unwrap()).unwrap();
+
+        assert!(identity(&File::open(&path).unwrap()).unwrap() == expected_identity);
+        assert_eq!(read_header(&mut File::open(&path).unwrap()).unwrap().1, other_id);
+        assert!(open.finish(&report).is_err());
+        assert_eq!(read_header(&mut File::open(&path).unwrap()).unwrap().1, other_id);
     }
 
     #[test]

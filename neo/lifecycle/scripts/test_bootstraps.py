@@ -306,6 +306,42 @@ printf 'Consent received.\\n'
         self.assertEqual(report_path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(report_path.stat().st_nlink, 1)
 
+    def test_stale_bootstrap_finish_preserves_a_different_header_at_the_same_inode(self):
+        other_id = "b" * 32
+        identities = self.root / "identities"
+        body = """#!/bin/sh
+report=$XDG_STATE_HOME/neohaskell-diagnostics/installer-download.json
+before=$(ls -di "$report" | awk '{print $1}') || exit 1
+printf '{"schema":1,"id":"%s","created_ms":1,\\n"report":{}}\\n%1024s\\n' '""" + other_id + """' '' > "$report" || exit 1
+after=$(ls -di "$report" | awk '{print $1}') || exit 1
+printf '%s %s\\n' "$before" "$after" > "$FIXTURE_IDENTITIES"
+exit 1
+"""
+        result = self.run_bootstrap(
+            self.script(body), FIXTURE_IDENTITIES=str(identities)
+        )
+        self.assertEqual(result.returncode, 1)
+        before, after = identities.read_text().split()
+        self.assertEqual(before, after)
+        report_path = self.state / "neohaskell-diagnostics" / "installer-download.json"
+        value = json.loads(report_path.read_bytes())
+        self.assertEqual(value["id"], other_id)
+        self.assertEqual(value["report"], {})
+
+    def test_bootstrap_refuses_to_replace_an_oversized_diagnostic_report(self):
+        directory = self.state / "neohaskell-diagnostics"
+        directory.mkdir(mode=0o700)
+        report_path = directory / "installer-download.json"
+        header = b'{"schema":1,"id":"' + b"a" * 32 + b'","created_ms":1,\n"report":{}}\n'
+        payload = header.ljust(16385, b" ")
+        report_path.write_bytes(payload)
+        report_path.chmod(0o600)
+
+        result = self.run_bootstrap(self.installer(status=0, message=""))
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual(report_path.read_bytes(), payload)
+        self.assertEqual(list(directory.glob("*.json")), [report_path])
+
     def test_bootstrap_preserves_the_native_install_report(self):
         directory = self.state / "neohaskell-diagnostics"
         directory.mkdir(mode=0o700)

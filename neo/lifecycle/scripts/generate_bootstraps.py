@@ -167,6 +167,8 @@ diag_transaction() (
     total=0
     pending=0
     target_identity=
+    target_id=
+    target_created=
     for name in .pending-v1 v1-* install.json installer-download.json; do
         [ -e "$name" ] || [ -L "$name" ] || continue
         diag_file "$name" || exit 1
@@ -206,7 +208,11 @@ diag_transaction() (
         observed=$(head -c "$((${#header}+1))" "$name" | od -An -tx1 | tr -d ' \n') || exit 1
         expected=$(printf '%s\n' "$header" | od -An -tx1 | tr -d ' \n') || exit 1
         [ "$observed" = "$expected" ] || exit 1
-        [ "$name" != "$diag_name" ] || target_identity=$identity
+        if [ "$name" = "$diag_name" ]; then
+            target_identity=$identity
+            target_id=$rid
+            target_created=$created
+        fi
         inventory="$inventory$created $name $bytes $identity
 "
         total=$((total + bytes))
@@ -216,6 +222,7 @@ diag_transaction() (
         diag_file "$diag_name" || exit 1
         set -- $(diag_stat "$diag_name")
         [ "$5" = "$diag_record_identity" ] || exit 1
+        [ "$target_id" = "$diag_id" ] && [ "$target_created" = "$diag_created" ] || exit 1
         [ "$((now - diag_created))" -lt 604800000 ] || exit 1
     fi
     removals=
