@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+release_smoke=0
+if [[ ${1:-} == --release ]]; then
+  release_smoke=1
+  shift
+fi
 if [[ $# != 4 || $1 != --toolchain || $3 != --neo ]]; then
-  printf '%s\n' 'Usage: neo-toolchain-smoke --toolchain <store-path> --neo <executable>' >&2
+  printf '%s\n' 'Usage: neo-toolchain-smoke [--release] --toolchain <store-path> --neo <executable>' >&2
   exit 2
 fi
 toolchain=$2
@@ -13,6 +18,26 @@ if [[ $system == aarch64-darwin ]]; then
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+generate_project() (
+  name=$1
+  cd "$work"
+  NEO_SKIP_NETWORK=1 "$neo" --ci new "$name"
+  cd "$name"
+  selected=$(nix eval --raw --no-update-lock-file ".#.neoToolchains.$system.storePath")
+  if [[ $selected != "$toolchain" ]]; then
+    printf '%s selected %s, expected %s\n' "$name" "$selected" "$toolchain" >&2
+    exit 1
+  fi
+  printf '%s selects %s\n' "$name" "$selected"
+)
+
+if [[ $release_smoke == 1 ]]; then
+  generate_project release-smoke
+  cd "$work/release-smoke"
+  "$neo" --ci build
+  "$neo" --ci test
+  exit 0
+fi
 exercise_gc=${NEO_TOOLCHAIN_SMOKE_GC:-0}
 if [[ $exercise_gc == 1 && ( ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ) ]]; then
   printf '%s\n' 'The project GC check requires a disposable GitHub-hosted runner.' >&2
@@ -32,15 +57,9 @@ answer = 42
 EOF
 
 for name in "${projects[@]}"; do
-  (cd "$work" && NEO_SKIP_NETWORK=1 "$neo" --ci new "$name")
+  generate_project "$name"
   (
     cd "$work/$name"
-    selected=$(nix eval --raw --no-update-lock-file ".#.neoToolchains.$system.storePath")
-    if [[ $selected != "$toolchain" ]]; then
-      printf '%s selected %s, expected %s\n' "$name" "$selected" "$toolchain" >&2
-      exit 1
-    fi
-    printf '%s selects %s\n' "$name" "$selected"
     /usr/bin/time -p "$neo" --ci build --skip-lock-check
     /usr/bin/time -p "$neo" --ci build --skip-lock-check
     "$neo" --ci test

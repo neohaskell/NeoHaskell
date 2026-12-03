@@ -1,0 +1,152 @@
+name: Build and verify release assets
+
+on:
+  workflow_call:
+    inputs:
+      attempt:
+        required: true
+        type: string
+      revision:
+        required: true
+        type: string
+    secrets:
+      CACHIX_AUTH_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  ATTEMPT: ${{ inputs.attempt }}
+  REVISION: ${{ inputs.revision }}
+  NEOHASKELL_ROOT: ${{ github.workspace }}
+
+jobs:
+  seed:
+    if: github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.revision }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+      - name: Freeze the starter at the merged release revision
+        run: >-
+          ./.agents/skills/neohaskell-release/scripts/semantic-release seed
+          --attempt "$ATTEMPT" --revision "$REVISION" --out inputs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: inputs-${{ inputs.attempt }}
+          path: inputs/*
+          if-no-files-found: error
+
+  platform:
+    name: Verify ${{ matrix.system }} release tools
+    needs: seed
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+            native_neo: true
+          - system: aarch64-linux
+            target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+            native_neo: false
+          - system: aarch64-darwin
+            target: aarch64-apple-darwin
+            runner: macos-15
+            native_neo: true
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.revision }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.94.0
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: neo
+          shared-key: ${{ matrix.system == 'x86_64-linux' && 'consumer-contract' || format('{0}-build', matrix.target) }}
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+        with:
+          extra-conf: |
+            accept-flake-config = true
+            extra-substituters = https://cache.iog.io https://neohaskell.cachix.org
+            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
+      - uses: DeterminateSystems/magic-nix-cache-action@v14
+        with:
+          use-gha-cache: "enabled"
+          use-flakehub: "disabled"
+      - uses: cachix/cachix-action@v17
+        with:
+          name: neohaskell
+          skipPush: true
+      - name: Select the starter Cabal cache
+        if: matrix.system == 'x86_64-linux'
+        id: cabal-cache
+        env:
+          TOOLCHAIN_INPUTS: ${{ hashFiles('flake.lock', 'neo/starter/flake.lock', 'neo/starter/nix/**', 'neo/starter/flake.nix', 'neo/assets/templates/flake.nix.j2') }}
+          PACKAGE_INPUTS: ${{ hashFiles('core/**', 'integrations/**', 'neo/starter/**', 'neo/assets/templates/**', 'neo/src/**', 'neo/lifecycle/**', 'neo/Cargo.lock', 'neo/Cargo.toml', 'neo/build.rs') }}
+        run: |
+          echo "CABAL_DIR=$RUNNER_TEMP/starter-cabal" >> "$GITHUB_ENV"
+          echo "prefix=starter-cabal-v2-$RUNNER_OS-$RUNNER_ARCH-$TOOLCHAIN_INPUTS-" >> "$GITHUB_OUTPUT"
+          echo "packages=$PACKAGE_INPUTS" >> "$GITHUB_OUTPUT"
+      - name: Restore installed starter libraries
+        if: matrix.system == 'x86_64-linux'
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ env.CABAL_DIR }}/store
+          key: ${{ steps.cabal-cache.outputs.prefix }}${{ steps.cabal-cache.outputs.packages }}
+          restore-keys: ${{ steps.cabal-cache.outputs.prefix }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: inputs-${{ inputs.attempt }}
+          path: inputs
+      - name: Build and inspect the standalone CLI
+        if: matrix.native_neo
+        run: >-
+          ./.agents/skills/neohaskell-release/scripts/semantic-release build-native
+          --attempt "$ATTEMPT" --revision "$REVISION" --target "$TARGET" --inputs inputs --out release-output/native
+      - name: Build the native installer and publish its signed packages
+        shell: bash
+        env:
+          NATIVE_NEO: ${{ matrix.native_neo }}
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          args=()
+          if [[ "$NATIVE_NEO" == true ]]; then
+            args+=(--native-neo "release-output/native/neo-$TARGET")
+          fi
+          ./.agents/skills/neohaskell-release/scripts/semantic-release installer-platform \
+            --attempt "$ATTEMPT" --revision "$REVISION" --target "$TARGET" \
+            --inputs inputs --out release-output/platforms "${args[@]}"
+      - name: Exercise the developer tools in the built package
+        run: >-
+          ./.agents/skills/neohaskell-release/scripts/semantic-release smoke-platform
+          --attempt "$ATTEMPT" --revision "$REVISION" --target "$TARGET" --inputs inputs --out release-output/platforms
+      - name: Run the generated-project contract with the standalone CLI
+        if: matrix.system == 'x86_64-linux'
+        env:
+          CONTRACT_BUILD_TIMEOUT: "5400"
+          CONTRACT_TEST_TIMEOUT: "2400"
+          CONTRACT_READY_DEADLINE: "300"
+        run: >-
+          ./.agents/skills/neohaskell-release/scripts/semantic-release consumer
+          --attempt "$ATTEMPT" --revision "$REVISION" --inputs inputs --out release-output/native
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ci-release-${{ inputs.attempt }}-${{ matrix.target }}
+          path: release-output/
+          if-no-files-found: error
