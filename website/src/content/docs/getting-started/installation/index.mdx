@@ -71,7 +71,7 @@ Follow the prompts, open a new Terminal window, and [repeat the Nix check](#inst
 
 ## 2. Install NeoHaskell <a id="installing-the-tools" />
 
-1. **Start the installer.** Run this command as your usual user. It downloads and checks the installer for your machine.
+1. **Start the installer.** Run this command as your usual user. It downloads and checks the installer for the latest release. Run the same command to upgrade an existing installation.
 
    ```sh wrap
    curl -fsSL https://neohaskell.org/install | sh
@@ -113,7 +113,7 @@ Each command should print a path. If a path points to an older installation, use
 
 ### Nix can't download a package
 
-If the installer offers to configure a cache for prebuilt packages, review the change. On a managed system, give the settings below to your administrator. Once the daemon has loaded them, [retry the installation](#installing-the-tools). If it still fails, keep the error message and the diagnostic report from the path the installer prints.
+If the installer offers to configure a cache for prebuilt packages, review the change. On a managed system, give the settings below to your administrator. Once the daemon has loaded them, [retry the installation](#installing-the-tools). If it still fails, keep the error message. If you need support, you can find the latest reports in `$HOME/.local/state/neohaskell-diagnostics/`, or in `$XDG_STATE_HOME/neohaskell-diagnostics/` if you set it. The installer writes `install.json`. The download script writes `installer-download.json`.
 
 <details>
 <summary>Nix settings for your administrator</summary>
