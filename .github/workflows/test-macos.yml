@@ -1,144 +1,81 @@
-name: "Test macOS"
+name: Archived x86 Cabal fixture diagnostic
 
 on:
   workflow_dispatch:
     inputs:
       check:
         type: choice
-        options: [framework, toolchain, release-metadata]
-        default: framework
+        options: [release-metadata]
+        default: release-metadata
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
-  tests-macos:
-    if: inputs.check == 'framework'
-    runs-on: macos-latest
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - test-suite: nhcore-test-auth
-            needs-postgres: false
-          - test-suite: nhcore-test-auth-dns
-            needs-postgres: false
-          - test-suite: nhcore-test-core
-            needs-postgres: false
-          - test-suite: nhcore-test-integration
-            needs-postgres: false
-          - test-suite: nhintegrations-test
-            needs-postgres: false
-          - test-suite: nhcore-test-service
-            needs-postgres: true
-
+  compare-consumers:
+    if: github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/task/release-cabal-x86-diagnostic' && inputs.check == 'release-metadata'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      BASELINE: 3507aa1da48c17cfae9b812aea7169374d870592
+      BASELINE_RUN: '47158419928'
+      BASELINE_ATTEMPT: 1db6f45a952a97b7cf89cd60e04a3eda124f5c63549c6ff08057c98c67fa23dc
+      TARGET: x86_64-unknown-linux-gnu
+      CONTRACT_BUILD_TIMEOUT: '5400'
+      CONTRACT_TEST_TIMEOUT: '2400'
+      CONTRACT_READY_DEADLINE: '300'
     steps:
-      - name: Install current Bash and poppler on macOS
-        run: brew install bash poppler
-
-      - name: Start PostgreSQL on macOS
-        if: matrix.needs-postgres
+      - name: Set local store and evidence paths
         run: |
-          brew install postgresql@16
-
-          # Add PostgreSQL to PATH (keg-only formula)
-          echo "/opt/homebrew/opt/postgresql@16/bin" >> "$GITHUB_PATH"
-          export PATH="/opt/homebrew/opt/postgresql@16/bin:$PATH"
-
-          brew services start postgresql@16
-
-          # Wait for PostgreSQL to start
-          for _ in {1..30}; do
-            if /opt/homebrew/opt/postgresql@16/bin/pg_isready > /dev/null 2>&1; then
-              break
-            fi
-            echo "Waiting for PostgreSQL to start..."
-            sleep 1
-          done
-
-          # Create user with password and database
-          /opt/homebrew/opt/postgresql@16/bin/psql postgres -c "CREATE USER neohaskell WITH PASSWORD 'neohaskell' SUPERUSER CREATEDB CREATEROLE LOGIN;"
-          /opt/homebrew/opt/postgresql@16/bin/psql postgres -c "CREATE DATABASE neohaskell OWNER neohaskell;"
-
+          printf 'CABAL_DIR=%s/starter-cabal\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'NEO_REHEARSAL_CABAL_EVIDENCE=%s/cabal-evidence\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7.0.1
-
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
         with:
           extra-conf: |
             accept-flake-config = true
             extra-substituters = https://cache.iog.io https://neohaskell.cachix.org
             extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
-
-      - uses: actions/cache@v6.1.0
-        with:
-          path: dist-newstyle
-          key: ${{ runner.os }}-cabal-${{ hashFiles('**/*.cabal', 'cabal.project') }}
-          restore-keys: |
-            ${{ runner.os }}-cabal-
-
-      - name: Build the project with cabal
-        run: nix develop --command cabal build all --disable-documentation
-
-      - name: Create isolated FileUpload test database
-        if: matrix.test-suite == 'nhcore-test-service'
-        run: |
-          private_db="nh_file_upload_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
-          /opt/homebrew/opt/postgresql@16/bin/createdb -U neohaskell "$private_db"
-          echo "FILE_UPLOAD_TEST_DB=$private_db" >> "$GITHUB_ENV"
-
-      - name: Run ${{ matrix.test-suite }}
-        run: nix develop --command cabal test ${{ matrix.test-suite }} --test-show-details=direct
-
-  toolchain-macos:
-    if: inputs.check == 'toolchain'
-    runs-on: macos-latest
-    timeout-minutes: 240
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
-        with:
-          extra-conf: |
-            accept-flake-config = true
-            http2 = false
-      - name: Check the release Nix metadata client
-        run: python3 .agents/skills/neohaskell-release/tests/test_release_nix_metadata.py ReleaseNixMetadata
-      - name: Build and exercise the flake package
-        run: |
-          nix build .#neo --print-build-logs
-          ./result/bin/neo --version
-          ./result/bin/neo --help
-          nix run .#neo -- --version
-      - name: Acquire and retain the Apple Silicon toolchain from a signed disposable cache
+      - name: Verify the original workflow and download its exact artifacts
         env:
-          NEO_TOOLCHAIN_SMOKE_GC: "1"
-        run: >-
-          ./.agents/skills/neohaskell-release/scripts/semantic-release rehearse-toolchain
-          --revision "$GITHUB_SHA" --system aarch64-darwin --out "$RUNNER_TEMP/toolchain-evidence"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^1)" = '9024f5e5379f99c7d3fd009f4761791e0361378e'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASELINE_RUN" --jq .head_sha)" = "$BASELINE"
+          mkdir -p "$NEO_REHEARSAL_CABAL_EVIDENCE"
+          archive() {
+            local id=$1 name=$2 digest=$3 destination=$4
+            local api="repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+            local zip="$RUNNER_TEMP/$id.zip"
+            gh api "$api" > "$NEO_REHEARSAL_CABAL_EVIDENCE/artifact-$id.json"
+            jq -e --arg sha "$BASELINE" --arg run "$BASELINE_RUN" --arg id "$id" --arg name "$name" --arg digest "sha256:$digest" \
+              '(.id|tostring) == $id and .name == $name and .digest == $digest and .expired == false and (.workflow_run.id|tostring) == $run and .workflow_run.head_sha == $sha' \
+              "$NEO_REHEARSAL_CABAL_EVIDENCE/artifact-$id.json" > /dev/null
+            gh api "$api/zip" > "$zip"
+            printf '%s  %s\n' "$digest" "$zip" | sha256sum --check
+            unzip -q "$zip" -d "$destination"
+          }
+          archive 15753021187 "inputs-$BASELINE_ATTEMPT" \
+            7615a87d913275f1a5b4ebcb3872ee8d67563518645e0bfc3dbfd0ca6dffbadb "$RUNNER_TEMP/inputs"
+          archive 15755367822 "ci-release-$BASELINE_ATTEMPT-$TARGET" \
+            add4404912d81b983817902f1170b1a998167b78cc442cc072a04fff93aad9d5 "$RUNNER_TEMP/archived"
+      - name: Run both release consumer checks with fresh projects and one Cabal store
+        run: |
+          set -euo pipefail
+          test ! -e "$CABAL_DIR/store"
+          git worktree add --detach "$RUNNER_TEMP/exact-source" "$BASELINE"
+          python3 .github/workflows/release-cabal-x86-diagnostic.py run
+      - name: Compare actual plans, compiler, store, and framework registrations
+        run: python3 .github/workflows/release-cabal-x86-diagnostic.py compare
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
-          name: toolchain-closure-aarch64-darwin
-          path: ${{ runner.temp }}/toolchain-evidence/
-          if-no-files-found: error
-
-  release-metadata-macos:
-    if: inputs.check == 'release-metadata'
-    runs-on: macos-15
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
-        with:
-          extra-conf: |
-            accept-flake-config = true
-            extra-substituters = https://cache.iog.io https://neohaskell.cachix.org
-            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
-      - name: Check the release Nix and HTTPS metadata clients
-        run: >-
-          nix shell .#legacyPackages.aarch64-darwin.openssl.bin --command
-          python3 .agents/skills/neohaskell-release/tests/test_release_nix_metadata.py
-          ReleaseNixMetadata ReleaseNixHttpsMetadata -v
+          name: archived-x86-cabal-fixture-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cabal-evidence/
+          if-no-files-found: warn
+          retention-days: 7
