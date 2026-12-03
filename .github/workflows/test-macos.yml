@@ -45,7 +45,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^1)" = '9024f5e5379f99c7d3fd009f4761791e0361378e'
+          fixture=9024f5e5379f99c7d3fd009f4761791e0361378e
+          git merge-base --is-ancestor "$fixture" HEAD
+          git diff --exit-code "$fixture" HEAD -- \
+            .agents/skills/neohaskell-consumer-verification/scripts/neo-toolchain-smoke \
+            .agents/skills/neohaskell-consumer-verification/scripts/neo-consumer-contract
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASELINE_RUN" --jq .head_sha)" = "$BASELINE"
           mkdir -p "$NEO_REHEARSAL_CABAL_EVIDENCE"
           archive() {
