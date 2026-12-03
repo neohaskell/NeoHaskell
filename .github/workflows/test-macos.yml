@@ -103,6 +103,8 @@ jobs:
           extra-conf: |
             accept-flake-config = true
             http2 = false
+      - name: Check the release Nix metadata client
+        run: python3 .agents/skills/neohaskell-release/tests/test_release_nix_metadata.py
       - name: Build and exercise the flake package
         run: |
           nix build .#neo --print-build-logs
