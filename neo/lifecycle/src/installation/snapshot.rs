@@ -550,7 +550,7 @@ mod tests {
     }
 
     #[test]
-    fn bootstrap_demand_preserves_existing_and_pending_pairs() {
+    fn bootstrap_install_uses_its_verified_release_on_fresh_install_and_rerun() {
         let locator = super::super::CandidateLocator::parse(&format!("0.17.3@{}", "c".repeat(64))).unwrap();
         let executor = super::super::Executor::Bootstrap(locator);
         let mut record = InstallationRecord::default();
@@ -558,7 +558,7 @@ mod tests {
         assert_eq!(demand(&record, Request::Install(None)), Demand::Recorded(selected("0.17.3", 'c')));
         assert_eq!(demand(&record, Request::Install(Some("0.17.0".into()))), Demand::SelectExact("0.17.0".into()));
         record.pinned = Some(selected("0.17.2", 'b'));
-        assert_eq!(demand(&record, Request::Install(None)), Demand::Recorded(selected("0.17.2", 'b')));
+        assert_eq!(demand(&record, Request::Install(None)), Demand::Recorded(selected("0.17.3", 'c')));
         record.committed = Some(Receipt {
             schema: STATE_SCHEMA,
             installation_id: "abc".into(),
@@ -566,7 +566,7 @@ mod tests {
             previous: None,
             links: Layout::new("/tmp/state".into(), "/tmp/bin".into()).owned_links(),
         });
-        assert_eq!(demand(&record, Request::Install(None)), Demand::Recorded(selected("0.17.1", 'a')));
+        assert_eq!(demand(&record, Request::Install(None)), Demand::Recorded(selected("0.17.3", 'c')));
     }
 
     #[test]
