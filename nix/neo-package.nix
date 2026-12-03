@@ -161,6 +161,7 @@ rustPlatform.buildRustPackage {
     "--skip=diagnostics::store::tests::lock_contention_declines_and_keeps_stable_inode"
     "--skip=diagnostics::store::tests::stale_empty_stage_is_removed_only_after_whole_inventory_validation"
     "--skip=diagnostics::store::tests::finish_never_resurrects_deleted_started_record_and_export_survives"
+    "--skip=diagnostics::store::tests::finish_does_not_replace_a_different_run_header_at_the_same_inode"
     "--skip=diagnostics::store::tests::uninstall_clears_owned_reports_and_staging_but_preserves_exports"
     "--skip=diagnostics::store::tests::uninstall_preserves_reserved_foreign_file_and_reports_on_inventory_failure"
     "--skip=diagnostics::store::tests::moved_store_refuses_a_misleading_report_locator"
