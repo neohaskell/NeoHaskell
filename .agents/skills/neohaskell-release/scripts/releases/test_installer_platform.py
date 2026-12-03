@@ -132,11 +132,13 @@ esac
             with (patch.object(platform, "check_platform_inputs", return_value={}),
                   patch.object(platform, "read_platform_report", return_value=(report, paths)),
                   patch.object(platform, "output", side_effect=lambda *args: json.dumps(local)),
+                  patch.object(platform, "smoke_neoctl") as smoke_neoctl,
                   patch.object(subprocess, "run", side_effect=acquire_or_run),
                   patch.dict(os.environ, PATH=str(directory) + os.pathsep + os.environ["PATH"],
                              EXPECTED_TOOLCHAIN=str(toolchain), COMMAND_LOG=str(log))):
                 args = (repo, plan, "revision", target, directory, directory)
                 platform.smoke_built_platform(*args)
+                self.assertEqual(smoke_neoctl.call_args.args[0], pair / "bin/neoctl")
                 expected_commands = ["--ci new release-smoke", "--ci build", "--ci test"]
                 self.assertEqual(log.read_text().splitlines(), expected_commands)
                 local[str(pair)]["narSize"] += 1

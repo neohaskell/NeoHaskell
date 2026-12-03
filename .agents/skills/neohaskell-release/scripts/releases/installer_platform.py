@@ -1,10 +1,12 @@
 """Build and verify one release's installer and signed Nix package closure."""
 import base64
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+import http.client
 import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
@@ -314,7 +316,39 @@ def smoke_built_platform(repo, plan, revision, target, inputs, report_dir):
         verify_pair_members(roots)
         observe_versions({name: Path(pair) / "bin" / name for name in ("neo", "neoctl")},
                          plan["version"], revision, target, {})
+        smoke_neoctl(Path(pair) / "bin" / "neoctl", Path(temporary))
         smoke_toolchain(repo, pair, toolchain, release_smoke=True)
+
+
+def smoke_neoctl(binary, workspace, port=8080):
+    address = "127.0.0.1"
+    with socket.socket() as available_port:
+        available_port.bind((address, port))
+    with tempfile.TemporaryFile() as log:
+        process = subprocess.Popen([binary], cwd=workspace, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 30
+            while process.poll() is None and time.monotonic() < deadline:
+                with closing(http.client.HTTPConnection(address, port, timeout=1)) as connection:
+                    try:
+                        connection.request("GET", "/health")
+                        response = connection.getresponse()
+                        if (response.status == 200 and json.loads(response.read(4096)).get("status") == "ok"
+                                and process.poll() is None):
+                            return
+                    except (OSError, http.client.HTTPException, ValueError):
+                        pass
+                time.sleep(0.25)
+            log.seek(0)
+            details = log.read(4096).decode(errors="replace")
+            raise ValueError(f"Packaged neoctl did not become ready on /health: {details}")
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
 
 
 def verify_pair_members(roots):
