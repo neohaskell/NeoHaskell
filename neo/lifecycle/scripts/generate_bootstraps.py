@@ -59,6 +59,7 @@ diag_cleanup=not_needed
 diag_attempts=0
 diag_recovery=inspect_download_failure
 diag_path=
+diag_name=installer-download.json
 diag_identity=
 diag_record_identity=
 diag_created=0
@@ -165,7 +166,8 @@ diag_transaction() (
     inventory=
     total=0
     pending=0
-    for name in .pending-v1 v1-*; do
+    target_identity=
+    for name in .pending-v1 v1-* install.json installer-download.json; do
         [ -e "$name" ] || [ -L "$name" ] || continue
         diag_file "$name" || exit 1
         set -- $(diag_stat "$name")
@@ -176,19 +178,36 @@ diag_transaction() (
             pending=1
             continue
         fi
-        parsed=$(printf '%s\n' "$name" | awk '/^v1-[0-9a-f]+-[0-9a-f]+\.json$/ {if(length($0)==57) print}')
-        [ "$parsed" = "$name" ] || exit 1
-        stamp=${name#v1-}; stamp=${stamp%%-*}
-        rid=${name#v1-????????????????-}; rid=${rid%.json}
-        [ "${#stamp}" = 16 ] && [ "${#rid}" = 32 ] || exit 1
-        case "$stamp" in [89abcdef]*) exit 1 ;; esac
-        created=$(printf '%d' "0x$stamp") || exit 1
         [ "$bytes" -ge 1024 ] && [ "$bytes" -le 16384 ] || exit 1
+        metadata=$(head -n 1 "$name" | awk -F '"' '
+            $1 == "{" && $2 == "schema" && $3 == ":1," &&
+            $4 == "id" && $5 == ":" && length($6) == 32 &&
+            $6 ~ /^[0-9a-f]+$/ && $7 == "," &&
+            $8 == "created_ms" && $9 ~ /^:[0-9]+,$/ {
+                gsub(/[:,]/, "", $9)
+                print $6, $9
+            }
+        ') || exit 1
+        [ -n "$metadata" ] || exit 1
+        set -- $metadata
+        rid=$1
+        created=$2
+        case "$rid" in ''|*[!0-9a-f]*) exit 1 ;; esac
+        case "$created" in ''|*[!0-9]*) exit 1 ;; esac
+        [ "${#rid}" = 32 ] || exit 1
+        [ "${#created}" -le 19 ] || exit 1
+        [ "$(printf '%d' "$created")" = "$created" ] || exit 1
+        case "$name" in
+            install.json|installer-download.json) ;;
+            *) expected_name=$(printf 'v1-%016x-%s.json' "$created" "$rid") || exit 1
+               [ "$name" = "$expected_name" ] || exit 1 ;;
+        esac
         header=$(printf '{"schema":1,"id":"%s","created_ms":%s,\n' "$rid" "$created")
         observed=$(head -c "$((${#header}+1))" "$name" | od -An -tx1 | tr -d ' \n') || exit 1
         expected=$(printf '%s\n' "$header" | od -An -tx1 | tr -d ' \n') || exit 1
         [ "$observed" = "$expected" ] || exit 1
-        inventory="$inventory$name $created $bytes $identity
+        [ "$name" != "$diag_name" ] || target_identity=$identity
+        inventory="$inventory$created $name $bytes $identity
 "
         total=$((total + bytes))
     done
@@ -198,11 +217,11 @@ diag_transaction() (
         set -- $(diag_stat "$diag_name")
         [ "$5" = "$diag_record_identity" ] || exit 1
         [ "$((now - diag_created))" -lt 604800000 ] || exit 1
-    else [ ! -e "$diag_name" ] && [ ! -L "$diag_name" ] || exit 1; fi
+    fi
     removals=
     removed=0
-    ordered=$(printf '%s' "$inventory" | sort) || exit 1
-    while IFS=' ' read -r name created bytes identity; do
+    ordered=$(printf '%s' "$inventory" | sort -n -k1,1 -k2,2) || exit 1
+    while IFS=' ' read -r created name bytes identity; do
         [ -n "$name" ] || continue
         [ "$name" != "$diag_name" ] || continue
         if [ "$((now - created))" -ge 604800000 ] || [ "$((total + 16384))" -gt 10485760 ]; then
@@ -216,7 +235,7 @@ $ordered
 EOF_INVENTORY
     [ "$((total + 16384))" -le 10485760 ] || exit 1
     extra=1
-    [ "$diag_state" != started ] || extra=2
+    if [ "$diag_state" = started ] && [ -z "$target_identity" ]; then extra=2; fi
     [ "$((count - pending - removed + extra))" -le 10242 ] || exit 1
     if [ "$pending" = 1 ]; then rm .pending-v1 || exit 1; fi
     while IFS=' ' read -r name identity; do
@@ -239,6 +258,13 @@ EOF_REMOVALS
     [ "$(diag_walk "$diag_path" no)" = "$diag_path" ] || exit 1
     set -- $(diag_stat "$diag_path")
     [ "$5" = "$anchor" ] || exit 1
+    if [ "$diag_state" = started ]; then expected_identity=$target_identity
+    else expected_identity=$diag_record_identity; fi
+    if [ -n "$expected_identity" ]; then
+        diag_file "$diag_name" || exit 1
+        set -- $(diag_stat "$diag_name")
+        [ "$5" = "$expected_identity" ] || exit 1
+    else [ ! -e "$diag_name" ] && [ ! -L "$diag_name" ] || exit 1; fi
     mv .pending-v1 "$diag_name" || exit 1
     diag_file "$diag_name" || exit 1
     set -- $(diag_stat "$diag_name")
@@ -258,7 +284,6 @@ diag_begin() {
     diag_id=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n') || return 1
     [ "${#diag_id}" = 32 ] || return 1
     case "$diag_id" in *[!0-9a-f]*) return 1 ;; esac
-    diag_name=$(printf 'v1-%016x-%s.json' "$diag_created" "$diag_id") || return 1
     diag_exit=null
     saved=$(diag_transaction) || return 1
     diag_identity=${saved%% *}
@@ -280,7 +305,7 @@ diag_finish() {
 
 fail() {
     diag_error=$2
-    printf '%s\n' "$1" >&2
+    printf 'FAILED: %s\n' "$1" >&2
     exit 1
 }
 cleanup() {
@@ -294,13 +319,7 @@ cleanup() {
             printf '%s\n' "$bootstrap_cleanup_failed" >&2
         fi
     fi
-    saved=no
-    if diag_finish "$result" 2>/dev/null; then saved=yes; fi
-    if [ "$result" != 0 ] || [ "$diag_cleanup" = failed ]; then
-        if [ "$saved" = yes ]; then
-            printf '%s%s\n' "$bootstrap_report_saved" "$diag_path/$diag_name" >&2
-        else printf '%s\n' "$bootstrap_report_unavailable" >&2; fi
-    fi
+    diag_finish "$result" >/dev/null 2>&1 || :
     exit "$result"
 }
 trap cleanup 0
@@ -412,7 +431,7 @@ case "$native_status" in
     126|127)
         diag_error=native_launch_failed
         diag_recovery=check_installer_launch
-        printf '%s\n' "$bootstrap_launch_failed" >&2 ;;
+        printf 'FAILED: %s\n' "$bootstrap_launch_failed" >&2 ;;
 esac
 exit "$native_status"
 '''

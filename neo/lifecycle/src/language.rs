@@ -49,8 +49,6 @@ pub(crate) struct English {
     pub(crate) operation_stopped_no_pair: String,
     pub(crate) operation_stopped_pair: String,
     pub(crate) cleanup_unknown: String,
-    pub(crate) previous_missing: String,
-    pub(crate) previous_unchecked: String,
     pub(crate) nix_cache_configuration: String,
     pub(crate) nix_missing_client: String,
     pub(crate) nix_unproved_client: String,
@@ -91,4 +89,7 @@ pub(crate) struct ErrorCopy {
     pub(crate) no_previous_pair: String,
     pub(crate) verification: String,
     pub(crate) activation_recovery: String,
+    pub(crate) release_selection: String,
+    pub(crate) release_download: String,
+    pub(crate) release_verification: String,
 }

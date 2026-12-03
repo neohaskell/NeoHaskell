@@ -111,15 +111,15 @@ printf 200
         report = self.report()
         self.assertEqual(report["error"], "native_failed")
         self.assertEqual(report["recovery"], "inspect_installer_result")
-        self.assertEqual(result.stderr.count(b"Diagnostic report saved at"), 1)
-        self.assertEqual(result.stderr.count(MESSAGES["bootstrap_report_saved"].encode()), 1)
-        self.assertNotEqual(MESSAGES["bootstrap_report_saved"], "Diagnostic report saved at ")
+        self.assertNotIn(b"installer-download.json", result.stderr)
+        self.assertNotIn(b"neohaskell-diagnostics", result.stderr)
+        self.assertNotIn(b"report could not be saved", result.stderr.lower())
 
     def test_silent_native_failure_retains_download_evidence(self):
         result = self.run_bootstrap(self.installer(message=""))
         self.assertEqual(result.returncode, 1)
         self.assertEqual(self.report()["error"], "native_failed")
-        self.assertIn(MESSAGES["bootstrap_report_saved"].encode(), result.stderr)
+        self.assertNotIn(b"installer-download.json", result.stderr)
 
     def test_success_forwards_consent_and_requested_version_through_piped_shell(self):
         result = self.run_bootstrap(self.installer(status=0, message=""), ("--yes", "--plain", "--version", VERSION))
@@ -130,7 +130,7 @@ printf 200
         report = self.report()
         self.assertEqual(report["recovery"], "none")
         self.assertEqual(report["error"], "none")
-        self.assertNotIn(MESSAGES["bootstrap_report_saved"].encode(), result.stderr)
+        self.assertNotIn(b"installer-download.json", result.stderr)
 
     def test_cancelled_native_result_is_not_replaced_with_retry_advice(self):
         result = self.run_bootstrap(self.installer(status=130, message="Installation cancelled."))
@@ -146,7 +146,7 @@ printf 200
         self.assertEqual(report["error"], "download_failed")
         self.assertEqual(report["attempts"]["locator"], 1)
         self.assertNotIn("native_start_attempted", report["completed_steps"])
-        self.assertIn(MESSAGES["bootstrap_download"].encode(), result.stderr)
+        self.assertIn(b"FAILED: " + MESSAGES["bootstrap_download"].encode(), result.stderr)
 
     def test_checksum_mismatch_never_executes_native_payload(self):
         script = self.installer()
@@ -184,7 +184,7 @@ printf 200
         self.assertEqual(report["exit"], native_status)
         self.assertEqual(report["recovery"], "inspect_download_cleanup" if native_status == 0 else "inspect_installer_result")
         self.assertEqual(result.stderr.count(MESSAGES["bootstrap_cleanup_failed"].encode()), 1)
-        self.assertIn(MESSAGES["bootstrap_report_saved"].encode(), result.stderr)
+        self.assertNotIn(b"installer-download.json", result.stderr)
 
     def test_cleanup_failure_preserves_successful_installer_result(self):
         self.check_download_cleanup_failure(0)
@@ -286,8 +286,42 @@ printf 'Consent received.\\n'
         self.assertEqual(result.returncode, 1)
         self.assertFalse(self.arguments.exists())
         self.assertFalse((self.state / "neohaskell-diagnostics").exists())
-        self.assertIn(MESSAGES["bootstrap_download"].encode(), result.stderr)
-        self.assertIn(MESSAGES["bootstrap_report_unavailable"].encode(), result.stderr)
+        self.assertIn(b"FAILED: " + MESSAGES["bootstrap_download"].encode(), result.stderr)
+        self.assertNotIn(b"report could not be saved", result.stderr.lower())
+
+    def test_latest_bootstrap_report_replaces_the_prior_report_at_a_stable_path(self):
+        first = self.run_bootstrap(self.installer(), FIXTURE_DOWNLOAD_FAILURE="yes")
+        self.assertEqual(first.returncode, 1)
+        report_path = self.state / "neohaskell-diagnostics" / "installer-download.json"
+        self.assertTrue(report_path.is_file())
+        self.assertEqual(json.loads(report_path.read_bytes())["report"]["error"], "download_failed")
+
+        second = self.run_bootstrap(self.installer(status=0, message=""))
+        self.assertEqual(second.returncode, 0, second.stderr.decode())
+        self.assertEqual(list((self.state / "neohaskell-diagnostics").glob("*.json")), [report_path])
+        self.assertEqual(json.loads(report_path.read_bytes())["report"]["error"], "none")
+        self.assertEqual(report_path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(report_path.stat().st_nlink, 1)
+
+    def test_bootstrap_preserves_the_native_install_report(self):
+        directory = self.state / "neohaskell-diagnostics"
+        directory.mkdir(mode=0o700)
+        install_path = directory / "install.json"
+        report_id = "a" * 32
+        created = int(time.time() * 1000)
+        payload = (
+            f'{{"schema":1,"id":"{report_id}","created_ms":{created},\n'
+            '"report":{}}\n'
+        ).encode()
+        install_path.write_bytes(payload.ljust(1024, b" "))
+        install_path.chmod(0o600)
+
+        result = self.run_bootstrap(self.installer(status=0, message=""))
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual(install_path.read_bytes(), payload.ljust(1024, b" "))
+        download_path = directory / "installer-download.json"
+        self.assertEqual(json.loads(download_path.read_bytes())["report"]["error"], "none")
+        self.assertEqual(len(list(directory.glob("*.json"))), 2)
 
     def test_generated_bootstrap_stays_within_windows_transport_bound(self):
         script = self.installer()

@@ -152,6 +152,9 @@ fn installer_refuses_path_commands_without_invoking_them_or_checking_nix() {
             .unwrap();
         assert_eq!(output.status.code(), Some(1));
         let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.starts_with("FAILED: "), "{stderr}");
+        assert!(!stderr.contains("Installation report saved at"), "{stderr}");
+        assert!(!stderr.contains("report could not be saved"), "{stderr}");
         assert!(
             stderr.contains(&format!(
                 "An existing command blocks setup of {command} at {executable:?}."
@@ -201,6 +204,7 @@ fn existing_standalone_commands_are_preserved_and_identified() {
         assert_eq!(std::fs::read(&path).unwrap(), b"standalone installation");
         assert!(!home.join(".local/state/neohaskell/active").exists());
         let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.starts_with("FAILED: "), "{stderr}");
         assert!(stderr.contains(path.to_str().unwrap()), "{stderr}");
         assert!(stderr.contains("existing command"), "{stderr}");
         let reports = std::fs::read_dir(home.join(".local/state/neohaskell-diagnostics")).unwrap();
