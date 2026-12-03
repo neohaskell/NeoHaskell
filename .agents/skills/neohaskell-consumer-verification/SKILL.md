@@ -105,6 +105,16 @@ host or a Linux Actions runner at the same PR head if local capacity is
 insufficient. A script self-test or a 4 GiB Docker out-of-memory termination
 does not establish the generated-project result or waive the required gate.
 
+
+## Sealed Rust dependencies
+
+Run `./.agents/skills/neohaskell-consumer-verification/scripts/check-neo-rust-deps`
+with Python 3.11 or later from a committed checkout on a supported native host.
+The script checks donor and final derivation identities, compares the locked
+Cargo graphs, and checks the sealed build logs, negative lock fixture and
+installed output. Use `--identity-only` to compare derivations without building.
+The native check needs logs from a local build of both Nix packages.
+
 ## Embedded IDE bundle
 
 Run the fixture self-test or the full lockfile rebuild:

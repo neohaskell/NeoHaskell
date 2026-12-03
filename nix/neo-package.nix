@@ -36,6 +36,9 @@
 , nix
 , bash
 , python3
+, runCommand
+, zstd
+, cargoArtifactHooks ? null
 , command ? "neo"
 }:
 
@@ -75,9 +78,184 @@ let
         ".git"
       ]);
   };
+  extraRegistries."https://github.com/rust-lang/crates.io-index" = "https://static.crates.io/crates";
+
+  # The donor must survive product version bumps without changing Cargo resolution.
+  lifecycleToml = lib.importTOML ../neo/lifecycle/Cargo.toml;
+  members = {
+    neo = {
+      manifest = cargoToml;
+      placeholderVersion = "0.0.0-neo-deps";
+      packageFields = { };
+      targetFields = { };
+    };
+    neo-lifecycle = {
+      manifest = lifecycleToml;
+      placeholderVersion = "0.0.0-lifecycle-deps";
+      packageFields = { build = "build.rs"; };
+      targetFields = {
+        lib.path = "src/lib.rs";
+        bin = [{ name = "neo-installer"; path = "src/bin/neo-installer.rs"; }];
+      };
+    };
+  };
+  select = keys: set: lib.getAttrs (lib.intersectLists keys (builtins.attrNames set)) set;
+  hasOnly = keys: set: lib.all (key: builtins.elem key keys) (builtins.attrNames set);
+  require = description: condition:
+    lib.assertMsg condition "Unsupported Cargo dependency projection: ${description}";
+  dependencyKinds = [ "dependencies" "build-dependencies" "dev-dependencies" ];
+  dependencyFields = [ "version" "features" "optional" "default-features" "package" ];
+  validateDependencies = allowLifecycle: sections:
+    lib.all (kind: lib.all (name:
+      let entry = sections.${kind}.${name}; in
+      if builtins.hasAttr name members then
+        allowLifecycle && kind == "dependencies" && name == "neo-lifecycle" && entry == { path = "lifecycle"; }
+      else
+        builtins.isString entry || (builtins.isAttrs entry && hasOnly dependencyFields entry
+          && !(builtins.hasAttr (entry.package or name) members))
+    ) (builtins.attrNames sections.${kind})) (builtins.attrNames sections);
+  validateProfiles = profiles:
+    lib.all (profile: lib.all (selector: builtins.match "[[:alnum:]_-]+|[*]" selector != null)
+      (builtins.attrNames (profile.package or { }))) (builtins.attrValues profiles);
+  projectManifest = name: member:
+    let
+      inherit (member) manifest packageFields targetFields placeholderVersion;
+      package = manifest.package;
+      root = name == "neo";
+      workspaceShape = { members = [ "lifecycle" ]; default-members = [ "." ]; };
+      sections = select dependencyKinds manifest;
+      targets = manifest.target or { };
+    in
+    assert require "manifest fields for ${name}" (hasOnly
+      (dependencyKinds ++ [ "package" "target" "features" "profile" ]
+        ++ lib.optionals root [ "workspace" ] ++ builtins.attrNames targetFields) manifest);
+    assert require "package fields for ${name}" (
+      package.name == name && !(builtins.elem package.version (lib.mapAttrsToList (_: value: value.placeholderVersion) members))
+      && hasOnly ([ "name" "version" "edition" "rust-version" "publish" ] ++ builtins.attrNames packageFields) package
+      && select (builtins.attrNames packageFields) package == packageFields);
+    assert require "target definitions for ${name}" (select (builtins.attrNames targetFields) manifest == targetFields);
+    assert require "workspace membership" (!root || (
+      hasOnly [ "members" "default-members" "resolver" ] manifest.workspace
+      && select (builtins.attrNames workspaceShape) manifest.workspace == workspaceShape));
+    assert require "dependency sources for ${name}" (validateDependencies root sections
+      && (!root || (sections.dependencies.neo-lifecycle or null) == { path = "lifecycle"; })
+      && lib.all (target: hasOnly dependencyKinds target && validateDependencies false target) (builtins.attrValues targets));
+    assert require "qualified profile package selector for ${name}" (validateProfiles (manifest.profile or { }));
+    manifest // { package = package // { version = placeholderVersion; }; };
+
+  lock = lib.importTOML ../neo/Cargo.lock;
+  localPackages = builtins.filter (entry: !(entry ? source)) lock.package;
+  externalPackages = builtins.filter (entry: entry ? source) lock.package;
+  packageId = entry: "${entry.name}-${entry.version}";
+  validEdge = edge:
+    builtins.isString edge && lib.all (name: !(lib.hasPrefix "${name} " edge)) (builtins.attrNames members);
+  validateLock =
+    require "Cargo.lock format" (builtins.attrNames lock == [ "package" "version" ] && lock.version == 4)
+    && require "Cargo.lock local package inventory" (
+      lib.sort builtins.lessThan (map (entry: entry.name) localPackages) == builtins.attrNames members
+      && lib.all (entry: hasOnly [ "name" "version" "dependencies" ] entry
+        && entry.version == members.${entry.name}.manifest.package.version) localPackages)
+    && require "registry package inventory" (
+      lib.all (entry: hasOnly [ "name" "version" "source" "checksum" "dependencies" ] entry
+        && entry.source == "registry+https://github.com/rust-lang/crates.io-index"
+        && builtins.match "[0-9a-f]{64}" entry.checksum != null
+        && builtins.match "[[:alnum:]_+.-]+" (packageId entry) != null
+        && !(builtins.hasAttr entry.name members)) externalPackages
+      && lib.length (lib.unique (map packageId externalPackages)) == lib.length externalPackages)
+    && require "qualified local lockfile dependency" (lib.all (entry:
+      lib.all validEdge (entry.dependencies or [ ])) lock.package);
+
+  renderValue = value:
+    if builtins.isAttrs value then "{ ${renderEntries ", " value} }"
+    else if builtins.isList value then "[${lib.concatMapStringsSep ", " renderValue value}]"
+    else if builtins.isString value || builtins.isInt value || builtins.isBool value then builtins.toJSON value
+    else throw "Unsupported value in Cargo dependency projection";
+  renderEntries = separator: attrs: lib.concatStringsSep separator (lib.mapAttrsToList
+    (key: value: "${builtins.toJSON key} = ${renderValue value}") attrs);
+  renderManifest = manifest: checkedToml manifest (renderEntries "\n" manifest + "\n");
+  renderLock = entries: checkedToml { version = 4; package = entries; } (
+    "version = 4\n" + lib.concatMapStrings (entry: "\n[[package]]\n" + renderEntries "\n" entry + "\n") entries);
+  checkedToml = expected: rendered:
+    assert require "TOML round trip or source context" (!builtins.hasContext rendered && builtins.fromTOML rendered == expected);
+    rendered;
+
+  dummyLock = assert validateLock; builtins.toFile "Cargo.lock" (renderLock (map (entry:
+    if entry ? source then entry else entry // { version = members.${entry.name}.placeholderVersion; }
+  ) lock.package));
+  vendorLinks = assert validateLock; rustPlatform.importCargoLock {
+    lockFileContents = renderLock externalPackages;
+    inherit extraRegistries;
+  };
+  vendor = runCommand "neo-external-cargo-vendor" { } ''
+    mkdir "$out"
+    cp -RL ${vendorLinks}/*/ "$out/"
+  '';
+  lockEnvelope = lockFile: runCommand "neo-cargo-lock-envelope" { } ''
+    mkdir -p "$out/.cargo"
+    cp ${lockFile} "$out/Cargo.lock"
+    cat > "$out/.cargo/config.toml" <<'CONFIG'
+    [source.crates-io]
+    replace-with = "vendored-sources"
+
+    [source.vendored-sources]
+    directory = "${vendor}"
+    CONFIG
+  '';
+
+  dummySource =
+    assert require "implicit binary, library, build script or Cargo config" (
+      !lib.any builtins.pathExists [ ../neo/src/lib.rs ../neo/src/bin ../neo/build.rs
+        ../neo/lifecycle/src/main.rs ../neo/.cargo ../neo/lifecycle/.cargo ]
+      && builtins.attrNames (builtins.readDir ../neo/lifecycle/src/bin) == [ "neo-installer.rs" ]);
+    let
+      manifest = name: builtins.toFile "Cargo.toml" (renderManifest (projectManifest name members.${name}));
+    in runCommand "neo-dependency-workspace" { } ''
+      mkdir -p "$out/src" "$out/lifecycle/src/bin"
+      cp ${manifest "neo"} "$out/Cargo.toml"
+      cp ${manifest "neo-lifecycle"} "$out/lifecycle/Cargo.toml"
+      cp ${dummyLock} "$out/Cargo.lock"
+      for main in src/main.rs lifecycle/build.rs lifecycle/src/bin/neo-installer.rs; do
+        printf 'fn main() {}\n' > "$out/$main"
+      done
+      touch "$out/lifecycle/src/lib.rs"
+    '';
+  donorEnvelope = lockEnvelope dummyLock;
+  releaseEnvelope = lockEnvelope ../neo/Cargo.lock;
+  cargoLane = old: {
+    preConfigure = "";
+    NIX_RUSTFLAGS = lib.concatStringsSep " " (lib.filter (flag: flag != "") [
+      (old.NIX_RUSTFLAGS or "") "--remap-path-prefix=${vendor}=/cargo-vendor"
+    ]);
+  };
+  withArtifactReuse = package:
+    let
+      rustDeps = package.overrideAttrs (old: cargoLane old // {
+        pname = "neo-rust-deps";
+        version = "1";
+        src = dummySource;
+        cargoDeps = donorEnvelope;
+        nativeBuildInputs = old.nativeBuildInputs ++ [ cargoArtifactHooks.installCargoArtifactsHook zstd ];
+        cargoTestFlags = old.cargoTestFlags ++ [ "--no-run" ];
+        preCheck = "";
+        installPhase = ''
+          runHook preInstall
+          runHook postInstall
+        '';
+        postInstall = "";
+        doInstallCargoArtifacts = true;
+      });
+    in package.overrideAttrs (old: cargoLane old // {
+      cargoDeps = releaseEnvelope;
+      cargoArtifacts = rustDeps;
+      nativeBuildInputs = old.nativeBuildInputs ++ [ cargoArtifactHooks.inheritCargoArtifactsHook zstd ];
+      disallowedReferences = [ vendor rustDeps releaseEnvelope donorEnvelope dummySource ];
+      passthru = (old.passthru or { }) // { inherit rustDeps; };
+    });
 in
 assert builtins.elem command [ "neo" "neo-installer" ];
-rustPlatform.buildRustPackage {
+(if isInstaller || cargoArtifactHooks == null || stdenv.buildPlatform != stdenv.hostPlatform
+  then lib.id
+  else withArtifactReuse) (rustPlatform.buildRustPackage {
   pname = command;
   version = cargoToml.package.version;
   inherit src;
@@ -89,8 +267,7 @@ rustPlatform.buildRustPackage {
     # endpoint, which can reject unauthenticated fixed-output fetches with 403.
     # Override that registry's download base with crates.io's canonical static
     # host; importCargoLock keeps verifying every tarball against Cargo.lock.
-    extraRegistries."https://github.com/rust-lang/crates.io-index" =
-      "https://static.crates.io/crates";
+    inherit extraRegistries;
   };
 
   # importCargoLock emits an extra Cargo source stanza for every override. Since
@@ -185,4 +362,4 @@ rustPlatform.buildRustPackage {
     mainProgram = command;
     license = lib.licenses.mit;
   };
-}
+})
