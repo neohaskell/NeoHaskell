@@ -253,7 +253,7 @@ fn run_request(
     let (request, consent, executor) = match parse_execution(arguments, executor) {
         Ok(invocation) => invocation,
         Err(()) => {
-            eprintln!("{}", english.invalid_request);
+            print_failure(&english.invalid_request);
             return diagnostics::InvocationResult {
                 exit: Exit { code: 2 },
                 outcome: diagnostics::DiagnosticOutcome::InvalidRequest,
@@ -273,7 +273,7 @@ fn run_request(
         match &report.operation {
             Ok(installation::RunOutcome::Complete(_)) => println!("{}", english.uninstall_complete),
             Err(_) | Ok(installation::RunOutcome::Stopped(_)) => {
-                eprintln!("{}", english.uninstall_pending)
+                print_failure(&english.uninstall_pending)
             }
             _ => {}
         }
@@ -287,6 +287,7 @@ fn run_request(
 
 #[cfg(unix)]
 fn format_report(report: installation::DriveReport) -> Exit {
+    let operation_complete = matches!(&report.operation, Ok(installation::RunOutcome::Complete(_)));
     let cleanup_reported = matches!(
         report.operation,
         Err(installation::TransactionError::CleanupUnknown)
@@ -297,21 +298,26 @@ fn format_report(report: installation::DriveReport) -> Exit {
         if cleanup_reported && matches!(failure, installation::CleanupFailure::BackgroundWork) {
             continue;
         }
-        eprintln!(
-            "{}",
-            match failure {
-                installation::CleanupFailure::BackgroundWork => &english.cleanup_unknown,
-                installation::CleanupFailure::SignalHandlers => &english.errors.signal_cleanup,
-            }
-        );
+        print_failure(match failure {
+            installation::CleanupFailure::BackgroundWork => &english.cleanup_unknown,
+            installation::CleanupFailure::SignalHandlers => &english.errors.signal_cleanup,
+        });
     }
     if let Some(failure) = report.presentation {
-        eprintln!(
-            "{}",
-            english.dashboard.presentation_errors[failure.primary as usize]
-        );
+        let message = &english.dashboard.presentation_errors[failure.primary as usize];
+        if failure.primary == installation::PresentationFailureKind::Restore {
+            print_warning(message);
+        } else {
+            print_failure(message);
+        }
         if !failure.restored && failure.primary != installation::PresentationFailureKind::Restore {
-            eprintln!("{}", english.dashboard.restoration_failed);
+            print_warning(&english.dashboard.restoration_failed);
+        }
+        if failure.primary == installation::PresentationFailureKind::Restore
+            && operation_complete
+            && report.cleanup.is_empty()
+        {
+            return exit;
         }
         return Exit { code: 1 };
     }
@@ -319,6 +325,45 @@ fn format_report(report: installation::DriveReport) -> Exit {
         exit
     } else {
         Exit { code: 1 }
+    }
+}
+
+#[cfg(unix)]
+fn print_failure(message: &str) {
+    eprintln!("FAILED: {message}");
+}
+
+#[cfg(unix)]
+fn print_warning(message: &str) {
+    eprintln!("WARNING: {message}");
+}
+
+#[cfg(unix)]
+fn verification_message(reason: &str) -> &'static str {
+    let copy = english();
+    match reason {
+        "exact candidate selection" | "complete candidate selection" => {
+            &copy.errors.release_selection
+        }
+        "release transport" | "pinned candidate download" | "pinned metadata download" => {
+            &copy.errors.release_download
+        }
+        "offline snapshot missing" | "offline metadata missing" | "offline executor authorization missing" => {
+            &copy.errors.release_local_missing
+        }
+        "release metadata verification"
+        | "snapshot core"
+        | "snapshot identity"
+        | "snapshot file identity"
+        | "snapshot file size"
+        | "complete snapshot"
+        | "candidate system"
+        | "candidate dependency order"
+        | "candidate pair"
+        | "candidate contents check"
+        | "declared cache"
+        | "frozen cache signature" => &copy.errors.release_verification,
+        _ => &copy.errors.verification,
     }
 }
 
@@ -333,18 +378,11 @@ fn format_result(result: Result<installation::RunOutcome, installation::Transact
                     .operation_complete
                     .replace("{version}", &outcome.version)
             );
+            if outcome.previous_missing {
+                print_warning(&english.previous_missing);
+            }
             if outcome.open_new_shell {
                 println!("{}", english.open_new_shell);
-            }
-            if outcome.has_previous {
-                println!(
-                    "{}",
-                    if outcome.previous_missing {
-                        &english.previous_missing
-                    } else {
-                        &english.previous_unchecked
-                    }
-                );
             }
             Exit { code: 0 }
         }
@@ -385,32 +423,31 @@ fn format_result(result: Result<installation::RunOutcome, installation::Transact
             Exit { code: 2 }
         }
         Err(installation::TransactionError::ShellUnsupported) => {
-            eprintln!("{}", english.shell_unsupported);
+            print_failure(&english.shell_unsupported);
             Exit { code: 1 }
         }
         Err(installation::TransactionError::ShellZdotdirUnsupported) => {
-            eprintln!("{}", english.shell_zdotdir_unsupported);
+            print_failure(&english.shell_zdotdir_unsupported);
             Exit { code: 1 }
         }
         Err(installation::TransactionError::ShellVerificationFailed) => {
-            eprintln!("{}", english.shell_verification_failed);
+            print_failure(&english.shell_verification_failed);
             Exit { code: 1 }
         }
         Err(installation::TransactionError::CleanupUnknown) => {
-            eprintln!("{}", english.cleanup_unknown);
+            print_failure(&english.cleanup_unknown);
             Exit { code: 1 }
         }
         Err(installation::TransactionError::NixPolicyRecoveryPending) => {
-            eprintln!("{}", english.nix_policy_recovery_pending);
+            print_failure(&english.nix_policy_recovery_pending);
             Exit { code: 1 }
         }
         Err(installation::TransactionError::CommandPathConflict { command, path }) => {
-            eprintln!(
-                "{}",
-                english
+            print_failure(
+                &english
                     .command_path_conflict
                     .replace("{command}", command.name())
-                    .replace("{path}", &format!("{path:?}"))
+                    .replace("{path}", &format!("{path:?}")),
             );
             Exit { code: 1 }
         }
@@ -424,7 +461,7 @@ fn format_result(result: Result<installation::RunOutcome, installation::Transact
                 NixBlock::DaemonMismatch => &english.nix_daemon_mismatch,
                 NixBlock::PairAcquisition => &english.nix_pair_acquisition,
             };
-            eprintln!("{message}");
+            print_failure(message);
             Exit { code: 1 }
         }
         Err(installation::TransactionError::ReleaseAcquisition {
@@ -432,26 +469,26 @@ fn format_result(result: Result<installation::RunOutcome, installation::Transact
             pair,
             toolchain,
         }) => {
-            eprintln!(
+            print_failure(&format!(
                 "Could not acquire the prebuilt NeoHaskell release for {system}. The CLI pair is {pair}. The toolchain is {toolchain}. Check access to the release caches and retry."
-            );
+            ));
             Exit { code: 1 }
         }
         Err(installation::TransactionError::StorePathRecovery { path, step }) => {
-            eprintln!(
+            print_failure(&format!(
                 "Could not {step} for {path}. The current release stays selected. Check access to the release cache and the Nix store, then run neo update again."
-            );
+            ));
             Exit { code: 1 }
         }
         Err(installation::TransactionError::StoreRepairAuthorization) => {
-            eprintln!(
-                "Could not get administrator authorization to repair the shared Nix store. The current release stays selected. Run neo update in a terminal and authorize the repair when prompted."
+            print_failure(
+                "Could not get administrator authorization to repair the shared Nix store. The current release stays selected. Run neo update in a terminal and authorize the repair when prompted.",
             );
             Exit { code: 1 }
         }
         Err(installation::TransactionError::ActivationRecoveryFailed { primary, recovery }) => {
             format_result(Err(*primary));
-            eprintln!("{}", english.errors.activation_recovery);
+            print_failure(&english.errors.activation_recovery);
             format_result(Err(*recovery));
             Exit { code: 1 }
         }
@@ -468,10 +505,10 @@ fn format_result(result: Result<installation::RunOutcome, installation::Transact
                 E::ForeignActiveTarget => &english.errors.foreign_active_target,
                 E::NoInstallation => &english.errors.no_installation,
                 E::NoPreviousPair => &english.errors.no_previous_pair,
-                E::Verification(_) => &english.errors.verification,
+                E::Verification(reason) => verification_message(reason),
                 _ => &english.operation_failed,
             };
-            eprintln!("{message}");
+            print_failure(message);
             Exit { code: 1 }
         }
     }
@@ -598,7 +635,7 @@ pub fn run() -> Exit {
                     return run_request(&arguments, installation::Executor::NativeInstaller);
                 }
                 NativeRoute::Unknown => {
-                    eprintln!("{}", english.invalid_arguments);
+                    print_failure(&english.invalid_arguments);
                     (2, DiagnosticOutcome::InvalidArguments)
                 }
             };

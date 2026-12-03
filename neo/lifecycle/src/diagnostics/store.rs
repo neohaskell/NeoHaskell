@@ -17,6 +17,8 @@ const MAX_ENTRIES: usize = CAP as usize / MIN_RECORD + 2;
 const RETENTION_MS: u64 = 604_800_000;
 const STAGE: &str = ".pending-v1";
 const LOCK: &str = "lock";
+const INSTALL_REPORT: &str = "install.json";
+const BOOTSTRAP_REPORT: &str = "installer-download.json";
 const LOCK_WAIT: Duration = Duration::from_millis(100);
 
 type Result<T> = std::result::Result<T, ()>;
@@ -181,22 +183,24 @@ impl Store {
                 stage = Some(identity(&file)?);
                 continue;
             }
-            if !bytes.starts_with(b"v1-") {
+            let stable = bytes == INSTALL_REPORT.as_bytes()
+                || bytes == BOOTSTRAP_REPORT.as_bytes();
+            if !stable && !bytes.starts_with(b"v1-") {
                 continue;
             }
             let name = name.to_str().ok_or(())?.to_owned();
-            let (created, id) = parse_name(&name)?;
             let mut file = open_at(&self.directory, &name, libc::O_RDONLY, 0).map_err(|_| ())?;
             private_file(&file)?;
             let size = file.metadata().map_err(|_| ())?.len();
             if !(MIN_RECORD as u64..=MAX_RECORD as u64).contains(&size) {
                 return Err(());
             }
-            let header = header(&id, created);
-            let mut actual = vec![0; header.len()];
-            file.read_exact(&mut actual).map_err(|_| ())?;
-            if actual != header.as_bytes() {
-                return Err(());
+            let (created, id) = read_header(&mut file)?;
+            if !stable {
+                let (name_created, name_id) = parse_name(&name)?;
+                if name_created != created || name_id != id {
+                    return Err(());
+                }
             }
             records.push(Retained {
                 name,
@@ -222,11 +226,13 @@ impl Store {
     fn prepare(&self, now: u64, replacement: Option<(&str, Identity)>) -> Result<()> {
         let (records, stage, entries) = self.inventory()?;
         if let Some((name, expected)) = replacement {
-            if !records.iter().any(|record| {
-                record.name == name
-                    && record.identity == expected
-                    && now.saturating_sub(record.created) < RETENTION_MS
-            }) {
+            let record = records
+                .iter()
+                .find(|record| record.name == name && record.identity == expected)
+                .ok_or(())?;
+            if name.starts_with("v1-")
+                && now.saturating_sub(record.created) >= RETENTION_MS
+            {
                 return Err(());
             }
         }
@@ -267,21 +273,34 @@ impl Store {
 
     fn begin(self, report: &Report) -> Result<OpenRecord> {
         let created = report.started_at_ms();
+        let stable = report.invocation.is_install();
         let mut random = [0u8; 16];
         SystemRandom::new().fill(&mut random).map_err(|_| ())?;
         let id = random
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
-        let name = format!("v1-{created:016x}-{id}.json");
+        let name = if stable {
+            INSTALL_REPORT.to_owned()
+        } else {
+            format!("v1-{created:016x}-{id}.json")
+        };
         let bytes = encode(report, &id)?;
         let lock = self.lock()?;
-        self.prepare(now_ms()?, None)?;
-        match open_at(&self.directory, &name, libc::O_RDONLY, 0) {
-            Err(error) if error.raw_os_error() == Some(libc::ENOENT) => {}
-            _ => return Err(()),
-        }
-        let identity = self.publish(&name, &bytes, None)?;
+        let replacement = if stable {
+            self.inventory()?
+                .0
+                .into_iter()
+                .find(|record| record.name == name)
+                .map(|record| record.identity)
+        } else {
+            None
+        };
+        self.prepare(
+            now_ms()?,
+            replacement.map(|identity| (name.as_str(), identity)),
+        )?;
+        let identity = self.publish(&name, &bytes, replacement)?;
         drop(lock);
         Ok(OpenRecord {
             store: self,
@@ -313,6 +332,11 @@ impl Store {
         self.matches(STAGE, stage_identity)?;
         if let Some(expected) = replacement {
             self.matches(name, expected)?;
+        } else {
+            match open_at(&self.directory, name, libc::O_RDONLY, 0) {
+                Err(error) if error.raw_os_error() == Some(libc::ENOENT) => {}
+                _ => return Err(()),
+            }
         }
         let source = CString::new(STAGE).map_err(|_| ())?;
         let target = CString::new(name).map_err(|_| ())?;
@@ -358,6 +382,13 @@ impl OpenRecord {
         }
         let bytes = encode(report, &self.id)?;
         let _lock = self.store.lock()?;
+        let mut current = open_at(&self.store.directory, &self.name, libc::O_RDONLY, 0)
+            .map_err(|_| ())?;
+        private_file(&current)?;
+        let (created, id) = read_header(&mut current)?;
+        if identity(&current)? != self.identity || created != self.created || id != self.id {
+            return Err(());
+        }
         self.store
             .prepare(now_ms()?, Some((&self.name, self.identity)))?;
         self.store
@@ -368,6 +399,34 @@ impl OpenRecord {
 
 fn header(id: &str, created: u64) -> String {
     format!("{{\"schema\":1,\"id\":\"{id}\",\"created_ms\":{created},\n")
+}
+
+fn read_header(file: &mut File) -> Result<(u64, String)> {
+    let mut prefix = Vec::new();
+    file.take(128)
+        .read_to_end(&mut prefix)
+        .map_err(|_| ())?;
+    let end = prefix.iter().position(|byte| *byte == b'\n').ok_or(())?;
+    let line = std::str::from_utf8(&prefix[..=end]).map_err(|_| ())?;
+    let fields = line
+        .strip_prefix("{\"schema\":1,\"id\":\"")
+        .and_then(|value| value.strip_suffix(",\n"))
+        .ok_or(())?;
+    let (id, created) = fields
+        .split_once("\",\"created_ms\":")
+        .ok_or(())?;
+    if id.len() != 32
+        || !id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err(());
+    }
+    let created_ms = created.parse::<u64>().map_err(|_| ())?;
+    if created_ms.to_string() != created {
+        return Err(());
+    }
+    Ok((created_ms, id.to_owned()))
 }
 
 fn encode(report: &Report, id: &str) -> Result<Vec<u8>> {
@@ -690,7 +749,7 @@ fn exit_at_cut(point: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::diagnostics::{Invocation, NativeRoute};
+    use crate::diagnostics::{Invocation, NativeRoute, RequestRoute};
     use std::fs;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
@@ -702,7 +761,10 @@ mod tests {
     }
 
     fn started(created: u64) -> Report {
-        Report::started(Invocation::Native(NativeRoute::Help), created)
+        Report::started(
+            Invocation::Native(NativeRoute::Operation(RequestRoute::Install)),
+            created,
+        )
     }
 
     fn seed(store: &Store, created: u64, serial: u64, size: usize) -> String {
@@ -746,6 +808,7 @@ mod tests {
         let report = started(now_ms().unwrap());
         let open = store.begin(&report).unwrap();
         let name = open.name.clone();
+        assert_eq!(name, INSTALL_REPORT);
         let identity = open.identity;
         let path = open.finish(&report).unwrap();
         assert_eq!(path.file_name().unwrap(), name.as_str());
@@ -926,6 +989,22 @@ mod tests {
     }
 
     #[test]
+    fn finish_does_not_replace_a_different_run_header_at_the_same_inode() {
+        let (_temporary, store) = setup();
+        let report = started(now_ms().unwrap());
+        let open = store.begin(&report).unwrap();
+        let path = open.store.path.join(&open.name);
+        let expected_identity = open.identity;
+        let other_id = "f".repeat(32);
+        fs::write(&path, encode(&report, &other_id).unwrap()).unwrap();
+
+        assert!(identity(&File::open(&path).unwrap()).unwrap() == expected_identity);
+        assert_eq!(read_header(&mut File::open(&path).unwrap()).unwrap().1, other_id);
+        assert!(open.finish(&report).is_err());
+        assert_eq!(read_header(&mut File::open(&path).unwrap()).unwrap().1, other_id);
+    }
+
+    #[test]
     fn uninstall_clears_owned_reports_and_staging_but_preserves_exports() {
         let (_temporary, store) = setup();
         let other = Store::open(store.path.parent().unwrap()).unwrap();
@@ -1087,7 +1166,7 @@ mod tests {
             let report = started(now_ms().unwrap());
             store.begin(&report).unwrap();
             let store = Store::open(&base).unwrap();
-            assert_eq!(store.inventory().unwrap().0.len(), records.len() + 1);
+            assert_eq!(store.inventory().unwrap().0.len(), 1);
             assert!(!store.path.join(STAGE).exists());
         }
     }

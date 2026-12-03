@@ -184,7 +184,12 @@ fn terminal_owner_fixture() {
             "rollback" => Request::Rollback,
             _ => panic!("unsupported signed owner scenario"),
         };
-        super::super::coordinator::dashboard_owned_fixture(layout, request)
+        let executor = scenario["bootstrap_locator"]
+            .as_str()
+            .map(|value| super::super::runtime::CandidateLocator::parse(value).unwrap())
+            .map(super::super::runtime::Executor::Bootstrap)
+            .unwrap_or(super::super::runtime::Executor::NativeInstaller);
+        super::super::coordinator::dashboard_owned_fixture(layout, request, executor)
     } else {
         Coordinator::new(
             Request::RecoverOnly,
@@ -1078,6 +1083,9 @@ mod report_tests {
             "cleanup_failure",
             "cleanup_success",
             "cleanup_unknown",
+            "verification_selection",
+            "verification_download",
+            "verification_check",
         ] {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
@@ -1089,7 +1097,11 @@ mod report_tests {
                 .env("NEO_REPORT_TEST", mode)
                 .output()
                 .unwrap();
-            assert_eq!(output.status.code(), Some(1));
+            assert_eq!(
+                output.status.code(),
+                Some(if mode == "success" { 0 } else { 1 }),
+                "{mode}"
+            );
             let stderr = String::from_utf8(output.stderr).unwrap();
             let stdout = String::from_utf8(output.stdout).unwrap();
             let record = stdout
@@ -1117,15 +1129,49 @@ mod report_tests {
                 );
             }
             if mode == "success" || mode == "cleanup_success" {
-                assert!(stdout.contains("NeoHaskell 9.8.7 is active."), "{stdout}");
+                assert!(
+                    stdout.contains("SUCCESS: NeoHaskell 9.8.7 is active."),
+                    "{stdout}"
+                );
+                assert_eq!(
+                    stderr.contains("WARNING: Rollback is unavailable"),
+                    mode == "cleanup_success"
+                );
+                assert!(!stdout.contains("saved for rollback"), "{stdout}");
+                assert!(!stdout.contains("have not been checked"), "{stdout}");
             } else if mode == "cleanup_unknown" {
                 assert_eq!(
                     stderr.matches("background work stopped").count(),
                     1,
                     "{stderr}"
                 );
+            } else if mode == "verification_selection" {
+                assert!(
+                    stderr.contains(
+                        "FAILED: The installer could not select a complete NeoHaskell release."
+                    ),
+                    "{stderr}"
+                );
+                assert!(!stderr.contains("complete candidate selection"), "{stderr}");
+            } else if mode == "verification_download" {
+                assert!(
+                    stderr.contains(
+                        "FAILED: The installer could not download NeoHaskell release information or files."
+                    ),
+                    "{stderr}"
+                );
+                assert!(!stderr.contains("pinned candidate download"), "{stderr}");
+            } else if mode == "verification_check" {
+                assert!(
+                    stderr.contains("FAILED: The selected NeoHaskell release failed verification."),
+                    "{stderr}"
+                );
+                assert!(!stderr.contains("candidate contents check"), "{stderr}");
             } else {
-                assert!(stderr.contains("existing command"), "{stderr}");
+                assert!(
+                    stderr.contains("FAILED: An existing command blocks"),
+                    "{stderr}"
+                );
                 assert!(stderr.contains("/isolated/bin/neo"), "{stderr}");
                 let secondary = if mode.starts_with("cleanup_") {
                     "background work stopped"
@@ -1133,6 +1179,14 @@ mod report_tests {
                     "could not fully restore"
                 };
                 assert!(stderr.find("existing command").unwrap() < stderr.find(secondary).unwrap());
+            }
+            if !mode.starts_with("cleanup_") {
+                assert!(
+                    stderr.contains(
+                        "WARNING: The installer could not fully restore the terminal."
+                    ),
+                    "{stderr}"
+                );
             }
             if mode == "two_failures" {
                 assert!(stderr.contains("Terminal input failed"), "{stderr}");
@@ -1149,12 +1203,24 @@ mod report_tests {
                 installation::runtime::Outcome {
                     version: "9.8.7".into(),
                     open_new_shell: false,
-                    has_previous: false,
-                    previous_missing: false,
+                    has_previous: true,
+                    previous_missing: mode == "cleanup_success",
                 },
             )))
         } else if mode == "cleanup_unknown" {
             Err(installation::TransactionError::CleanupUnknown)
+        } else if mode == "verification_selection" {
+            Err(installation::TransactionError::Verification(
+                "complete candidate selection",
+            ))
+        } else if mode == "verification_download" {
+            Err(installation::TransactionError::Verification(
+                "pinned candidate download",
+            ))
+        } else if mode == "verification_check" {
+            Err(installation::TransactionError::Verification(
+                "candidate contents check",
+            ))
         } else {
             Err(installation::TransactionError::CommandPathConflict {
                 command: installation::ManagedCommand::Neo,
@@ -1187,7 +1253,10 @@ mod report_tests {
             crate::diagnostics::RequestRoute::Install,
             &report,
         );
-        println!("\n{REPORT_MARKER}{}", serde_json::to_string(&outcome).unwrap());
+        println!(
+            "\n{REPORT_MARKER}{}",
+            serde_json::to_string(&outcome).unwrap()
+        );
         let exit = format_report(report);
         std::process::exit(exit.code);
     }

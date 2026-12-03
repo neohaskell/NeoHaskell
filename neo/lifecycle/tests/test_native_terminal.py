@@ -15,7 +15,7 @@ import termios
 import time
 
 
-def drive(command, home, mode=None, action=None, piped=False, *, shell='/bin/zsh', user=None, prompt_reply=None, interrupt_when=None):
+def drive(command, home, mode=None, action=None, piped=False, *, terminal_stdin=False, shell='/bin/zsh', user=None, prompt_reply=None, interrupt_when=None):
     master, slave = pty.openpty()
     if user is not None:
         os.fchown(slave, user.pw_uid, user.pw_gid)
@@ -26,6 +26,8 @@ def drive(command, home, mode=None, action=None, piped=False, *, shell='/bin/zsh
     env.pop('XDG_STATE_HOME', None)
     if mode is not None:
         env.update(NEO_DASHBOARD_FIXTURE=str(home), NEO_DASHBOARD_MODE=mode)
+    if terminal_stdin:
+        env['NEO_CLARITY_STDIN_TTY'] = 'yes'
     def session():
         os.setsid()
         fcntl.ioctl(1, termios.TIOCSCTTY, 0)
@@ -38,7 +40,8 @@ def drive(command, home, mode=None, action=None, piped=False, *, shell='/bin/zsh
     child_pid = home / 'terminal-child.pid'
     child_pid.unlink(missing_ok=True)
     wrapper = """import os,pathlib,subprocess,sys,termios
-child = subprocess.Popen(sys.argv[3:], pass_fds=(int(os.environ['NEO_CLARITY_READY_FD']),))
+stdin = open('/dev/tty', 'rb') if os.environ.get('NEO_CLARITY_STDIN_TTY') == 'yes' else None
+child = subprocess.Popen(sys.argv[3:], stdin=stdin, pass_fds=(int(os.environ['NEO_CLARITY_READY_FD']),))
 pathlib.Path(sys.argv[2]).write_text(str(child.pid))
 code = child.wait()
 pathlib.Path(sys.argv[1]).write_text(repr(termios.tcgetattr(1)))
@@ -129,21 +132,21 @@ def main():
     installer = str(args.installer.resolve())
     fixture = [str(args.test_binary.resolve()), '--exact',
                'installation::dashboard::tests::terminal_owner_fixture', '--ignored', '--nocapture']
-    for piped in [False, True]:
+    for piped, terminal_stdin in [(False, False), (True, False), (True, True)]:
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary).resolve()
             command = home / '.local/bin/neo'
             command.parent.mkdir(parents=True)
             command.write_bytes(b'preserve standalone neo')
             command.chmod(0o755)
-            code, output = drive([installer, 'install'], home, piped=piped)
+            code, output = drive([installer, 'install'], home, piped=piped, terminal_stdin=terminal_stdin)
             assert code == 1, output
             assert str(command).encode() in output, output
             assert b'existing command' in output, output
             assert b'could not fully restore' not in output, output
             assert command.read_bytes() == b'preserve standalone neo'
             assert b'\x1b[?1049h' in output and b'\x1b[?1049l' in output, output
-            print(f'PASS native conflict, piped stdin={piped}, terminal restored')
+            print(f'PASS native conflict, piped stdin={piped}, terminal stdin={terminal_stdin}, terminal restored')
     for mode, action, expected in [('normal', b'\r', 'complete'),
                                    ('normal', b'q', 'cancelled'),
                                    ('signal-restore-primary', b'p', 'cancelled')]:
@@ -153,6 +156,9 @@ def main():
             assert code == 0, output
             result = json.loads((home / 'result.json').read_text())
             assert result.get('outcome', result.get('operation')) == expected, result
+            assert result['restored'], result
+            if mode != 'signal-restore-primary':
+                assert result['primary'] is None, result
             if mode == 'signal-restore-primary':
                 assert result['primary'] == 'panic', result
                 assert result['signal_action_handler_preserved'], result
@@ -164,6 +170,15 @@ def main():
                 assert output.count(b'could not restore its signal handlers') == 1, output
                 assert b'could not fully restore the terminal' not in output, output
             print(f'PASS fixture {mode} {expected}, terminal restored')
+    with tempfile.TemporaryDirectory() as temporary:
+        home = Path(temporary).resolve()
+        code, output = drive(fixture, home, 'normal', b'\r', piped=True, terminal_stdin=True)
+        assert code == 0, output
+        result = json.loads((home / 'result.json').read_text())
+        assert result['restored'], result
+        assert result['primary'] is None, result
+        assert b'could not fully restore the terminal' not in output, output
+        print('PASS bootstrap-style terminal input, completed operation, terminal restored')
 
 
 if __name__ == '__main__':

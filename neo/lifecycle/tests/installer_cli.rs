@@ -60,6 +60,38 @@ fn unknown_arguments_are_rejected_without_user_state() {
 }
 
 #[test]
+fn bootstrap_acknowledges_reported_errors_without_changing_direct_exit_codes() {
+    let locator = format!("1.2.3@{}", "a".repeat(64));
+    for (arguments, direct_code, bootstrap_code, message) in [
+        (
+            vec!["install", "--candidate-locator", &locator],
+            1,
+            81,
+            "installation path",
+        ),
+        (
+            vec!["install", "--candidate-locator", "invalid"],
+            2,
+            82,
+            "FAILED:",
+        ),
+        (vec!["--unknown"], 2, 2, "Unknown arguments"),
+    ] {
+        for (mode, expected) in [("0", direct_code), ("1", bootstrap_code)] {
+            let result = Command::new(env!("CARGO_BIN_EXE_neo-installer"))
+                .args(&arguments)
+                .env_clear()
+                .env("NEO_BOOTSTRAP_STATUS", mode)
+                .output()
+                .unwrap();
+            assert_eq!(result.status.code(), Some(expected), "{arguments:?}");
+            let stderr = String::from_utf8(result.stderr).unwrap();
+            assert!(stderr.contains(message), "{stderr}");
+        }
+    }
+}
+
+#[test]
 fn lifecycle_requires_an_explicit_safe_home_without_touching_host_state() {
     let empty_path = tempdir().unwrap();
     let output = run_installer(&["install"], empty_path.path());
@@ -152,6 +184,9 @@ fn installer_refuses_path_commands_without_invoking_them_or_checking_nix() {
             .unwrap();
         assert_eq!(output.status.code(), Some(1));
         let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.starts_with("FAILED: "), "{stderr}");
+        assert!(!stderr.contains("Installation report saved at"), "{stderr}");
+        assert!(!stderr.contains("report could not be saved"), "{stderr}");
         assert!(
             stderr.contains(&format!(
                 "An existing command blocks setup of {command} at {executable:?}."
@@ -201,6 +236,7 @@ fn existing_standalone_commands_are_preserved_and_identified() {
         assert_eq!(std::fs::read(&path).unwrap(), b"standalone installation");
         assert!(!home.join(".local/state/neohaskell/active").exists());
         let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.starts_with("FAILED: "), "{stderr}");
         assert!(stderr.contains(path.to_str().unwrap()), "{stderr}");
         assert!(stderr.contains("existing command"), "{stderr}");
         let reports = std::fs::read_dir(home.join(".local/state/neohaskell-diagnostics")).unwrap();

@@ -62,6 +62,15 @@ impl ReleaseError {
             _ => super::TransactionError::Verification(label),
         }
     }
+
+    pub(super) fn candidate_transaction(self, unavailable: &'static str) -> super::TransactionError {
+        let label = match self {
+            Self::Network => "release transport",
+            Self::Bounds | Self::Metadata | Self::Identity => "release metadata verification",
+            _ => unavailable,
+        };
+        self.transaction(label)
+    }
 }
 
 pub(super) struct ReleaseSource {
@@ -1069,6 +1078,63 @@ mod tests {
                 .is_err()
             );
         }
+    }
+
+    #[test]
+    fn downloaded_metadata_with_the_wrong_digest_reports_a_verification_failure() {
+        let fixture = &crate::test_fixtures::current_candidate().files;
+        let core = &fixture["candidate.json"];
+        let target = "aarch64-apple-darwin";
+        let manifest = candidate::metadata_manifest(core, target).unwrap();
+        let metadata = &manifest.metadata[0];
+        let mut corrupt = fixture[&metadata.name].clone();
+        corrupt[0] ^= 1;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let metadata_name = metadata.name.clone();
+        let server = std::thread::spawn(move || {
+            for (name, body) in [("candidate.json", core.as_slice()), (&metadata_name, &corrupt)] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let request = read_request(&stream);
+                assert!(request.contains(&format!("/{name} HTTP/")), "{request}");
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .unwrap();
+                stream.write_all(body).unwrap();
+            }
+        });
+        let (temporary, lease) = setup();
+        let state = temporary.path().canonicalize().unwrap();
+        let owner = super::super::InstallationOwner::new(super::super::Layout::new(
+            state.clone(),
+            state.join("bin"),
+        ));
+        let source = ReleaseSource {
+            effects: owner.effects.clone(),
+            target,
+            authority: Some(FixtureAuthority::Loopback { port }),
+        };
+        let selected = PinnedSelection {
+            version: manifest.version,
+            candidate_id: manifest.candidate_id,
+        };
+        let result = super::super::coordinator::test_with(
+            &owner.effects,
+            &lease,
+            owner.prepare_snapshot(&selected, &source, target, false),
+        );
+        let Err(super::super::TransactionError::Verification(reason)) = result else {
+            panic!("expected a verification failure for the downloaded metadata");
+        };
+        let message = crate::verification_message(reason);
+        assert!(
+            message.starts_with("The selected NeoHaskell release failed verification."),
+            "{message}"
+        );
+        server.join().unwrap();
     }
 
     #[test]

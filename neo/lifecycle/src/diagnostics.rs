@@ -14,6 +14,16 @@ pub(crate) enum Invocation {
     Installed(RequestRoute),
 }
 
+impl Invocation {
+    fn is_install(self) -> bool {
+        matches!(
+            self,
+            Self::Native(NativeRoute::Operation(RequestRoute::Install))
+                | Self::Installed(RequestRoute::Install)
+        )
+    }
+}
+
 #[derive(Clone, Copy, Serialize)]
 #[serde(tag = "kind", content = "operation", rename_all = "snake_case")]
 pub(crate) enum NativeRoute {
@@ -576,7 +586,7 @@ pub(crate) fn record_public(
         }
         _ => Err(()),
     };
-    if result.exit.code != 0 {
+    if result.exit.code != 0 && !invocation.is_install() {
         let copy = crate::english();
         let message = match saved.as_deref().ok().and_then(std::path::Path::to_str) {
             Some(path) => copy.diagnostic_report_saved.replace("{path}", path),

@@ -172,10 +172,14 @@ def exercise(root, executable, user, old, target, sudoers, legacy=None):
     active = state / "active"
     trace = state / "fixture-operations.jsonl"
 
-    def invoke(operation, argument, *, installer=executable, prompt_reply=None, interrupt_when=None):
+    def invoke(operation, argument, *, installer=executable, prompt_reply=None, interrupt_when=None,
+               bootstrap_locator=None):
         command = [str(installer), "--exact", "installation::dashboard::tests::terminal_owner_fixture",
                    "--ignored", "--nocapture"]
-        (root / "scenario.json").write_text(json.dumps({"operation": operation, "version": argument}))
+        scenario = {"operation": operation, "version": argument}
+        if bootstrap_locator is not None:
+            scenario["bootstrap_locator"] = f"{bootstrap_locator.version}@{bootstrap_locator.candidate_id}"
+        (root / "scenario.json").write_text(json.dumps(scenario))
         (root / "result.json").unlink(missing_ok=True)
         approval = b"\r" if installer == legacy and operation == "update" else b"i"
         status, transcript = drive(command, root, "signed-owner", approval, piped=True, shell="/bin/bash", user=user,
@@ -276,6 +280,20 @@ def exercise(root, executable, user, old, target, sudoers, legacy=None):
     print("PASS declined repair and interrupted update preserved the active release. "
           f"Retry recovered the other path, {route}, and retained a working toolchain. "
           "A healthy rerun kept the active link and package files.")
+
+    report = invoke("rollback", None)
+    assert report["outcome"] == "complete", report
+    assert active.resolve(strict=True) == old.pair
+    report = invoke("install", None, bootstrap_locator=target)
+    assert report["outcome"] == "complete", report
+    assert active.resolve(strict=True) == target.pair
+    record = json.loads((state / "installation.json").read_text())
+    assert record["committed"]["active"]["selection"] == {
+        "version": target.version,
+        "candidate_id": target.candidate_id,
+    }
+    print(f"PASS no-version bootstrap rerun selected signed locator {target.version}@{target.candidate_id}.",
+          flush=True)
 
 
 def main():

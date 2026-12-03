@@ -241,8 +241,9 @@ fn native_and_installed_routes_share_the_private_store() {
             .unwrap();
         assert!(output.status.success(), "{output:?}");
     }
-    assert_eq!(user.reports().len(), 3);
-    for path in user.reports() {
+    let paths = user.reports();
+    assert_eq!(paths.len(), 3);
+    for path in paths {
         report(&path);
     }
 }
@@ -269,6 +270,27 @@ fn concurrent_public_processes_leave_only_parseable_reports() {
     for path in reports {
         report(&path);
     }
+}
+
+#[test]
+fn unrelated_native_routes_preserve_the_latest_install_report() {
+    let user = UserRoot::new();
+    let install = user.run(&["install", "--unknown"]);
+    assert_eq!(install.status.code(), Some(2));
+    let stderr = String::from_utf8(install.stderr).unwrap();
+    assert!(stderr.starts_with("FAILED: "), "{stderr}");
+    assert!(!stderr.contains("report saved at"), "{stderr}");
+    assert!(!stderr.contains("report could not be saved"), "{stderr}");
+    let install_path = user
+        .state
+        .join("neohaskell-diagnostics")
+        .join("install.json");
+    let before = fs::read(&install_path).unwrap();
+
+    assert!(user.run(&["--version"]).status.success());
+    assert!(user.run(&["--help"]).status.success());
+    assert_eq!(fs::read(&install_path).unwrap(), before);
+    report(&install_path);
 }
 
 #[test]
