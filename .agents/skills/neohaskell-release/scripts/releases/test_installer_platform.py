@@ -73,13 +73,35 @@ class InstallerPlatform(unittest.TestCase):
         )
 
     def test_failed_metadata_verification_cannot_pin_or_write_a_platform_report(self):
+        failure = ValueError("unclassified failure")
+        self.assert_metadata_failure_cannot_publish(failure, lookup_failure=failure)
+
+    def test_sigterm_during_metadata_cleanup_cannot_pin_or_write_a_platform_report(self):
+        class SignalOnCleanup(tempfile.TemporaryDirectory):
+            def __exit__(self, *args):
+                super().__exit__(*args)
+                if Path(self.name).name.startswith("release-narinfo-"):
+                    os.kill(os.getpid(), signal.SIGTERM)
+
+        def previous_handler(*_):
+            self.fail("SIGTERM escaped metadata cleanup")
+
+        previous = signal.signal(signal.SIGTERM, previous_handler)
+        self.addCleanup(signal.signal, signal.SIGTERM, previous)
+        with patch.object(tempfile, "TemporaryDirectory", SignalOnCleanup):
+            self.assert_metadata_failure_cannot_publish(InterruptedError("verification was interrupted"))
+        self.assertIs(signal.getsignal(signal.SIGTERM), previous_handler)
+
+    def assert_metadata_failure_cannot_publish(self, failure, *, lookup_failure=None):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             repo = SimpleNamespace(root=root)
             (root / "flake.lock").write_text("{}")
             paths = {name: f"/nix/store/{index:032d}-{name}" for index, name in enumerate(
                 ("pair", "neo", "neoctl", "neo-toolchain"))}
-            local = {path: {**self.metadata, "references": list(paths.values())[1:] if name == "pair" else []}
+            key = platform.candidate._registry()[1]["trusted_cache_keys"][0]["key"].split(":", 1)[0]
+            local = {path: {**self.metadata, "signatures": [key + ":signature"],
+                            "references": list(paths.values())[1:] if name == "pair" else []}
                      for name, path in paths.items()}
 
             def installer(repo, revision, target, out):
@@ -95,13 +117,15 @@ class InstallerPlatform(unittest.TestCase):
                   patch.object(platform, "toolchain_output", return_value=paths["neo-toolchain"]),
                   patch.object(platform, "build_output", side_effect=lambda repo, reference, link: paths[link.name]),
                   patch.object(platform, "verify_pair_members"), patch.object(platform, "verify_toolchain_link"),
-                  patch.object(platform, "remote_info", side_effect=ValueError("unclassified failure")),
-                  patch.object(subprocess, "run") as command, patch.dict(os.environ, CACHIX_AUTH_TOKEN="test-token"),
-                  self.assertRaisesRegex(ValueError, "unclassified failure")):
-                platform.build(repo, {"version": "0.18.0", "target_policy": "native-v2"}, "revision",
-                               "aarch64-unknown-linux-gnu", root / "input", root / "output")
-            self.assertEqual(list((root / "output").glob("platform-*.json")), [])
-            command.assert_called_once_with(["cachix", "push", "neohaskell", paths["pair"]], check=True, env=ANY)
+                  patch.object(platform, "remote_info", side_effect=lookup_failure or (lambda _, path, __: local[path])),
+                  patch.object(subprocess, "run") as command, patch.dict(os.environ, CACHIX_AUTH_TOKEN="test-token")):
+                try:
+                    with self.assertRaisesRegex(type(failure), str(failure)):
+                        platform.build(repo, {"id": "fixture", "version": "0.18.0", "target_policy": "native-v2"},
+                                       "revision", "aarch64-unknown-linux-gnu", root / "input", root / "output")
+                finally:
+                    self.assertEqual(list((root / "output").glob("platform-*.json")), [])
+                    command.assert_called_once_with(["cachix", "push", "neohaskell", paths["pair"]], check=True, env=ANY)
 
     def test_only_confirmed_http_404_permits_fallback_for_an_ambiguous_nix_miss(self):
         missing = (f"don't know how to build these paths:\n  {self.path}\n"

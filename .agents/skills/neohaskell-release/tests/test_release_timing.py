@@ -1,6 +1,8 @@
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -22,10 +24,21 @@ CLI = "Build and inspect the standalone CLI"
 SMOKE = "Exercise the developer tools in the built package"
 CONSUMER = "Run the generated-project contract with the standalone CLI"
 UPLOAD = "Run actions/upload-artifact@v7"
+CHECKOUT = "Run actions/checkout@v7.0.1"
+NIX = "Run DeterminateSystems/determinate-nix-action@v3.24.3"
+RUST = "Run dtolnay/rust-toolchain@1.94.0"
+RUST_CACHE = "Run Swatinem/rust-cache@v2"
+CACHIX = "Run cachix/cachix-action@v17"
+DOWNLOAD = "Run actions/download-artifact@v8"
+RUNNER_FAMILIES = {
+    "x86_64-linux": ("ubuntu-24.04", "ubuntu-24.04"),
+    "aarch64-linux": ("ubuntu-24.04-arm", "ubuntu-24.04-arm"),
+    "aarch64-darwin": ("macos-15", "macos-15-arm64"),
+}
 
 
 def instant(seconds):
-    return f"2026-12-03T00:{seconds // 60:02}:{seconds % 60:02}Z"
+    return (datetime(2026, 12, 3, tzinfo=timezone.utc) + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def step(name, start, end, conclusion="success"):
@@ -55,9 +68,15 @@ class ReleaseTiming(unittest.TestCase):
                                       "sha": WORKFLOW_REVISION}],
         }
         self.jobs, self.artifacts, self.platforms, self.files = [], [], {}, {}
-        self.job("prepare", 2, 7, [step("Release engine self-tests (offline)", 3, 6)])
-        seed = self.job("build_release / seed", 10, 13, [
-            step("Freeze the starter at the merged release revision", 10, 12), step(UPLOAD, 12, 13),
+        self.prepare = self.job("prepare", 2, 7, [
+            step(CHECKOUT, 2, 3), step('Run echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"', 3, 3),
+            step("Release engine self-tests (offline)", 3, 6),
+            step('Run ./.agents/skills/neohaskell-release/scripts/semantic-release orchestrate --operation "$OPERATION" '
+                 '--attempt "$ATTEMPT" --reason "$REASON"', 6, 7), step("Post " + CHECKOUT, 7, 7),
+        ])
+        self.seed = self.job("build_release / seed", 10, 13, [
+            step(CHECKOUT, 10, 10), step(NIX, 10, 11), step("Freeze the starter at the merged release revision", 11, 12),
+            step(UPLOAD, 12, 13), step("Post " + NIX, 13, 13), step("Post " + CHECKOUT, 13, 13),
         ])
         starter = {
             "neo-starter-flake.nix": b"frozen flake", "neo-starter-cabal.project": b"frozen project",
@@ -67,25 +86,28 @@ class ReleaseTiming(unittest.TestCase):
         self.archive(10, "inputs-" + self.plan["id"], 12, {
             **starter, "plan.json": json.dumps({"revision": REVISION, "plan": self.plan}).encode(),
         })
-        self.seed = seed
         for artifact_id, (system, target) in enumerate(TARGETS.items(), start=11):
             native = system != "aarch64-linux"
             consumer = system == "x86_64-linux"
             steps = [
-                step("Select the starter Cabal cache", 18, 19, "success" if consumer else "skipped"),
-                step("Restore installed starter libraries", 19, 20, "success" if consumer else "skipped"),
-                step(CLI, 20, 40, "success" if native else "skipped"), step(INSTALLER, 40, 410),
-                step(SMOKE, 410, 510), step(CONSUMER, 510, 600, "success" if consumer else "skipped"),
-                step(UPLOAD, 600, 609), step("Post Run actions/checkout@v7.0.1", 610, 615),
+                step(CHECKOUT, 17, 18), step(RUST, 18, 19), step(RUST_CACHE, 19, 20), step(NIX, 20, 25), step(CACHIX, 25, 28),
+                step("Select the starter Cabal cache", 28, 29, "success" if consumer else "skipped"),
+                step("Restore installed starter libraries", 29, 30, "success" if consumer else "skipped"),
+                step(DOWNLOAD, 30, 31), step(CLI, 31, 42, "success" if native else "skipped"), step(INSTALLER, 42, 65),
+                step(SMOKE, 65, 75), step(CONSUMER, 75, 84, "success" if consumer else "skipped"),
+                step(UPLOAD, 84, 90), step("Post " + CACHIX, 90, 91), step("Post " + NIX, 91, 94),
+                step("Post " + RUST_CACHE, 94, 99), step("Post " + CHECKOUT, 99, 609),
             ]
-            job = self.job(f"build_release / Verify {system} release tools", 17, 617, steps)
+            runner, image = RUNNER_FAMILIES[system]
+            job = self.job(f"build_release / Verify {system} release tools", 17, 609, steps)
+            job["labels"] = [runner]
             self.platforms[system] = job
             stage_names = ("openssl", "native-installer", "starter-toolchain", "nix-pair", "nix-neo", "nix-neoctl",
                            "cache-push", "cache-metadata", "cache-pin")
             (self.directory / f"job-{job['id']}.log").write_text("\n".join([
-                f"{instant(17)} ##[group]Runner Image", f"{instant(17)} Image: fixture-{system}",
+                f"{instant(17)} ##[group]Runner Image", f"{instant(17)} Image: {image}",
                 f"{instant(17)} Version: 20261203.1", f"{instant(17)} ##[endgroup]",
-                *(f"{instant(100 + number)} release-stage {name} success 1000" for number, name in enumerate(stage_names)),
+                *(f"{instant(45 + number)} release-stage {name} success 1000" for number, name in enumerate(stage_names)),
             ]))
             starter_hashes = {name: sha(starter["neo-starter-" + name]) for name in ("flake.nix", "flake.lock", "cabal.project")}
             roots = {name: f"/nix/store/{index:032d}-{name}" for index, name in enumerate(("pair", "neo", "neoctl"))}
@@ -116,7 +138,7 @@ class ReleaseTiming(unittest.TestCase):
                 files["native/consumer.json"] = json.dumps({
                     "attempt": self.plan["id"], "revision": REVISION, "binary_hash": sha(binary), "verified": True,
                 }).encode()
-            self.archive(artifact_id, f"ci-release-{self.plan['id']}-{target}", 602, files)
+            self.archive(artifact_id, f"ci-release-{self.plan['id']}-{target}", 86, files)
             self.files[system] = (artifact_id, files)
 
     def job(self, name, start, end, steps):
@@ -156,17 +178,42 @@ class ReleaseTiming(unittest.TestCase):
         self.assertTrue(report["execution_sample_passed"])
         self.assertEqual(set(report["platforms"]), {"aarch64-darwin", "aarch64-linux", "x86_64-linux"})
         for platform in report["platforms"].values():
-            self.assertEqual(platform["seconds"], 600)
+            self.assertEqual(platform["seconds"], 592)
             self.assertEqual(platform["queue_seconds"], 1)
-            self.assertEqual(platform["critical_path_seconds"], 615)
-            self.assertEqual(platform["critical_execution_seconds"], 608)
+            self.assertEqual(platform["critical_path_seconds"], 607)
+            self.assertEqual(platform["critical_execution_seconds"], 600)
             self.assertEqual(platform["installer_stage_ms"]["cache-metadata"], 1000)
             self.assertEqual(platform["cache_observations"]["condition"], "unclassified")
 
-    def test_601_seconds_fails_even_when_all_steps_pass(self):
-        self.platforms["aarch64-darwin"]["completed_at"] = instant(618)
-        self.check(1, reason="Platform exceeds 600 seconds")
+    def test_601_combined_seconds_fails_even_when_platform_is_under_limit(self):
+        self.platforms["aarch64-darwin"]["completed_at"] = instant(610)
+        report = self.check(1, reason="aarch64-darwin: Critical execution exceeds 600 seconds")
+        self.assertEqual(report["platforms"]["aarch64-darwin"]["critical_execution_seconds"], 601)
 
+    def test_long_preparation_or_seed_fails_even_with_a_short_platform(self):
+        self.run_record["run_started_at"] = instant(-800)
+        for platform in self.platforms.values():
+            platform["steps"][-2]["completed_at"] = instant(104)
+            platform["steps"][-1] = step("Complete job", 105, 105)
+            platform["completed_at"] = instant(105)
+        for job in (self.prepare, self.seed):
+            with self.subTest(job=job["name"]):
+                original_prepare, original_job = self.prepare.copy(), job.copy()
+                if job is self.seed:
+                    self.prepare.update(created_at=instant(-702), started_at=instant(-701), completed_at=instant(-700),
+                                        steps=[{**item, "started_at": instant(-701), "completed_at": instant(-700)}
+                                               for item in self.prepare["steps"]])
+                job.update(created_at=instant(-601), started_at=instant(-600))
+                report = self.check(1, reason="aarch64-darwin: Critical execution exceeds 600 seconds")
+                self.assertEqual(report["platforms"]["aarch64-darwin"]["seconds"], 88)
+                self.prepare.update(original_prepare)
+                job.update(original_job)
+
+    def test_fixture_covers_the_release_workflow_runner_matrix(self):
+        workflow = (SKILL.parents[2] / ".github/workflows/release-build.yml").read_text()
+        rows = re.findall(r"(?m)^          - system: (\S+)\n            target: (\S+)\n            runner: (\S+)$", workflow)
+        self.assertEqual(sorted(rows), sorted((system, TARGETS[system], runner)
+                                             for system, (runner, _) in RUNNER_FAMILIES.items()))
     def test_missing_platform_cannot_pass(self):
         self.jobs.remove(self.platforms["aarch64-linux"])
         self.check(1, reason="Expected one name build_release / Verify aarch64-linux release tools")
@@ -185,7 +232,7 @@ class ReleaseTiming(unittest.TestCase):
         self.check(1, reason="Mixed run provenance")
 
     def test_artifact_from_another_upload_cannot_pass(self):
-        self.artifacts[-1]["created_at"] = instant(599)
+        self.artifacts[-1]["created_at"] = instant(83)
         self.check(1, reason="not from this upload interval")
 
     def test_wrong_artifact_digest_cannot_pass(self):
@@ -201,12 +248,41 @@ class ReleaseTiming(unittest.TestCase):
                     files.pop("native/consumer.json")
                 else:
                     files["native/consumer.json"] = receipt
-                self.archive(artifact_id, name, 602, files)
+                self.archive(artifact_id, name, 86, files)
                 self.check(1, reason="archive files" if receipt is None else "mismatched standalone consumer")
 
     def test_uncounted_producer_cannot_pass(self):
         self.job("prepare-new-cache", 7, 9, [])
         self.check(1, reason="critical-path cost is unaccounted for")
+
+    def test_active_legacy_producer_cannot_pass(self):
+        legacy = self.job("platform_seed", 7, 9, [])
+        self.check(1, reason="Legacy release job was not skipped: platform_seed")
+        legacy.update(conclusion="skipped", steps=[])
+        self.check()
+
+    def test_missing_required_setup_transfer_or_cleanup_cannot_pass(self):
+        for job, names in ((self.prepare, (CHECKOUT, "Post " + CHECKOUT)),
+                           (self.seed, (NIX, "Post " + NIX)),
+                           (self.platforms["aarch64-darwin"], (CHECKOUT, RUST, RUST_CACHE, NIX, CACHIX, DOWNLOAD,
+                                                              "Post " + RUST_CACHE, "Post " + NIX, "Post " + CACHIX,
+                                                              "Post " + CHECKOUT))):
+            for name in names:
+                with self.subTest(job=job["name"], step=name):
+                    original = job["steps"]
+                    job["steps"] = [item for item in original if item["name"] != name]
+                    self.check(1, reason=f"Expected one name {name}; found 0")
+                    job["steps"] = original
+
+    def test_wrong_hosted_runner_image_or_label_cannot_pass(self):
+        job = self.platforms["aarch64-darwin"]
+        log = self.directory / f"job-{job['id']}.log"
+        original = log.read_text()
+        log.write_text(original.replace("Image: macos-15-arm64", "Image: macos-15-intel"))
+        self.check(1, reason="Expected macos-15-arm64 runner image for aarch64-darwin")
+        log.write_text(original)
+        job["labels"] = ["macos-15-intel"]
+        self.check(1, reason="Expected macos-15 runner label for aarch64-darwin")
 
     def test_missing_stage_cannot_pass(self):
         job_id = self.platforms["aarch64-linux"]["id"]
