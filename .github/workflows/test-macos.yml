@@ -5,7 +5,7 @@ on:
     inputs:
       check:
         type: choice
-        options: [framework, toolchain]
+        options: [framework, toolchain, release-metadata]
         default: framework
 
 permissions:
@@ -103,6 +103,8 @@ jobs:
           extra-conf: |
             accept-flake-config = true
             http2 = false
+      - name: Check the release Nix metadata client
+        run: python3 .agents/skills/neohaskell-release/tests/test_release_nix_metadata.py ReleaseNixMetadata
       - name: Build and exercise the flake package
         run: |
           nix build .#neo --print-build-logs
@@ -120,3 +122,23 @@ jobs:
           name: toolchain-closure-aarch64-darwin
           path: ${{ runner.temp }}/toolchain-evidence/
           if-no-files-found: error
+
+  release-metadata-macos:
+    if: inputs.check == 'release-metadata'
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+        with:
+          extra-conf: |
+            accept-flake-config = true
+            extra-substituters = https://cache.iog.io https://neohaskell.cachix.org
+            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
+      - name: Check the release Nix and HTTPS metadata clients
+        run: >-
+          nix shell .#legacyPackages.aarch64-darwin.openssl.bin --command
+          python3 .agents/skills/neohaskell-release/tests/test_release_nix_metadata.py
+          ReleaseNixMetadata ReleaseNixHttpsMetadata -v

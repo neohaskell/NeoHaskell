@@ -1,13 +1,17 @@
 import json
 import os
+import signal
 import subprocess
 import shutil
+import sys
 from pathlib import Path
 import stat
 import tempfile
+from threading import Barrier, Event, Lock
+import time
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import installer_platform as platform
 
@@ -35,28 +39,30 @@ class InstallerPlatform(unittest.TestCase):
             {"cache": "https://upstream.test", "signatures": ["upstream:signature"]}
         ])
         self.verify_signature.assert_called_once_with(
-            self.openssl, self.path, self.metadata, "upstream:public", ["upstream:signature"]
+            self.openssl, self.path, self.metadata, "upstream:public", ["upstream:signature"], ANY
         )
 
     def test_project_root_must_be_signed_by_the_project_cache(self):
-        with patch.object(platform, "remote_info", return_value=self.metadata), self.assertRaisesRegex(
-            ValueError, "No approved signed cache"
-        ):
-            platform.closure_rows({self.path: self.metadata}, {"neo": self.path}, self.caches, self.openssl)
+        for primary in (self.metadata, None):
+            with (self.subTest(primary=primary), patch.object(platform, "remote_info", return_value=primary) as lookup,
+                  self.assertRaisesRegex(ValueError, "No approved signed cache")):
+                platform.closure_rows({self.path: self.metadata}, {"neo": self.path}, self.caches, self.openssl)
+            lookup.assert_called_once_with(platform.PRIMARY_CACHE, self.path, ANY)
 
     def test_cache_metadata_must_match_the_built_package(self):
         for field, changed in (("narHash", "sha256-wrong"), ("narSize", 1), ("references", ["extra"])):
-            with self.subTest(field=field), patch.object(
-                platform, "remote_info", return_value={**self.metadata, field: changed}
-            ), self.assertRaisesRegex(ValueError, "Remote NAR identity"):
+            with (self.subTest(field=field), patch.object(platform, "remote_info", return_value={
+                **self.metadata, field: changed,
+            }) as lookup, self.assertRaisesRegex(ValueError, "Remote NAR identity")):
                 platform.closure_rows({self.path: self.metadata}, {}, self.caches, self.openssl)
+            lookup.assert_called_once_with(platform.PRIMARY_CACHE, self.path, ANY)
 
-    def test_missing_signature_stops_publication_before_pinning(self):
+    def test_invalid_signature_stops_publication_before_pinning(self):
         toolchain = "/nix/store/11111111111111111111111111111111-neo-toolchain"
         signed = {**self.metadata, "signatures": ["project:signature"]}
         closure = {self.path: {**signed, "references": [toolchain]}, toolchain: signed}
         with (patch.object(platform, "output", return_value=json.dumps(closure)),
-              patch.object(platform, "remote_info", side_effect=lambda cache, path: closure[path]),
+              patch.object(platform, "remote_info", side_effect=lambda cache, path, verification: closure[path]),
               patch.object(platform, "verify_metadata_signature", side_effect=ValueError("invalid signature")),
               patch.object(subprocess, "run") as command,
               self.assertRaisesRegex(ValueError, "invalid signature")):
@@ -65,6 +71,209 @@ class InstallerPlatform(unittest.TestCase):
         command.assert_called_once_with(
             ["cachix", "push", "neohaskell", self.path], check=True, env={},
         )
+
+    def test_failed_metadata_verification_cannot_pin_or_write_a_platform_report(self):
+        failure = ValueError("unclassified failure")
+        self.assert_metadata_failure_cannot_publish(failure, lookup_failure=failure)
+
+    def test_sigterm_during_metadata_cleanup_cannot_pin_or_write_a_platform_report(self):
+        class SignalOnCleanup(tempfile.TemporaryDirectory):
+            def __exit__(self, *args):
+                super().__exit__(*args)
+                if Path(self.name).name.startswith("release-narinfo-"):
+                    os.kill(os.getpid(), signal.SIGTERM)
+
+        def previous_handler(*_):
+            self.fail("SIGTERM escaped metadata cleanup")
+
+        previous = signal.signal(signal.SIGTERM, previous_handler)
+        self.addCleanup(signal.signal, signal.SIGTERM, previous)
+        with patch.object(tempfile, "TemporaryDirectory", SignalOnCleanup):
+            self.assert_metadata_failure_cannot_publish(InterruptedError("verification was interrupted"))
+        self.assertIs(signal.getsignal(signal.SIGTERM), previous_handler)
+
+    def assert_metadata_failure_cannot_publish(self, failure, *, lookup_failure=None):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            repo = SimpleNamespace(root=root)
+            (root / "flake.lock").write_text("{}")
+            paths = {name: f"/nix/store/{index:032d}-{name}" for index, name in enumerate(
+                ("pair", "neo", "neoctl", "neo-toolchain"))}
+            key = platform.candidate._registry()[1]["trusted_cache_keys"][0]["key"].split(":", 1)[0]
+            local = {path: {**self.metadata, "signatures": [key + ":signature"],
+                            "references": list(paths.values())[1:] if name == "pair" else []}
+                     for name, path in paths.items()}
+
+            def installer(repo, revision, target, out):
+                binary = out / "neo-installer"
+                binary.write_bytes(b"fixture installer")
+                return binary
+
+            with (patch.object(platform, "output", return_value=json.dumps(local)),
+                  patch.object(platform, "build_installer", side_effect=installer),
+                  patch.object(platform, "check_platform_inputs", return_value={}),
+                  patch.object(platform, "pinned_openssl", return_value=self.openssl),
+                  patch.object(platform, "observe_versions", return_value={}),
+                  patch.object(platform, "toolchain_output", return_value=paths["neo-toolchain"]),
+                  patch.object(platform, "build_output", side_effect=lambda repo, reference, link: paths[link.name]),
+                  patch.object(platform, "verify_pair_members"), patch.object(platform, "verify_toolchain_link"),
+                  patch.object(platform, "remote_info", side_effect=lookup_failure or (lambda _, path, __: local[path])),
+                  patch.object(subprocess, "run") as command, patch.dict(os.environ, CACHIX_AUTH_TOKEN="test-token")):
+                try:
+                    with self.assertRaisesRegex(type(failure), str(failure)):
+                        platform.build(repo, {"id": "fixture", "version": "0.18.0", "target_policy": "native-v2"},
+                                       "revision", "aarch64-unknown-linux-gnu", root / "input", root / "output")
+                finally:
+                    self.assertEqual(list((root / "output").glob("platform-*.json")), [])
+                    command.assert_called_once_with(["cachix", "push", "neohaskell", paths["pair"]], check=True, env=ANY)
+
+    def test_only_confirmed_http_404_permits_fallback_for_an_ambiguous_nix_miss(self):
+        missing = (f"don't know how to build these paths:\n  {self.path}\n"
+                   f"error: path '{self.path}' is not valid\n").encode()
+        upstream = subprocess.CompletedProcess([], 0, json.dumps({self.path: self.metadata}).encode(), b"")
+        for status in (b"404", b"403", b"200", b"301"):
+            with self.subTest(status=status), patch.object(platform.MetadataVerification, "run", side_effect=[
+                subprocess.CompletedProcess([], 1, b"", missing), subprocess.CompletedProcess([], 0, status, b""), upstream,
+            ]) as commands:
+                if status == b"404":
+                    rows = platform.closure_rows({self.path: self.metadata}, {}, self.caches, self.openssl)
+                    self.assertEqual(rows[0]["locations"][0]["cache"], self.caches[1]["cache"])
+                    self.assertEqual(commands.call_count, 3)
+                else:
+                    with self.assertRaisesRegex(ValueError, "Could not confirm absent Nix metadata"):
+                        platform.closure_rows({self.path: self.metadata}, {}, self.caches, self.openssl)
+                    self.assertEqual(commands.call_count, 2)
+                self.assertEqual(commands.call_args_list[1].args[-1],
+                                 f"{platform.PRIMARY_CACHE}/00000000000000000000000000000000.narinfo")
+
+    def test_only_characterized_transient_status_retries_the_same_cache(self):
+        temporary = (f"error: unable to download '{platform.PRIMARY_CACHE}/"
+                     "00000000000000000000000000000000.narinfo': HTTP error 503\n").encode()
+        failure = subprocess.CompletedProcess([], 1, b"", temporary)
+        signed = {**self.metadata, "signatures": ["project:signature"]}
+        found = subprocess.CompletedProcess([], 0, json.dumps({self.path: signed}).encode(), b"")
+        for second in (found, failure):
+            with self.subTest(second=second.returncode), patch.object(platform.MetadataVerification, "run",
+                                                                      side_effect=[failure, second]) as commands:
+                if second is found:
+                    rows = platform.closure_rows({self.path: self.metadata}, {}, self.caches, self.openssl)
+                    self.assertEqual(rows[0]["locations"][0]["cache"], platform.PRIMARY_CACHE)
+                else:
+                    with self.assertRaisesRegex(ValueError, "transport returned HTTP 503 twice"):
+                        platform.closure_rows({self.path: self.metadata}, {}, self.caches, self.openssl)
+                self.assertEqual(commands.call_count, 2)
+                self.assertEqual(commands.call_args_list[0], commands.call_args_list[1])
+
+    def test_unclassified_or_corrupt_responses_never_query_a_lower_cache(self):
+        for response in (subprocess.CompletedProcess([], 1, b"", b"network failed\ncredential=private"),
+                         subprocess.CompletedProcess([], 0, b"broken-json", b""),
+                         subprocess.CompletedProcess([], 0, json.dumps({"wrong-path": self.metadata}).encode(), b""),
+                         subprocess.CompletedProcess([], 0, json.dumps({self.path: None}).encode(), b""),
+                         subprocess.CompletedProcess([], 0, f'{{"{self.path}":null,"{self.path}":'.encode()
+                                                     + json.dumps(self.metadata).encode() + b"}", b"")):
+            with self.subTest(response=response), patch.object(platform.MetadataVerification, "run",
+                                                                return_value=response) as commands:
+                with self.assertRaisesRegex(ValueError, "Nix metadata") as error:
+                    platform.closure_rows({self.path: self.metadata}, {}, self.caches, self.openssl)
+                self.assertNotIn("credential=private", str(error.exception))
+                self.assertEqual(commands.call_count, 1)
+
+    def test_workers_verify_concurrently_and_keep_sorted_complete_rows(self):
+        paths = [f"/nix/store/{index:032d}-package" for index in range(6)]
+        cache = {**self.metadata, "signatures": ["project:signature"]}
+        release_first = Event()
+        pair_started = Barrier(2)
+        lock = Lock()
+        active, peak = 0, 0
+        completed = []
+
+        def fetch(cache_url, path, verification):
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            if path in paths[:2]:
+                pair_started.wait(timeout=5)
+            if path == paths[0]:
+                self.assertTrue(release_first.wait(timeout=5))
+            with lock:
+                active -= 1
+                completed.append(path)
+            if path == paths[1]:
+                release_first.set()
+            return cache
+
+        with (patch.object(platform, "METADATA_WORKERS", 2), patch.object(platform, "remote_info", side_effect=fetch)):
+            rows = platform.closure_rows(dict.fromkeys(reversed(paths), self.metadata), {}, self.caches, self.openssl)
+        self.assertEqual(peak, 2)
+        self.assertLess(completed.index(paths[1]), completed.index(paths[0]))
+        self.assertEqual([row["store_path"] for row in rows], paths)
+
+    def test_a_failed_path_stops_admission_and_reaps_the_other_worker(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            pid = Path(temporary) / "pid"
+            paths = [f"/nix/store/{index:032d}-package" for index in range(5)]
+
+            def fetch(cache, path, verification):
+                if path == paths[0]:
+                    deadline = time.monotonic() + 5
+                    while not (pid.exists() and pid.stat().st_size) and time.monotonic() < deadline:
+                        time.sleep(0.01)
+                    self.assertTrue(pid.exists() and pid.stat().st_size)
+                    raise ValueError("untrusted metadata")
+                verification.run(sys.executable, "-c", "import os, signal, sys, time; "
+                                 "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                                 "open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(30)", pid)
+
+            with (patch.object(platform, "METADATA_WORKERS", 2),
+                  patch.object(platform, "remote_info", side_effect=fetch) as query,
+                  self.assertRaisesRegex(ValueError, "untrusted metadata")):
+                platform.closure_rows(dict.fromkeys(paths, self.metadata), {}, self.caches, self.openssl)
+            self.assertEqual({call.args[1] for call in query.call_args_list}, set(paths[:2]))
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(pid.read_text()), 0)
+
+    def test_deadline_and_output_limit_do_not_leave_metadata_commands_running(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            pid = Path(temporary) / "pid"
+            verifier = platform.MetadataVerification(temporary, time.monotonic() + 10, Event())
+            for limit, code, expected in ((1, "time.sleep(30)", TimeoutError),
+                                          (5, "print('x' * 400000, flush=True); time.sleep(30)", ValueError)):
+                with self.subTest(expected=expected.__name__):
+                    with patch.object(platform, "METADATA_COMMAND_TIMEOUT", limit), self.assertRaises(expected):
+                        verifier.run(sys.executable, "-c", "import os, sys, time; "
+                                     "open(sys.argv[1], 'w').write(str(os.getpid())); " + code, pid)
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(int(pid.read_text()), 0)
+
+    def test_sigterm_cancels_verification_and_reaps_its_child(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            pid = Path(temporary) / "pid"
+            source = """
+import installer_platform as platform
+import sys
+
+platform.remote_info = lambda cache, path, verification: verification.run(
+    sys.executable, '-c', 'import os, sys, time; open(sys.argv[1], "w").write(str(os.getpid())); time.sleep(30)', sys.argv[1])
+try:
+    platform.closure_rows({'/nix/store/00000000000000000000000000000000-neo': {}}, {}, [{'cache': 'fixture'}], 'openssl')
+except InterruptedError:
+    sys.exit(37)
+"""
+            with subprocess.Popen([sys.executable, "-c", source, pid], cwd=Path(platform.__file__).parent) as verifier:
+                try:
+                    deadline = time.monotonic() + 5
+                    while (not (pid.exists() and pid.stat().st_size) and time.monotonic() < deadline
+                           and verifier.poll() is None):
+                        time.sleep(0.01)
+                    self.assertTrue(pid.exists() and pid.stat().st_size)
+                    verifier.send_signal(signal.SIGTERM)
+                    self.assertEqual(verifier.wait(timeout=5), 37)
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(int(pid.read_text()), 0)
+                finally:
+                    if verifier.poll() is None:
+                        verifier.kill()
 
     def test_release_smoke_uses_reported_pair_and_detects_changed_bytes_or_version(self):
         version = "1.2.3"
@@ -215,11 +424,18 @@ esac
             shadow = Path(temporary) / "openssl"
             shadow.write_text("#!/bin/sh\nexit 77\n")
             shadow.chmod(0o755)
-            with (patch.dict(os.environ, PATH=temporary),
-                  patch.object(platform, "output", return_value="1raqda6g225jiaipd5jdmzqlkwxqc5fq8j6p36pji9na48ivcsiq")):
-                self.metadata_signature(openssl, path, metadata, key, [signature])
+            nix = Path(temporary) / "nix"
+            nix.write_text("#!/bin/sh\necho 1raqda6g225jiaipd5jdmzqlkwxqc5fq8j6p36pji9na48ivcsiq\n")
+            nix.chmod(0o755)
+            verification = platform.MetadataVerification(temporary, time.monotonic() + 10, Event())
+            bad_signature = "hydra.iohk.io:" + "A" * 86 + "=="
+            with patch.dict(os.environ, PATH=temporary):
+                self.metadata_signature(openssl, path, {**metadata, "ca": "fixed:r:sha256:fixture"},
+                                        key, [signature], verification)
                 with self.assertRaises(subprocess.CalledProcessError):
-                    self.metadata_signature(openssl, path, {**metadata, "narSize": 153929}, key, [signature])
+                    self.metadata_signature(openssl, path, metadata, key, [signature, bad_signature], verification)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    self.metadata_signature(openssl, path, {**metadata, "narSize": 153929}, key, [signature], verification)
 
     def test_installer_version_reports_the_release_revision_and_target(self):
         revision = "abcdef" * 6 + "0123"
