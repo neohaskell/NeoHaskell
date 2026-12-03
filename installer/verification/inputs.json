@@ -129,10 +129,11 @@
         }
       },
       {
-        "projection_sha256": "aa66b2e13d8475176e2a2515e2d605bd78b8f28772cc7705e22baab16f033293",
+        "projection_sha256": "1347d9843f073b7abe1ab43f421ef3b3c20cf7a536fe0d1aea254c311766a90d",
         "dependencies": {
           "nix/neo-package.nix": "7c1b00842ad7eb7fb64c7db1370afbe7739408840b01478f0624a142826b1695",
-          "flake.lock": "55a29b37c73143da7a3b23446737804360d9d177039dc4e7d813472e06d72fa0"
+          "flake.lock": "55a29b37c73143da7a3b23446737804360d9d177039dc4e7d813472e06d72fa0",
+          "neo/starter/nix/framework-package-source.nix": "e3a27d31736212b0da77bc10054ac0efe6f7ae5d421d284f8d425b91cc3c57c9"
         },
         "projected_dependencies": {
           "nix/hix.nix": "fabe9af2447fca16c221a18a6b389b04d0996726877167ce0393bcd8b9dae309"
@@ -174,10 +175,11 @@
       {
         "projection_sha256": "fabe9af2447fca16c221a18a6b389b04d0996726877167ce0393bcd8b9dae309",
         "dependencies": {
-          "flake.lock": "55a29b37c73143da7a3b23446737804360d9d177039dc4e7d813472e06d72fa0"
+          "flake.lock": "55a29b37c73143da7a3b23446737804360d9d177039dc4e7d813472e06d72fa0",
+          "neo/starter/nix/framework-package-source.nix": "e3a27d31736212b0da77bc10054ac0efe6f7ae5d421d284f8d425b91cc3c57c9"
         },
         "projected_dependencies": {
-          "flake.nix": "aa66b2e13d8475176e2a2515e2d605bd78b8f28772cc7705e22baab16f033293"
+          "flake.nix": "1347d9843f073b7abe1ab43f421ef3b3c20cf7a536fe0d1aea254c311766a90d"
         }
       }
     ]
