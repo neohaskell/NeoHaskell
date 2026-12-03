@@ -34,7 +34,11 @@ SEED = "seed.json"
 SEED_FILES = {*STARTER_FILES, "neo-compatibility.json"}
 LAYOUT = "rehearsal-v1"
 KEEP_DAYS = 1
-MAX_CLOSURE_BYTES = 12 * 1024**3
+MAX_CLOSURE_BYTES_BY_SYSTEM = {
+    "aarch64-darwin": 16 * 1024**3,
+    "aarch64-linux": 12 * 1024**3,
+    "x86_64-linux": 12 * 1024**3,
+}
 PIN_API_HOST = "app.cachix.org"
 PIN_LIST_LIMIT = 2 * 1024**2
 
@@ -182,7 +186,7 @@ def upload_observation(log, local):
 def publish(run, system, built, local, caches, token):
     pair = built.roots["pair"]
     total = sum(item["narSize"] for item in local.values())
-    require(0 < total <= MAX_CLOSURE_BYTES, "Rehearsal closure exceeds the cache admission limit")
+    require(0 < total <= MAX_CLOSURE_BYTES_BY_SYSTEM[system], "Rehearsal closure exceeds the cache admission limit")
     require(token, "Rehearsal cache writer token is missing")
     name = run.pin(system)
     require(pin_snapshot(name) is None, "Rehearsal pin already exists. Rerun all jobs with a new attempt")
@@ -295,7 +299,7 @@ def archive_platform(archive, run, system, native, hashes):
     network, acquired = report["network"], report["acquisition"]
     require(network["pin"] == {"name": run.pin(system), "root": report["roots"]["pair"], "keep_days": KEEP_DAYS, "revision": 1} and
             0 < network["verified_paths"] == acquired["closure_paths"] and
-            0 < network["closure_nar_bytes"] == acquired["installed_nar_bytes"] <= MAX_CLOSURE_BYTES and
+            0 < network["closure_nar_bytes"] == acquired["installed_nar_bytes"] <= MAX_CLOSURE_BYTES_BY_SYSTEM[system] and
             acquired["build_recipes"] == acquired["post_gc_download_paths"] == 0 and
             re.fullmatch(r"[0-9a-f]{64}", network["closure_sha256"]), "Invalid rehearsal retention or acquisition evidence")
     upload = network["upload"]
