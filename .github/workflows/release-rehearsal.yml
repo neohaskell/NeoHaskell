@@ -1,0 +1,50 @@
+name: Rehearse the release build on protected main
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-network-rehearsal
+  cancel-in-progress: false
+
+jobs:
+  rehearse:
+    if: >-
+      github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.event_name == 'workflow_dispatch' && github.workflow_sha == github.sha &&
+      github.workflow_ref == 'neohaskell/NeoHaskell/.github/workflows/release-rehearsal.yml@refs/heads/main'
+    uses: ./.github/workflows/release-build.yml
+    secrets:
+      REHEARSAL_CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+  transfer:
+    needs: rehearse
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ci-rehearsal-neohaskell-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/rehearsal-archives
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Verify the transferred rehearsal archives
+        run: >-
+          python3 .agents/skills/neohaskell-release/scripts/releases/rehearsal.py transfer
+          "$RUNNER_TEMP/rehearsal-archives" "$RUNNER_TEMP/rehearsal-transfer.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rehearsal-transfer-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rehearsal-transfer.json
+          retention-days: 3
+          if-no-files-found: error
+      - name: Remove the rehearsal transfer files
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/rehearsal-archives" "$RUNNER_TEMP/rehearsal-transfer.json"

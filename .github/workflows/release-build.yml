@@ -4,14 +4,16 @@ on:
   workflow_call:
     inputs:
       attempt:
-        required: true
+        required: false
         type: string
       revision:
-        required: true
+        required: false
         type: string
     secrets:
       CACHIX_AUTH_TOKEN:
-        required: true
+        required: false
+      REHEARSAL_CACHIX_AUTH_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -20,27 +22,40 @@ env:
   ATTEMPT: ${{ inputs.attempt }}
   REVISION: ${{ inputs.revision }}
   NEOHASKELL_ROOT: ${{ github.workspace }}
+  REHEARSAL: ${{ github.workflow_ref == 'neohaskell/NeoHaskell/.github/workflows/release-rehearsal.yml@refs/heads/main' }}
 
 jobs:
   seed:
-    if: github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' &&
+      ((github.workflow_ref == 'neohaskell/NeoHaskell/.github/workflows/semantic-release.yml@refs/heads/main' && inputs.attempt != '' && inputs.revision != '') ||
+       (github.workflow_ref == 'neohaskell/NeoHaskell/.github/workflows/release-rehearsal.yml@refs/heads/main' &&
+        github.event_name == 'workflow_dispatch' && github.ref_protected && github.workflow_sha == github.sha && inputs.attempt == '' && inputs.revision == ''))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ inputs.revision }}
+          ref: ${{ env.REHEARSAL == 'true' && github.sha || inputs.revision }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Release engine self-tests (offline)
+        if: env.REHEARSAL == 'true'
+        run: env -u GH_TOKEN -u GITHUB_TOKEN ./.agents/skills/neohaskell-release/scripts/semantic-release --self-test
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
       - name: Freeze the starter at the merged release revision
+        if: env.REHEARSAL != 'true'
         run: >-
           ./.agents/skills/neohaskell-release/scripts/semantic-release seed
           --attempt "$ATTEMPT" --revision "$REVISION" --out inputs
+      - name: Freeze the starter at the reviewed main revision
+        if: env.REHEARSAL == 'true'
+        run: python3 .agents/skills/neohaskell-release/scripts/releases/rehearsal.py seed "$RUNNER_TEMP/rehearsal-seed"
       - uses: actions/upload-artifact@v7
         with:
-          name: inputs-${{ inputs.attempt }}
-          path: inputs/*
+          retention-days: ${{ env.REHEARSAL == 'true' && '3' || '' }}
+          name: ${{ env.REHEARSAL == 'true' && format('ci-rehearsal-neohaskell-{0}-{1}-seed', github.run_id, github.run_attempt) || format('inputs-{0}', inputs.attempt) }}
+          path: ${{ env.REHEARSAL == 'true' && format('{0}/rehearsal-seed/*', runner.temp) || 'inputs/*' }}
           if-no-files-found: error
 
   platform:
@@ -69,7 +84,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ inputs.revision }}
+          ref: ${{ env.REHEARSAL == 'true' && github.sha || inputs.revision }}
           fetch-depth: 0
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.94.0
@@ -78,6 +93,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: neo
+          save-if: ${{ env.REHEARSAL != 'true' }}
           shared-key: ${{ matrix.system == 'x86_64-linux' && 'consumer-contract' || format('{0}-build', matrix.target) }}
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
         with:
@@ -108,14 +124,16 @@ jobs:
           restore-keys: ${{ steps.cabal-cache.outputs.prefix }}
       - uses: actions/download-artifact@v8
         with:
-          name: inputs-${{ inputs.attempt }}
-          path: inputs
+          name: ${{ env.REHEARSAL == 'true' && format('ci-rehearsal-neohaskell-{0}-{1}-seed', github.run_id, github.run_attempt) || format('inputs-{0}', inputs.attempt) }}
+          path: ${{ env.REHEARSAL == 'true' && format('{0}/rehearsal-seed', runner.temp) || 'inputs' }}
+          digest-mismatch: error
       - name: Build and inspect the standalone CLI
-        if: matrix.native_neo
+        if: env.REHEARSAL != 'true' && matrix.native_neo
         run: >-
           ./.agents/skills/neohaskell-release/scripts/semantic-release build-native
           --attempt "$ATTEMPT" --revision "$REVISION" --target "$TARGET" --inputs inputs --out release-output/native
       - name: Build the native installer and publish its signed packages
+        if: env.REHEARSAL != 'true'
         shell: bash
         env:
           NATIVE_NEO: ${{ matrix.native_neo }}
@@ -129,11 +147,12 @@ jobs:
             --attempt "$ATTEMPT" --revision "$REVISION" --target "$TARGET" \
             --inputs inputs --out release-output/platforms "${args[@]}"
       - name: Exercise the developer tools in the built package
+        if: env.REHEARSAL != 'true'
         run: >-
           ./.agents/skills/neohaskell-release/scripts/semantic-release smoke-platform
           --attempt "$ATTEMPT" --revision "$REVISION" --target "$TARGET" --inputs inputs --out release-output/platforms
       - name: Run the generated-project contract with the standalone CLI
-        if: matrix.system == 'x86_64-linux'
+        if: env.REHEARSAL != 'true' && matrix.system == 'x86_64-linux'
         env:
           CONTRACT_BUILD_TIMEOUT: "5400"
           CONTRACT_TEST_TIMEOUT: "2400"
@@ -141,8 +160,19 @@ jobs:
         run: >-
           ./.agents/skills/neohaskell-release/scripts/semantic-release consumer
           --attempt "$ATTEMPT" --revision "$REVISION" --inputs inputs --out release-output/native
+      - name: Verify the reviewed main release build path
+        if: env.REHEARSAL == 'true'
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.REHEARSAL_CACHIX_AUTH_TOKEN }}
+          CONTRACT_BUILD_TIMEOUT: "5400"
+          CONTRACT_TEST_TIMEOUT: "2400"
+          CONTRACT_READY_DEADLINE: "300"
+        run: >-
+          python3 .agents/skills/neohaskell-release/scripts/releases/rehearsal.py platform
+          "$TARGET" "$RUNNER_TEMP/rehearsal-seed" "$RUNNER_TEMP/rehearsal-output"
       - uses: actions/upload-artifact@v7
         with:
-          name: ci-release-${{ inputs.attempt }}-${{ matrix.target }}
-          path: release-output/
+          retention-days: ${{ env.REHEARSAL == 'true' && '3' || '' }}
+          name: ${{ env.REHEARSAL == 'true' && format('ci-rehearsal-neohaskell-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.system) || format('ci-release-{0}-{1}', inputs.attempt, matrix.target) }}
+          path: ${{ env.REHEARSAL == 'true' && format('{0}/rehearsal-output/', runner.temp) || 'release-output/' }}
           if-no-files-found: error

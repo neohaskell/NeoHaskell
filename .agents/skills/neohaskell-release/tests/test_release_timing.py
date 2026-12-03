@@ -23,6 +23,9 @@ INSTALLER = "Build the native installer and publish its signed packages"
 CLI = "Build and inspect the standalone CLI"
 SMOKE = "Exercise the developer tools in the built package"
 CONSUMER = "Run the generated-project contract with the standalone CLI"
+RELEASE_SELF_TEST = "Release engine self-tests (offline)"
+REHEARSAL_SEED = "Freeze the starter at the reviewed main revision"
+REHEARSAL_PLATFORM = "Verify the reviewed main release build path"
 UPLOAD = "Run actions/upload-artifact@v7"
 CHECKOUT = "Run actions/checkout@v7.0.1"
 NIX = "Run DeterminateSystems/determinate-nix-action@v3.24.3"
@@ -211,8 +214,9 @@ class ReleaseTiming(unittest.TestCase):
 
     def test_fixture_covers_the_release_workflow_runner_matrix_and_steps(self):
         workflow = (SKILL.parents[2] / ".github/workflows/release-build.yml").read_text()
-        rows = re.findall(r"(?m)^          - system: (\S+)\n            target: (\S+)\n            runner: (\S+)$", workflow)
-        self.assertEqual(sorted(rows), sorted((system, TARGETS[system], runner)
+        rows = re.findall(r"(?m)^          - system: (\S+)\n            target: (\S+)\n            runner: (\S+)\n            native_neo: (true|false)$", workflow)
+        self.assertEqual(sorted(rows), sorted((system, TARGETS[system], runner,
+                                              str(TARGETS[system] in engine.targets_for({"target_policy": engine.TARGET_POLICY})).lower())
                                              for system, (runner, _) in RUNNER_FAMILIES.items()))
         seed, platform = workflow.split("\n  platform:\n")
         for job, source in ((self.seed, seed), *((job, platform) for job in self.platforms.values())):
@@ -220,8 +224,8 @@ class ReleaseTiming(unittest.TestCase):
                 workflow_steps = [name or "Run " + action for name, action in re.findall(
                     r"(?m)^      - (?:name: (.+)|uses: (\S+))$", source
                 )]
-                self.assertEqual(workflow_steps, [item["name"] for item in job["steps"][1:-1]
-                                                 if not item["name"].startswith("Post ")])
+                self.assertEqual([name for name in workflow_steps if name not in (RELEASE_SELF_TEST, REHEARSAL_SEED, REHEARSAL_PLATFORM)],
+                                 [item["name"] for item in job["steps"][1:-1] if not item["name"].startswith("Post ")])
     def test_missing_platform_cannot_pass(self):
         self.jobs.remove(self.platforms["aarch64-linux"])
         self.check(1, reason="Expected one name build_release / Verify aarch64-linux release tools")

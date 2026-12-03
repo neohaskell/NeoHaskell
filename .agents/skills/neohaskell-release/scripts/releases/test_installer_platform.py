@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 import stat
 import tempfile
+from contextlib import nullcontext
 from threading import Barrier, Event, Lock
 import time
 import unittest
@@ -71,6 +72,42 @@ class InstallerPlatform(unittest.TestCase):
         command.assert_called_once_with(
             ["cachix", "push", "neohaskell", self.path], check=True, env={},
         )
+
+    def test_production_keeps_permanent_pin_and_attempt_report_after_shared_build(self):
+        system = "aarch64-linux"
+        target = "aarch64-unknown-linux-gnu"
+        revision = "1" * 40
+        plan = {"id": "2" * 64, "version": "0.18.0", "target_policy": "native-v2"}
+        toolchain = "/nix/store/11111111111111111111111111111111-neo-toolchain"
+        starter = {"flake.nix": "3" * 64}
+        cache = platform.candidate._registry()[1]["trusted_cache_keys"][0]
+        signing_name = cache["key"].split(":", 1)[0]
+        signed = {**self.metadata, "signatures": [signing_name + ":signature"]}
+        closure = {self.path: {**signed, "references": [toolchain]}, toolchain: signed}
+        observations = {"native-installer": {"reported_versions": {"neo-installer": "0.18.0"}}}
+        native = {"native-installer": {"name": "neo-installer-" + target, "size": 42, "sha256": "4" * 64}}
+        with tempfile.TemporaryDirectory() as temporary:
+            out = Path(temporary)
+            built = platform.BuiltPlatform({"pair": self.path}, toolchain, self.openssl, out, native, observations)
+            with (patch.object(platform, "check_platform_inputs", return_value=starter),
+                  patch.object(platform, "build_platform", return_value=nullcontext(built)),
+                  patch.object(platform, "output", return_value=json.dumps(closure)),
+                  patch.object(platform, "remote_info", side_effect=lambda _, path, __: closure[path]),
+                  patch.object(subprocess, "run") as commands, patch.dict(os.environ, CACHIX_AUTH_TOKEN="test-token")):
+                platform.build(SimpleNamespace(root=out), plan, revision, target, out / "inputs", out)
+            self.assertEqual([call.args[0] for call in commands.call_args_list], [
+                ["cachix", "push", "neohaskell", self.path],
+                ["cachix", "pin", "neohaskell", "neo-0.18.0-aarch64-linux", self.path, "--keep-forever"],
+            ])
+            report = json.loads((out / f"platform-{target}.json").read_bytes())
+            self.assertEqual(report, {
+                "attempt": plan["id"], "revision": revision, "version": "0.18.0", "target": target, "system": system,
+                "roots": {"pair": self.path}, "toolchain": toolchain, "native": native, "observations": observations,
+                "starter_hashes": starter, "paths": [
+                    {"store_path": path, "nar_hash": item["narHash"], "nar_size": item["narSize"],
+                     "references": item["references"], "locations": [{"cache": cache["cache"], "signatures": item["signatures"]}]}
+                    for path, item in sorted(closure.items())],
+            })
 
     def test_failed_metadata_verification_cannot_pin_or_write_a_platform_report(self):
         failure = ValueError("unclassified failure")

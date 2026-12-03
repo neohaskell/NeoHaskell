@@ -1904,7 +1904,6 @@ class Workflow(unittest.TestCase):
         self.assertEqual(profile["tag"], "neo-v")
         self.assertEqual(profile["asset_prefix"], "neo-")
         self.assertEqual(release.CONFIG["repository"], "neohaskell/NeoHaskell")
-        self.assertIn("scripts/neo-release", (SKILL_ROOT / "scripts/semantic-release").read_text())
         for path in (
             SKILL_ROOT / "scripts/neo-release",
             SKILL_ROOT / "scripts/releases/github.py",

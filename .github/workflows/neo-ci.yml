@@ -65,8 +65,8 @@ jobs:
           else
             range="${BASE_SHA:?missing pull_request.base.sha}...HEAD"
           fi
-          PATTERN='^(neo/|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(neo-release|cache-prime)$|\.agents/skills/neohaskell-consumer-verification/|\.github/workflows/neo-ci\.yml)'
-          TOOLCHAIN='^(neo/(starter/|lifecycle/src/|assets/templates/flake\.nix\.j2)|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(semantic-release|releases/(installer_platform|assemble_candidate)\.py)$|\.agents/skills/neohaskell-consumer-verification/scripts/neo-toolchain-smoke$|\.github/workflows/neo-ci\.yml)'
+          PATTERN='^(neo/|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(neo-release|cache-prime|release-timing|releases/(rehearsal|cabal_identity)\.py)$|\.agents/skills/neohaskell-consumer-verification/|\.github/workflows/(neo-ci|release-build|release-rehearsal)\.yml)'
+          TOOLCHAIN='^(neo/(starter/|lifecycle/src/|assets/templates/flake\.nix\.j2)|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(semantic-release|releases/(installer_platform|assemble_candidate|rehearsal|cabal_identity)\.py)$|\.agents/skills/neohaskell-consumer-verification/scripts/neo-toolchain-smoke$|\.github/workflows/(neo-ci|release-build|release-rehearsal)\.yml)'
           if [[ -n "$range" ]]; then
             git diff --no-renames --name-only -z "$range" > "$RUNNER_TEMP/neo-ci-paths"
             touched=false
@@ -83,6 +83,7 @@ jobs:
                 .cargo/*|neo/.cargo/*|flake.nix|flake.lock|\
                 .agents/skills/neohaskell-release/scripts/neo-release|.agents/skills/neohaskell-release/scripts/cache-prime|\
                 .agents/skills/neohaskell-consumer-verification/scripts/neo-consumer-contract|\
+                .agents/skills/neohaskell-release/scripts/releases/cabal_identity.py|\
                 .agents/skills/neohaskell-consumer-verification/scripts/check-neoctl-reuse|.github/workflows/neo-ci.yml)
                   consumer=true ;;
               esac
