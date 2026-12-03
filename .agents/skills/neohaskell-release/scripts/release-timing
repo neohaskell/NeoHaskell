@@ -26,6 +26,7 @@ LIMIT_SECONDS = 600
 CHECKOUT = "Run actions/checkout@v7.0.1"
 NIX = "Run DeterminateSystems/determinate-nix-action@v3.24.3"
 RUST_CACHE = "Run Swatinem/rust-cache@v2"
+REHEARSAL_RUST_CACHE_PREFIX = "ci-rehearsal-neohaskell-rust-v1-"
 CACHIX = "Run cachix/cachix-action@v17"
 UPLOAD = "Run actions/upload-artifact@v7"
 INSTALLER = "Build the native installer and publish its signed packages"
@@ -230,6 +231,37 @@ def observations(log, job, system, report, step=INSTALLER, expected_stages=STAGE
             "Installer stage durations exceed the installer step interval")
 
 
+def rehearsal_rust_cache(log):
+    restore_group = re.search(rf"(?ms)^\S+ ##\[group\]{re.escape(RUST_CACHE)}\n(.*?)^\S+ ##\[group\]Run ", log)
+    require(restore_group, "Missing Rust cache restore log")
+    restore = restore_group[1]
+    keys = re.findall(r"(?m)^\S+ (?:Restore|Cache) Key:\n\S+ {5}(\S+)$", restore)
+    require(len(keys) == 2 and keys[0].startswith(REHEARSAL_RUST_CACHE_PREFIX) and keys[1].startswith(keys[0] + "-"),
+            "Missing isolated Rust cache restore configuration")
+    require("Failed to restore:" not in restore and "##[error]" not in restore, "Rust cache restore failed")
+    restored = re.findall(r'(?m)^\S+ Restored from cache key "([^"]+)" full match: (true|false)\.$', restore)
+    miss = re.search(r"(?m)^\S+ No cache found\.$", restore)
+    require((len(restored) == 1 and not miss) or (not restored and miss), "Missing Rust cache restore result")
+    if restored:
+        matched, exact = restored[0]
+        require(matched.startswith(keys[0] + "-") and (matched == keys[1]) == (exact == "true"),
+                "Unexpected restored Rust cache key")
+
+    post = re.split(r"(?m)^\S+ Post job cleanup\.$", log)[1:]
+    saving = [part for part in post if re.search(r"(?m)^\S+ \.\.\. Saving cache \.\.\.$", part)]
+    if restored and restored[0][1] == "true":
+        require(not saving and any(re.search(r"(?m)^\S+ Cache up-to-date\.$", part) for part in post),
+                "Missing Rust cache post-job confirmation of exact hit")
+        return {"restore": "exact", "post": "up-to-date"}
+
+    require(len(saving) == 1 and "... Cleaning cargo registry " in saving[0],
+            "Missing Rust cache post-job cleanup and save")
+    require(not any(marker in saving[0] for marker in ("##[warning]", "##[error]", "Failed to save:")) and
+            re.search(r"(?m)^\S+ Sent ([1-9][0-9]*) of \1 \(100\.0%\), ", saving[0]),
+            "Missing successful Rust cache post-job upload")
+    return {"restore": "fallback" if restored else "miss", "post": "uploaded"}
+
+
 def verify(directory, run_id, run_attempt, workflow_revision, revision, attempt, report):
     run = read_json(directory / "run.json")
     require((run["id"], run["run_attempt"], run["head_sha"], run["path"], run["head_branch"]) ==
@@ -356,8 +388,9 @@ def verify_rehearsal(directory, repo, identity, report):
             bundle = rehearsal.archive_platform(zipped, identity, system, has_native, hashes)
         stages = (("standalone",) if has_native else ()) + STAGES + ("empty-store-acquisition", "package-smoke")
         stages += ("generated-consumer",) if consumer else ()
-        observations((directory / f"job-{int(job['id'])}.log").read_text(errors="replace"), job, system, platform,
-                     REHEARSAL_PLATFORM, stages)
+        log = (directory / f"job-{int(job['id'])}.log").read_text(errors="replace")
+        observations(log, job, system, platform, REHEARSAL_PLATFORM, stages)
+        platform["rust_cache"] = rehearsal_rust_cache(log)
         require(bundle["image_version"] == platform["runner_image_version"], "Archive and Actions runner image versions differ")
         platform["network"] = bundle["network"]
         platform["acquisition"] = bundle["acquisition"]

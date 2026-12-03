@@ -93,7 +93,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: neo
-          save-if: ${{ env.REHEARSAL != 'true' }}
+          prefix-key: ${{ env.REHEARSAL == 'true' && 'ci-rehearsal-neohaskell-rust-v1' || '' }}
           shared-key: ${{ matrix.system == 'x86_64-linux' && 'consumer-contract' || format('{0}-build', matrix.target) }}
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
         with:
