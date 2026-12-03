@@ -376,6 +376,9 @@ fn format_result(result: Result<installation::RunOutcome, installation::Transact
                     .operation_complete
                     .replace("{version}", &outcome.version)
             );
+            if outcome.previous_missing {
+                print_warning(&english.previous_missing);
+            }
             if outcome.open_new_shell {
                 println!("{}", english.open_new_shell);
             }

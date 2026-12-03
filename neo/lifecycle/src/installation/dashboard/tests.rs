@@ -1133,6 +1133,10 @@ mod report_tests {
                     stdout.contains("SUCCESS: NeoHaskell 9.8.7 is active."),
                     "{stdout}"
                 );
+                assert_eq!(
+                    stderr.contains("WARNING: Rollback is unavailable"),
+                    mode == "cleanup_success"
+                );
                 assert!(!stdout.contains("saved for rollback"), "{stdout}");
                 assert!(!stdout.contains("have not been checked"), "{stdout}");
             } else if mode == "cleanup_unknown" {
@@ -1200,7 +1204,7 @@ mod report_tests {
                     version: "9.8.7".into(),
                     open_new_shell: false,
                     has_previous: true,
-                    previous_missing: true,
+                    previous_missing: mode == "cleanup_success",
                 },
             )))
         } else if mode == "cleanup_unknown" {
