@@ -44,12 +44,12 @@ class GitFixture:
         for name in ("verify.py", "inputs.json", "coverage.json"):
             shutil.copyfile(POLICY / name, self.policy / name)
         policy = json.loads((self.policy / "inputs.json").read_text())
+        recipe = POLICY.parents[1] / "nix/neo-package.nix"
         policy["flake_projection"]["independent_shapes"].append({
             "projection_sha256": "e044e408cd79adfa9de31c6dbf294b5c56c8f6ef7956a95d80061655137ea7d7",
-            "dependencies": {"nix/neo-package.nix": policy["flake_projection"]["independent_shapes"][0]["dependencies"]["nix/neo-package.nix"]},
+            "dependencies": {"nix/neo-package.nix": VERIFY.digest_bytes(recipe.read_bytes())},
         })
         (self.policy / "inputs.json").write_text(json.dumps(policy))
-        recipe = POLICY.parents[1] / "nix/neo-package.nix"
         self.write("nix/neo-package.nix", recipe.read_text())
         if ready:
             coverage = json.loads((self.policy / "coverage.json").read_text())
@@ -183,9 +183,15 @@ class GateTests(unittest.TestCase):
         f.commit("docs after evidence")
         accepted = f.git("push", "origin", "main", check=False)
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
-        f.write("installer/src/main.rs", "fn main() { println!(\"stale\"); }\n")
-        f.commit("invalidate evidence")
-        self.assertNotEqual(f.git("push", "origin", "main", check=False).returncode, 0)
+        recipe_path = "nix/neo-package.nix"
+        recipe = (f.repo / recipe_path).read_text()
+        changed_recipe = recipe.replace("pname = command;", 'pname = "changed-package";')
+        self.assertNotEqual(changed_recipe, recipe)
+        f.write(recipe_path, changed_recipe)
+        f.commit("change the tested package recipe")
+        rejected = f.git("push", "origin", "main", check=False)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("no selected evidence for relevant inputs", rejected.stderr)
 
     def test_new_refs_use_destination_reachability_and_foreign_head(self):
         f = self.fixture()

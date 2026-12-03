@@ -81,6 +81,7 @@
         ".github/workflows/semantic-release.yml",
         ".github/workflows/neo-release.yml",
         ".github/workflows/cachix-push.yml",
+        ".github/workflows/cachix-rust-deps.yml",
         ".agents/skills/neohaskell-release/references/config.json",
         ".agents/skills/neohaskell-release/references/installer-contract.json",
         ".agents/skills/neohaskell-release/references/required-checks.json",
@@ -126,6 +127,16 @@
         "projected_dependencies": {
           "nix/hix.nix": "fabe9af2447fca16c221a18a6b389b04d0996726877167ce0393bcd8b9dae309"
         }
+      },
+      {
+        "projection_sha256": "aa66b2e13d8475176e2a2515e2d605bd78b8f28772cc7705e22baab16f033293",
+        "dependencies": {
+          "nix/neo-package.nix": "7c1b00842ad7eb7fb64c7db1370afbe7739408840b01478f0624a142826b1695",
+          "flake.lock": "55a29b37c73143da7a3b23446737804360d9d177039dc4e7d813472e06d72fa0"
+        },
+        "projected_dependencies": {
+          "nix/hix.nix": "fabe9af2447fca16c221a18a6b389b04d0996726877167ce0393bcd8b9dae309"
+        }
       }
     ]
   },
@@ -158,6 +169,15 @@
         },
         "projected_dependencies": {
           "flake.nix": "2fd04e0fe4a8b3d4fc976d9b730c45d36736f8b7e3099e9dedd183b136472ac7"
+        }
+      },
+      {
+        "projection_sha256": "fabe9af2447fca16c221a18a6b389b04d0996726877167ce0393bcd8b9dae309",
+        "dependencies": {
+          "flake.lock": "55a29b37c73143da7a3b23446737804360d9d177039dc4e7d813472e06d72fa0"
+        },
+        "projected_dependencies": {
+          "flake.nix": "aa66b2e13d8475176e2a2515e2d605bd78b8f28772cc7705e22baab16f033293"
         }
       }
     ]

@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import tomllib
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[4]
+NIX_BUILD = ("nix", "build", "--no-update-lock-file", "--no-link", "--print-out-paths")
+ANSI_ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\([A-Za-z])")
+
+
+def run(*args, cwd=ROOT, env=None):
+    return subprocess.check_output(args, cwd=cwd, env=env, text=True).strip()
+
+
+def package_paths(checkout, system):
+    return json.loads(run("nix", "eval", "--json", "--no-update-lock-file", f".#packages.{system}.neo",
+                          "--apply", "neo: { final = neo.drvPath; donor = neo.rustDeps.drvPath or null; }", cwd=checkout))
+
+
+def recipe_donor(system, *, change_compiler=False, cwd=ROOT):
+    flake_url = json.dumps("git+" + cwd.as_uri())
+    compiler = """rustPlatform = pkgs.makeRustPlatform {
+        inherit (pkgs) cargo;
+        rustc = pkgs.rustc.overrideAttrs { compilerIdentityProbe = "changed"; };
+      };""" if change_compiler else ""
+    expr = f'''let
+      flake = builtins.getFlake {flake_url};
+      pkgs = flake.legacyPackages.{system};
+      neo = pkgs.callPackage (flake.outPath + "/nix/neo-package.nix") {{
+        cargoArtifactHooks = if pkgs.system == "x86_64-darwin" then null else flake.inputs.crane.mkLib pkgs;
+        {compiler}
+      }};
+    in neo.rustDeps.drvPath or null'''
+    return json.loads(run("nix", "eval", "--impure", "--json", "--expr", expr, cwd=cwd))
+
+
+def replaced(text, before, after):
+    assert text.count(before) == 1, before
+    return text.replace(before, after)
+
+
+def check_identity(system):
+    cargo_manifest = "neo/Cargo.toml"
+    cargo_lock = "neo/Cargo.lock"
+    starter = "neo/starter/src/Starter/Counter/Entity.hs"
+    ide = "neo/assets/ide/dist/index.html"
+    recipe = "nix/neo-package.nix"
+    with tempfile.TemporaryDirectory(prefix="neo-rust-identity-") as temp:
+        checkout = Path(temp)
+        run("git", "clone", "--quiet", "--shared", ROOT, checkout)
+        baseline = package_paths(checkout, system)
+        assert baseline["donor"] is not None, system
+        version = tomllib.loads((checkout / cargo_manifest).read_text())["package"]["version"]
+        probes = [
+            ("version", False, [(cargo_manifest, f'version = "{version}"', 'version = "99.0.0"'),
+                                (cargo_lock, f'name = "neo"\nversion = "{version}"', 'name = "neo"\nversion = "99.0.0"')]),
+            ("starter", False, [(starter, None, "\n-- dependency identity probe\n")]),
+            ("IDE", False, [(ide, None, "\n<!-- dependency identity probe -->\n")]),
+            ("dependency", True, [(cargo_manifest, 'mime_guess = "2"', 'mime_guess = "2"\nitoa = "1"'),
+                                  (cargo_lock, ' "insta",\n "jsonschema",', ' "insta",\n "itoa",\n "jsonschema",')]),
+            ("feature", True, [(cargo_manifest, None, "\n[features]\nidentity-probe = []\n")]),
+            ("Rust flags", True, [(recipe, "  pname = command;", '  pname = command;\n  NIX_RUSTFLAGS = "-C opt-level=2";')]),
+            ("native tool", True, [(recipe, "nativeCheckInputs = [ bash git nix python3 ];",
+                                    "nativeCheckInputs = [ bash git nix python3 zstd ];")]),
+        ]
+        for name, changes_donor, edits in probes:
+            originals = {path: (checkout / path).read_bytes() for path, _, _ in edits}
+            try:
+                for path, before, after in edits:
+                    file = checkout / path
+                    text = file.read_text()
+                    file.write_text(text + after if before is None else replaced(text, before, after))
+                paths = package_paths(checkout, system)
+                assert paths["final"] != baseline["final"], (name, paths)
+                assert (paths["donor"] != baseline["donor"]) == changes_donor, (name, paths)
+                print(f"{name}: {paths}")
+            finally:
+                for path, original in originals.items():
+                    (checkout / path).write_bytes(original)
+
+        lifecycle_edge = 'neo-lifecycle = { path = "lifecycle" }'
+        for invalid, diagnostic in [
+            ('neo-lifecycle = { path = "lifecycle", version = "0.0.0" }', "dependency sources"),
+            (lifecycle_edge + '\naliased = { path = "lifecycle", package = "neo-lifecycle" }', "dependency sources"),
+            (lifecycle_edge + '\n\n[patch.crates-io]\nitoa = { path = "lifecycle" }', "manifest fields"),
+        ]:
+            manifest = checkout / cargo_manifest
+            original = manifest.read_text()
+            try:
+                manifest.write_text(replaced(original, lifecycle_edge, invalid))
+                expect_failure(diagnostic, "nix", "eval", "--raw", ".#neo.rustDeps.drvPath", cwd=checkout)
+            finally:
+                manifest.write_text(original)
+        assert recipe_donor(system, cwd=checkout) == baseline["donor"]
+        assert recipe_donor(system, change_compiler=True, cwd=checkout) != baseline["donor"]
+        donors = {recipe_donor(target, cwd=checkout) for target in ("x86_64-linux", "aarch64-linux", "aarch64-darwin")}
+        assert len(donors) == 3 and None not in donors, donors
+        assert recipe_donor("x86_64-darwin", cwd=checkout) is None
+        assert run("nix", "eval", "--json", ".#neo-installer", "--apply", "installer: installer ? rustDeps",
+                   cwd=checkout) == "false"
+        print("Target, installer and unsupported workspace checks passed")
+
+
+def expect_failure(diagnostic, *args, cwd=ROOT):
+    result = subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    assert result.returncode and diagnostic in result.stdout, result.stdout
+    return result.stdout
+
+
+def derivation_env(drv):
+    records = json.loads(run("nix", "derivation", "show", drv))
+    return next(iter(records.get("derivations", records).values()))["env"]
+
+
+def metadata(workspace, cargo, environment):
+    result = json.loads(run(cargo, "metadata", "--format-version", "1", "--locked", "--offline",
+                            "--manifest-path", Path(workspace) / "Cargo.toml", env=environment))
+    local = {pkg["id"]: pkg["name"] for pkg in result["packages"] if pkg["source"] is None}
+    assert set(local.values()) == {"neo", "neo-lifecycle"}, local
+    nodes = {}
+    for node in result["resolve"]["nodes"]:
+        deps = {(dep["name"], local.get(dep["pkg"], dep["pkg"]), json.dumps(dep["dep_kinds"], sort_keys=True))
+                for dep in node["deps"]}
+        nodes[local.get(node["id"], node["id"])] = (set(node["features"]), deps)
+    external = {pkg["id"]: pkg["manifest_path"] for pkg in result["packages"] if pkg["source"] is not None}
+    return nodes, external
+
+
+def check_native(system):
+    path = package_paths(ROOT, system)
+    donor_env = derivation_env(path["donor"])
+    final_env = derivation_env(path["final"])
+    real_src = final_env["src"]
+    assert real_src not in run("nix-store", "--query", "--requisites", path["donor"]).splitlines()
+    run(*NIX_BUILD, "--option", "substituters", "https://cache.nixos.org https://cache.iog.io",
+        "--option", "extra-substituters", "", ".#neo.rustDeps", ".#neo")
+    donor_log = ANSI_ESCAPE.sub("", run("nix", "log", ".#neo.rustDeps"))
+    final_log = ANSI_ESCAPE.sub("", run("nix", "log", ".#neo"))
+    local = {"neo", "neo-lifecycle"}
+    assert set(re.findall(r"\bCompiling (\S+) v", donor_log)) > local
+    assert set(re.findall(r"\bCompiling (\S+) v", final_log)) == local
+    assert "test result: ok" not in donor_log and "test result: ok" in final_log
+    assert final_log.index("Finished cargoSetupPostPatchHook") < final_log.index("decompressing cargo artifacts")
+    cargo, rustc = [next(Path(tool) / "bin" / name for tool in donor_env["nativeBuildInputs"].split()
+                        if (Path(tool) / "bin" / name).is_file() and "auditable" not in tool)
+                    for name in ("cargo", "rustc")]
+    with tempfile.TemporaryDirectory(prefix="neo-rust-native-") as temp:
+        home = Path(temp)
+        shutil.copyfile(Path(final_env["cargoDeps"]) / ".cargo/config.toml", home / "config.toml")
+        environment = {**os.environ, "CARGO_HOME": temp, "RUSTC": str(rustc)}
+        assert metadata(real_src, cargo, environment) == metadata(donor_env["src"], cargo, environment)
+        print("Real and dependency-only workspaces have the same locked graph, features and dependency kinds")
+
+    repository = json.dumps("git+" + ROOT.as_uri())
+    bad_lock = f'''let flake = builtins.getFlake {repository}; in
+      flake.packages.{system}.neo.overrideAttrs (old: {{
+        postUnpack = old.postUnpack + ''
+          printf '\\n' >> "$sourceRoot/Cargo.lock"
+        '';
+      }})'''
+    failed_log = expect_failure("Cargo.lock is not the same", *NIX_BUILD, "--print-build-logs", "--impure", "--expr", bad_lock)
+    assert "decompressing cargo artifacts" not in failed_log
+
+    neo = Path(final_env["out"]) / "bin/neo"
+    assert sorted(p.name for p in neo.parent.iterdir()) == ["neo"]
+    version = tomllib.loads((ROOT / "neo/Cargo.toml").read_text())["package"]["version"]
+    assert run(neo, "--version") == f"neo {version}"
+    content = neo.read_bytes()
+    runtime = set(run("nix", "path-info", "--recursive", neo.parent.parent).splitlines())
+    excluded = set(final_env["disallowedReferences"].split())
+    assert excluded and not excluded.intersection(runtime), runtime
+    for path in excluded:
+        assert Path(path).name.split("-", 1)[0].encode() not in content, path
+    for relative in ("starter/src/Starter/Counter/Entity.hs", "starter/flake.lock", "assets/ide/dist/index.html"):
+        assert (ROOT / "neo" / relative).read_bytes() in content, relative
+    if system == "aarch64-darwin":
+        run("/usr/bin/codesign", "--verify", "--strict", neo)
+    print(f"{neo}: sealed tests, lock mismatch, embedded data and closure checks passed")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Verify dependency reuse in the sealed native Neo build")
+    parser.add_argument("--identity-only", action="store_true", help="compare derivations without building packages")
+    args = parser.parse_args()
+    system = run("nix", "eval", "--impure", "--raw", "--expr", "builtins.currentSystem")
+    check_identity(system)
+    if not args.identity_only:
+        check_native(system)
+
+
+if __name__ == "__main__":
+    main()
