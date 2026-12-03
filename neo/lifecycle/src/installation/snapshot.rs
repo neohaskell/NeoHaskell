@@ -554,7 +554,7 @@ mod tests {
         let locator = super::super::CandidateLocator::parse(&format!("0.17.3@{}", "c".repeat(64))).unwrap();
         let executor = super::super::Executor::Bootstrap(locator);
         let mut record = InstallationRecord::default();
-        let demand = |record: &InstallationRecord, request: Request| executor.demand(record.ready_demand(&request).unwrap());
+        let demand = |record: &InstallationRecord, request: Request| executor.demand(record, &request).unwrap();
         assert_eq!(demand(&record, Request::Install(None)), Demand::Recorded(selected("0.17.3", 'c')));
         assert_eq!(demand(&record, Request::Install(Some("0.17.0".into()))), Demand::SelectExact("0.17.0".into()));
         record.pinned = Some(selected("0.17.2", 'b'));

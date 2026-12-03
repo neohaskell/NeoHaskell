@@ -72,12 +72,16 @@ impl CandidateLocator {
 }
 
 impl Executor {
-    pub(super) fn demand(self, demand: snapshot::Demand) -> snapshot::Demand {
-        match (self, demand) {
-            (Self::Bootstrap(locator), snapshot::Demand::SelectLatest) => {
-                snapshot::Demand::Recorded(locator.selection())
+    pub(super) fn demand(
+        self,
+        record: &super::InstallationRecord,
+        request: &snapshot::Request,
+    ) -> Result<snapshot::Demand, TransactionError> {
+        match (self, request) {
+            (Self::Bootstrap(locator), snapshot::Request::Install(None)) => {
+                Ok(snapshot::Demand::Recorded(locator.selection()))
             }
-            (_, demand) => demand,
+            _ => record.ready_demand(request),
         }
     }
 }
@@ -212,8 +216,13 @@ impl InstallationOwner {
         let commands = self.observe_command_path().await?;
         self.effects.observe(Activity::CheckingNix);
         let before = recovery.projected.committed.clone();
+        let demand = executor.demand(&recovery.projected, &request)?;
         let offline = matches!(&request, snapshot::Request::Rollback)
-            || matches!(&request, snapshot::Request::Install(None)) && before.is_some();
+            || matches!(
+                (&request, &demand, &before),
+                (snapshot::Request::Install(None), snapshot::Demand::Recorded(selected), Some(roles))
+                    if roles.active.selection.as_ref() == Some(selected)
+            );
         if !offline {
             super::cache_setup::check_pending()?;
         }
@@ -234,7 +243,7 @@ impl InstallationOwner {
             }
         };
         self.effects.observe(Activity::Selecting);
-        let selected = match executor.demand(recovery.projected.ready_demand(&request)?) {
+        let selected = match demand {
             snapshot::Demand::Recorded(selected) => selected,
             snapshot::Demand::SelectExact(version) => source
                 .select_exact(&version)
