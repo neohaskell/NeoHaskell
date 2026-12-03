@@ -292,12 +292,15 @@ printf 'Consent received.\\n'
     def test_latest_bootstrap_report_replaces_the_prior_report_at_a_stable_path(self):
         first = self.run_bootstrap(self.installer(), FIXTURE_DOWNLOAD_FAILURE="yes")
         self.assertEqual(first.returncode, 1)
+        self.assertIn(b"FAILED: " + MESSAGES["bootstrap_download"].encode(), first.stderr)
+        self.assertNotIn(b"installer-download.json", first.stderr)
         report_path = self.state / "neohaskell-diagnostics" / "installer-download.json"
         self.assertTrue(report_path.is_file())
         self.assertEqual(json.loads(report_path.read_bytes())["report"]["error"], "download_failed")
 
         second = self.run_bootstrap(self.installer(status=0, message=""))
         self.assertEqual(second.returncode, 0, second.stderr.decode())
+        self.assertNotIn(b"installer-download.json", second.stderr)
         self.assertEqual(list((self.state / "neohaskell-diagnostics").glob("*.json")), [report_path])
         self.assertEqual(json.loads(report_path.read_bytes())["report"]["error"], "none")
         self.assertEqual(report_path.stat().st_mode & 0o777, 0o600)
@@ -316,10 +319,15 @@ printf 'Consent received.\\n'
         install_path.write_bytes(payload.ljust(1024, b" "))
         install_path.chmod(0o600)
 
+        first = self.run_bootstrap(self.installer(), FIXTURE_DOWNLOAD_FAILURE="yes")
+        self.assertEqual(first.returncode, 1)
+        self.assertEqual(install_path.read_bytes(), payload.ljust(1024, b" "))
+        download_path = directory / "installer-download.json"
+        self.assertEqual(json.loads(download_path.read_bytes())["report"]["error"], "download_failed")
+
         result = self.run_bootstrap(self.installer(status=0, message=""))
         self.assertEqual(result.returncode, 0, result.stderr.decode())
         self.assertEqual(install_path.read_bytes(), payload.ljust(1024, b" "))
-        download_path = directory / "installer-download.json"
         self.assertEqual(json.loads(download_path.read_bytes())["report"]["error"], "none")
         self.assertEqual(len(list(directory.glob("*.json"))), 2)
 
