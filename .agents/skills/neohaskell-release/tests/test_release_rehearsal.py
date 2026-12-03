@@ -475,6 +475,7 @@ class RehearsalArchives(unittest.TestCase):
             ])
             label, image = runner.RUNNER_FAMILIES[system]
             job["labels"] = [label]
+            key = f"ci-rehearsal-neohaskell-rust-v1-{system}-12345678"
             names = () if system == "aarch64-linux" else ("standalone",)
             names += ("openssl", "native-installer", "starter-toolchain", "nix-pair", "nix-neo", "nix-neoctl", "cache-push",
                       "cache-metadata", "cache-pin", "empty-store-acquisition", "package-smoke")
@@ -482,7 +483,15 @@ class RehearsalArchives(unittest.TestCase):
                 names += ("generated-consumer",)
             (self.directory / f"job-{job['id']}.log").write_text("\n".join([
                 f"{runner.instant(40)} ##[group]Runner Image", f"{runner.instant(40)} Image: {image}",
-                f"{runner.instant(40)} Version: 20261203.1", *(f"{runner.instant(52)} release-stage {name} success 1000" for name in names),
+                f"{runner.instant(40)} Version: 20261203.1", f"{runner.instant(41)} ##[group]{runner.RUST_CACHE}",
+                f"{runner.instant(41)} Restore Key:", f"{runner.instant(41)}     {key}",
+                f"{runner.instant(41)} Cache Key:", f"{runner.instant(41)}     {key}-23456789",
+                f"{runner.instant(41)} No cache found.", f"{runner.instant(42)} ##[group]{runner.NIX}",
+                *(f"{runner.instant(52)} release-stage {name} success 1000" for name in names),
+                f"{runner.instant(541)} Post job cleanup.",
+                f"{runner.instant(542)} ... Cleaning cargo registry (cache-all-crates: false) ...",
+                f"{runner.instant(543)} ... Saving cache ...", f"{runner.instant(545)} Sent 123 of 123 (100.0%), 1.0 MBs/sec",
+                f"{runner.instant(546)} Post job cleanup.",
             ]))
         transfer = fixture.job("transfer", 570, 629, [at(runner.CHECKOUT, 570, 575), at(runner.DOWNLOAD, 575, 605),
             at("Verify the transferred rehearsal archives", 605, 610), at(runner.UPLOAD, 610, 615),
@@ -518,10 +527,46 @@ class RehearsalArchives(unittest.TestCase):
         self.assertFalse(report["hosted_execution_sample_passed"])
         self.assertEqual(report["platforms"]["x86_64-linux"]["critical_execution_seconds"], 600)
         self.assertEqual(report["platforms"]["x86_64-linux"]["critical_path_seconds"], 619)
+        self.assertEqual(report["platforms"]["x86_64-linux"]["rust_cache"], {"restore": "miss", "post": "uploaded"})
         jobs[-1]["completed_at"] = timing_fixture.instant(630)
         status, report = self.run_timing(jobs)
         self.assertEqual(status, 1, report)
         self.assertTrue(any("exceeds 600 seconds" in error for error in report["errors"]))
+
+    def test_timing_requires_rust_cache_post_work_unless_restore_matched_exactly(self):
+        jobs = self.timing()
+        job = next(job for job in jobs if job["name"] == "rehearse / Verify x86_64-linux release tools")
+        path = self.directory / f"job-{job['id']}.log"
+        original = path.read_text()
+        key = "ci-rehearsal-neohaskell-rust-v1-x86_64-linux-12345678"
+        upload = "Sent 123 of 123 (100.0%), 1.0 MBs/sec"
+        for result, matched, exact, report in (("fallback", f"{key}-3456789a", "false", "uploaded"),
+                                               ("exact", f"{key}-23456789", "true", "up-to-date")):
+            with self.subTest(result=result):
+                log = original.replace("No cache found.", f'Restored from cache key "{matched}" full match: {exact}.')
+                if result == "exact":
+                    log = re.sub(r"(?m)^.*(?:Cleaning cargo registry|Saving cache|Sent 123 of 123).*$", "", log)
+                    log = log.replace(f"{timing_fixture.instant(541)} Post job cleanup.",
+                                      f"{timing_fixture.instant(541)} Post job cleanup.\n"
+                                      f"{timing_fixture.instant(542)} Cache up-to-date.")
+                path.write_text(log)
+                status, evidence = self.run_timing(jobs)
+                self.assertEqual(status, 0, evidence)
+                self.assertEqual(evidence["platforms"]["x86_64-linux"]["rust_cache"], {"restore": result, "post": report})
+
+        for message, replacement, error in (
+            ("... Saving cache ...", "", "Missing Rust cache post-job cleanup and save"),
+            (upload, "Cache up-to-date.", "Missing successful Rust cache post-job upload"),
+            (upload, "Sent 122 of 123 (100.0%), 1.0 MBs/sec", "Missing successful Rust cache post-job upload"),
+            (upload, f"{upload}\n{timing_fixture.instant(545)} ##[warning]unable to finalize", "Missing successful Rust cache post-job upload"),
+            ("No cache found.", f"##[warning]Failed to restore: denied\n{timing_fixture.instant(41)} No cache found.", "Rust cache restore failed"),
+            (key, "v0-rust-consumer-contract-Linux-x64-12345678", "Missing isolated Rust cache restore configuration"),
+        ):
+            with self.subTest(replacement=replacement):
+                path.write_text(original.replace(message, replacement))
+                status, evidence = self.run_timing(jobs)
+                self.assertEqual(status, 1, evidence)
+                self.assertIn(error, evidence["errors"][0])
 
     def test_timing_requires_the_offline_release_gate_on_the_measured_path(self):
         jobs = self.timing()

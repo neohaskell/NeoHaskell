@@ -22,6 +22,8 @@ From a checkout of the measured commit, run:
 
 The verifier checks the hosted job records, exact archive digests, and downloaded payload identities. It sums seed, platform, and hosted transfer execution for each platform, including the offline release-engine self-tests, job setup, and cleanup. It reports elapsed path time and queue separately. A sample over 600 seconds or missing required work fails. An offline fixture cannot establish hosted timing.
 
+The Rust action uses the stable `ci-rehearsal-neohaskell-rust-v1` Actions cache prefix. A miss or fallback restore must include post-job cleanup and a complete upload in the timing record. An exact restore can use the action's up-to-date path. These states describe the Rust cache only. Use the build, Nix, and Cachix evidence to classify the full run.
+
 Rehearsal times the checks that ran at the reviewed source commit. Production still has its own planning, provenance verification, candidate assembly, publication, and reconciliation. Use production evidence to time those operations or to certify an immutable release attempt.
 
 The report distinguishes a deduplicated push from a push with observed logical NAR bytes. It does not infer changed-input performance from an upload. Compare the exact revisions, input changes, build logs, and upload observations before labeling changed-input or warm samples. Do not apply a sample to a different historical release attempt.
