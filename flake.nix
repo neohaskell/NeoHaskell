@@ -36,7 +36,7 @@
         neo = pkgs.callPackage ./nix/neo-package.nix {
           cargoArtifactHooks = if system == "x86_64-darwin" then null else crane.mkLib pkgs;
         };
-        neoctlSource = pkgs.runCommand "neoctl-project" {
+        neoctlGenerated = pkgs.runCommand "neoctl-project" {
           nativeBuildInputs = [ neo ];
         } ''
           cp -R ${./neoctl} "$out"
@@ -46,10 +46,19 @@
           export NEO_SKIP_NETWORK=1
           neo --ci generate
         '';
+        neoctlSource = builtins.path {
+          path = "${neoctlGenerated}";
+          name = "neoctl-project";
+        };
         neoctlFlake = (import "${neoctlSource}/flake.nix").outputs {
           self = neoctlSource;
           inherit nixpkgs flake-utils haskellNix;
-          neohaskell = self;
+          neohaskell = self // {
+            frameworkPackageSource = import ./neo/starter/nix/framework-package-source.nix {
+              inherit (pkgs) lib;
+              frameworkSource = self;
+            };
+          };
         };
         neoctl = neoctlFlake.packages.${system}."neoctl:exe:neoctl";
         neo-installer = pkgs.callPackage ./nix/neo-package.nix {

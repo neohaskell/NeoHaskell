@@ -82,7 +82,10 @@ let
         hasql < 1.10,
         opt-env-conf < 0.11
     '';
-    inputMap."${frameworkGitUrl}/${frameworkRevision}" = frameworkSource;
+    inputMap."${frameworkGitUrl}/${frameworkRevision}" = import ./framework-package-source.nix {
+      inherit (pkgs) lib;
+      inherit frameworkSource;
+    };
   };
   docsGhc = (docs.shellFor {
     packages = ps: [ ps.neo-toolchain-docs ];
