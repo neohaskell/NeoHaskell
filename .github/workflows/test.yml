@@ -262,7 +262,7 @@ jobs:
           nix develop .#ci --command cabal test nhcore-test-service --test-show-details=direct \
             --test-option=--skip --test-option='Erasable key store'
           nix develop .#ci --command cabal test nhcore-test-service --test-show-details=direct \
-            --test-option=--match --test-option='Erasable key store' | tee "$RUNNER_TEMP/erasable-service.log"
+            --test-option=--no-color --test-option=--match --test-option='Erasable key store' | tee "$RUNNER_TEMP/erasable-service.log"
           grep -Ex '12 examples, 0 failures' "$RUNNER_TEMP/erasable-service.log"
       - name: Check entity event compiler rejections
         run: nix develop .#ci --command python3 core/test/Service/Event/check_compiler_rejections.py
