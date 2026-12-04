@@ -165,11 +165,13 @@ jobs:
       - name: Production build matches committed bundle
         run: ./.agents/skills/neohaskell-consumer-verification/scripts/neo-dist-check
       - name: Frontend tests (report-only imported baseline)
+        if: "!cancelled() && hashFiles('neo/assets/ide/node_modules/.package-lock.json') != ''"
         continue-on-error: true
         run: |
-          nix develop ./neo -c bash -c 'cd neo/assets/ide && npx vitest run' 2>&1 \
+          nix develop ./neo -c bash -c 'cd neo/assets/ide && ./node_modules/.bin/vitest run' 2>&1 \
             | tee "$GITHUB_STEP_SUMMARY"
       - name: eslint (report-only baseline)
+        if: "!cancelled() && hashFiles('neo/assets/ide/node_modules/.package-lock.json') != ''"
         continue-on-error: true
         run: |
           nix develop ./neo -c bash -c 'cd neo/assets/ide && npm run lint' 2>&1 \
@@ -247,7 +249,7 @@ jobs:
       - uses: cachix/cachix-action@v17
         if: >-
           github.event_name == 'push'
-          && github.repository == 'neohaskell/NeoHaskell'
+          && github.repository == 'neohaskell/NeoHaskell' && github.ref_protected
           && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration/neo-monorepo')
         continue-on-error: true
         with:
@@ -289,7 +291,7 @@ jobs:
       - name: Save installed starter libraries
         if: >-
           github.event_name == 'push'
-          && github.repository == 'neohaskell/NeoHaskell'
+          && github.repository == 'neohaskell/NeoHaskell' && github.ref_protected
           && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration/neo-monorepo')
           && steps.cabal-store.outputs.cache-hit != 'true'
           && steps.cabal-units.outputs.added == 'true'
@@ -322,7 +324,7 @@ jobs:
       - name: Publish and verify the retained starter closure
         if: >-
           github.event_name == 'push'
-          && github.repository == 'neohaskell/NeoHaskell'
+          && github.repository == 'neohaskell/NeoHaskell' && github.ref_protected
           && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration/neo-monorepo')
         continue-on-error: true
         timeout-minutes: 20

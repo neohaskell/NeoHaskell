@@ -90,10 +90,12 @@ jobs:
       - name: Run doctest suite
         run: nix develop .#ci --command ./.agents/skills/neohaskell-test/scripts/run-doctest --strict
       - name: Archive the Cabal build
-        run: tar -cf "$RUNNER_TEMP/dist-newstyle.tar" dist-newstyle
+        env:
+          ZSTD_CLEVEL: "1"
+        run: tar --zstd -cf "$RUNNER_TEMP/dist-newstyle.tar.zst" dist-newstyle
       - uses: actions/upload-artifact@v7
         with:
-          path: ${{ runner.temp }}/dist-newstyle.tar
+          path: ${{ runner.temp }}/dist-newstyle.tar.zst
           archive: false
           retention-days: 1
           if-no-files-found: error
@@ -108,12 +110,12 @@ jobs:
       - &download-cabal-build
         uses: actions/download-artifact@v8
         with:
-          name: dist-newstyle.tar
+          name: dist-newstyle.tar.zst
           path: ${{ runner.temp }}
           skip-decompress: true
       - &extract-cabal-build
         name: Extract the Cabal build
-        run: tar -xf "$RUNNER_TEMP/dist-newstyle.tar"
+        run: tar -xf "$RUNNER_TEMP/dist-newstyle.tar.zst"
       - name: Run nhcore-test-core
         run: |
           set -o pipefail
@@ -254,7 +256,14 @@ jobs:
       - name: Run nhcore-test-service
         env:
           POSTGRES_AVAILABLE: "true"
-        run: LOG_LEVEL=Warn nix develop .#ci --command cabal test nhcore-test-service --test-show-details=direct
+          LOG_LEVEL: Warn
+        run: |
+          set -o pipefail
+          nix develop .#ci --command cabal test nhcore-test-service --test-show-details=direct \
+            --test-option=--skip --test-option='Erasable key store'
+          nix develop .#ci --command cabal test nhcore-test-service --test-show-details=direct \
+            --test-option=--match --test-option='Erasable key store' | tee "$RUNNER_TEMP/erasable-service.log"
+          grep -Ex '12 examples, 0 failures' "$RUNNER_TEMP/erasable-service.log"
       - name: Check entity event compiler rejections
         run: nix develop .#ci --command python3 core/test/Service/Event/check_compiler_rejections.py
 

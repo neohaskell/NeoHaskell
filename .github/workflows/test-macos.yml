@@ -52,8 +52,10 @@ jobs:
         run: nix develop .#ci --command cabal build all --disable-documentation
 
       - name: Run framework suites
+        env:
+          POSTGRES_AVAILABLE: "true"
         run: >-
-          nix develop .#ci --command cabal test --test-show-details=direct
+          nix develop .#ci --command cabal test --keep-going --test-show-details=direct
           nhcore-test-auth nhcore-test-auth-dns nhcore-test-core
           nhcore-test-integration nhintegrations-test nhcore-test-service
 

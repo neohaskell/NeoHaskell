@@ -273,7 +273,7 @@ class CiVerificationTests(unittest.TestCase):
 
     def assert_macos_integrations_required(self, text):
         job = job_block(text, "tests-macos")
-        command = re.search(r"(?m)^          nix develop .#ci --command cabal test --test-show-details=direct(\n(?:          [^\n]+\n?)+)", job)
+        command = re.search(r"(?m)^          nix develop .#ci --command cabal test --keep-going --test-show-details=direct(\n(?:          [^\n]+\n?)+)", job)
         self.assertIsNotNone(command)
         self.assertCountEqual(command[1].split(), (
             "nhcore-test-auth", "nhcore-test-auth-dns", "nhcore-test-core",
@@ -295,7 +295,7 @@ class CiVerificationTests(unittest.TestCase):
         source = workflow("test-macos.yml")
         for old, new in (
             ("nhintegrations-test nhcore-test-service", "nhcore-test-service"),
-            ("cabal test --test-show-details=direct", "cabal test nhcore-test-integration --test-show-details=direct"),
+            ("cabal test --keep-going --test-show-details=direct", "cabal test nhcore-test-integration --test-show-details=direct"),
             ("--test-show-details=direct", "--test-show-details=direct --test-options=--match=Video"),
             ("  workflow_dispatch:", "  push:"),
         ):
@@ -378,11 +378,11 @@ class CiVerificationTests(unittest.TestCase):
         text = workflow("test.yml")
         build = job_block(text, "build")
         core = job_block(text, "test-core")
-        self.assertRegex(build, r"(?m)^          path: \$\{\{ runner.temp \}\}/dist-newstyle.tar$")
+        self.assertRegex(build, r"(?m)^          path: \$\{\{ runner.temp \}\}/dist-newstyle\.tar\.zst$")
         self.assertIn("archive: false", build)
-        self.assertRegex(core, r"(?m)^          name: dist-newstyle.tar$")
+        self.assertRegex(core, r"(?m)^          name: dist-newstyle\.tar\.zst$")
         self.assertRegex(core, r"(?m)^          path: \$\{\{ runner.temp \}\}$")
-        archive = re.search(r"(?m)^        run: (tar -cf .+)$", build)[1]
+        archive = re.search(r"(?m)^        run: (tar --zstd -cf .+)$", build)[1]
         extract = re.search(r"(?m)^        run: (tar -xf .+)$", core)[1]
         with tempfile.TemporaryDirectory(dir=temp_root()) as directory:
             temporary = Path(directory)
