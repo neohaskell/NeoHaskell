@@ -2117,6 +2117,174 @@
       "source_sha": "f0caa9965b7a1ab37e53b9d4613c2fec0ba38fb6",
       "target_policy": "native-v2",
       "version": "0.20.2"
+    },
+    {
+      "base_sha": "ab9c0e31d655dbf0b3ee85909b4216f1ffb8d4ab",
+      "base_tag": "neo-v0.20.0",
+      "base_version": "0.20.0",
+      "bootstrap": false,
+      "contract_registry_sha256": "993db493d248ac754cf1c6631d03aa63f3be766e489d927a6c72d10d28cbb961",
+      "date": "2026-12-04",
+      "distribution_policy": "installer-v1",
+      "group": "platform",
+      "id": "e23bb9da5ac135f063244ab556ff9e1f667dc7a524fc9d3d9464dcf64e93cff9",
+      "impact": "compatible",
+      "kind": "release",
+      "notes": [
+        {
+          "category": "Improved",
+          "commit": "bd920a8439335561e61586d86bacbe18a20057fb",
+          "component": "Framework",
+          "group": "platform",
+          "hash": "3ee290ab900e3ecfbcd3a63d507dfd791ab3b6746cc48f3bc7bb647a0254a155",
+          "impact": "none",
+          "original_hash": "3ee290ab900e3ecfbcd3a63d507dfd791ab3b6746cc48f3bc7bb647a0254a155",
+          "path": ".changes/website-developer-happiness.md",
+          "sections": {
+            "Summary": "The website shows how to build and check an application by hand, with optional guidance for working with an AI agent. This is a website and documentation update. Existing NeoHaskell applications need no migration or package update."
+          },
+          "text": "---\ngroup: platform\ncomponent: Framework\nimpact: none\ncategory: Improved\n---\n\n## Summary\n\nThe website shows how to build and check an application by hand, with optional guidance for working with an AI agent. This is a website and documentation update. Existing NeoHaskell applications need no migration or package update.\n"
+        },
+        {
+          "category": "Fixed",
+          "commit": "a1a6616715a3f9d07c7c8d6e089975eeb672fc71",
+          "component": "Framework",
+          "group": "platform",
+          "hash": "452411eb1a9aff30f766186795aa8c0595c127ef85d4167f472b1232c966d694",
+          "impact": "none",
+          "original_hash": "452411eb1a9aff30f766186795aa8c0595c127ef85d4167f472b1232c966d694",
+          "path": ".changes/website-homepage-social-card.md",
+          "sections": {
+            "Summary": "Homepage links shared on social networks include NeoHaskell artwork and the title and description in the page's language. This change only affects the website."
+          },
+          "text": "---\ngroup: platform\ncomponent: Framework\nimpact: none\ncategory: Fixed\n---\n\n## Summary\n\nHomepage links shared on social networks include NeoHaskell artwork and the title and description in the page's language. This change only affects the website.\n"
+        },
+        {
+          "category": "Fixed",
+          "commit": "c0b8beaac522e20aca94902108d721045a5ba84f",
+          "component": "Integrations",
+          "group": "platform",
+          "hash": "7b4431dd400a06c59408522c8e452b122d04a93d0f845151c7d6e75039ef4932",
+          "impact": "compatible",
+          "original_hash": "7b4431dd400a06c59408522c8e452b122d04a93d0f845151c7d6e75039ef4932",
+          "path": ".changes/024-video-audio-contract.md",
+          "sections": {
+            "Summary": "Video audio extraction now returns playable audio within `maxOutputBytes`, including the default 25,000,000-byte limit. Long videos keep their first complete audio frames. Empty or malformed audio reaches `onError` instead of appearing successful.\n\nTemporary media uses an owner-only folder on Linux and macOS, removed when extraction exits. Error commands no longer include temporary paths or raw ffmpeg diagnostics. This does not sandbox ffmpeg or restrict accepted media formats.\n\nNo application changes are needed. Extract a long video and check that the returned WAV plays and its byte length does not exceed your configured limit. Keep the documented dispatcher timeout above the extraction timeout."
+          },
+          "text": "---\ngroup: platform\ncomponent: Integrations\nimpact: compatible\ncategory: Fixed\n---\n\n## Summary\n\nVideo audio extraction now returns playable audio within `maxOutputBytes`, including the default 25,000,000-byte limit. Long videos keep their first complete audio frames. Empty or malformed audio reaches `onError` instead of appearing successful.\n\nTemporary media uses an owner-only folder on Linux and macOS, removed when extraction exits. Error commands no longer include temporary paths or raw ffmpeg diagnostics. This does not sandbox ffmpeg or restrict accepted media formats.\n\nNo application changes are needed. Extract a long video and check that the returned WAV plays and its byte length does not exceed your configured limit. Keep the documented dispatcher timeout above the extraction timeout.\n"
+        },
+        {
+          "category": "Fixed",
+          "commit": "f9c3ff609d6157f5778dbedcb7a6991f725be08d",
+          "component": "CLI",
+          "group": "platform",
+          "hash": "476ac533be7a15c6bb40eb7f6134a0381808dd7e3373d0f567781740ce7994fe",
+          "impact": "none",
+          "original_hash": "476ac533be7a15c6bb40eb7f6134a0381808dd7e3373d0f567781740ce7994fe",
+          "path": ".changes/neoctl-ci-starter-reuse.md",
+          "sections": {
+            "Summary": "The neoctl CI test uses the starter toolchain and checks that it reuses the framework libraries compiled earlier in the job. Pull requests still run neoctl tests through the installed CLI.\nThe change applies only to repository CI."
+          },
+          "text": "---\ngroup: platform\ncomponent: CLI\nimpact: none\ncategory: Fixed\n---\n\n## Summary\n\nThe neoctl CI test uses the starter toolchain and checks that it reuses the framework libraries compiled earlier in the job. Pull requests still run neoctl tests through the installed CLI.\nThe change applies only to repository CI.\n"
+        },
+        {
+          "category": "Fixed",
+          "commit": "c9ac0288031e8eb4a47d5c53209586f1c2c15477",
+          "component": "CLI",
+          "group": "platform",
+          "hash": "2b1cf7f732fd1d01b8fcb671fbe216b23af9250c741f37eb1b104c728b378b60",
+          "impact": "none",
+          "original_hash": "2b1cf7f732fd1d01b8fcb671fbe216b23af9250c741f37eb1b104c728b378b60",
+          "path": ".changes/release-neoctl-ci-note.md",
+          "sections": {
+            "Summary": "Keep the neoctl CI build reuse note in the release plan as an internal change. The change only affects repository CI."
+          },
+          "text": "---\ngroup: platform\ncomponent: CLI\nimpact: none\ncategory: Fixed\n---\n\n## Summary\n\nKeep the neoctl CI build reuse note in the release plan as an internal change. The change only affects repository CI.\n"
+        },
+        {
+          "category": "Improved",
+          "commit": "f37500eb7dfd1cc75c15903c17f43ffa377b6d84",
+          "component": "CLI",
+          "group": "platform",
+          "hash": "eacbc513ba4138bb4cfda336e38166181c94ae771035c6e41a2a466549cdb9b7",
+          "impact": "none",
+          "original_hash": "eacbc513ba4138bb4cfda336e38166181c94ae771035c6e41a2a466549cdb9b7",
+          "path": ".changes/release-promotes-ci-tools.md",
+          "sections": {
+            "Summary": "Release CI reuses cached dependencies to build and exercise the installable tools once per target. The publisher promotes the binaries that passed those checks."
+          },
+          "text": "---\ngroup: platform\ncomponent: CLI\nimpact: none\ncategory: Improved\n---\n\n## Summary\n\nRelease CI reuses cached dependencies to build and exercise the installable tools once per target. The publisher promotes the binaries that passed those checks.\n"
+        },
+        {
+          "category": "Fixed",
+          "commit": "7826d7e74ae46d275c746b83b86139f65f565d07",
+          "component": "CLI",
+          "group": "platform",
+          "hash": "1efb344f572d12dc890bec0fb107e36866e7c60a5f574009a4ea1a30f7cb2d21",
+          "impact": "compatible",
+          "original_hash": "1efb344f572d12dc890bec0fb107e36866e7c60a5f574009a4ea1a30f7cb2d21",
+          "path": ".changes/neo-installer-rerun.md",
+          "sections": {
+            "Summary": "Rerunning the website install command upgrades an existing NeoHaskell installation to the published release. The installer tells you which version it installed or why it failed. It saves the latest installation and download reports under fixed names."
+          },
+          "text": "---\ngroup: platform\ncomponent: CLI\nimpact: compatible\ncategory: Fixed\n---\n\n## Summary\n\nRerunning the website install command upgrades an existing NeoHaskell installation to the published release. The installer tells you which version it installed or why it failed. It saves the latest installation and download reports under fixed names.\n"
+        },
+        {
+          "category": "Improved",
+          "commit": "83fb6683e5f7024e787edf371f9ed7e2269c74cd",
+          "component": "CLI",
+          "group": "platform",
+          "hash": "1579c5a278b6f8da5f2f3643774ebdba983eb378866e905e3f519899846eb61b",
+          "impact": "none",
+          "path": ".changes/release-worker-timing.md",
+          "sections": {
+            "Summary": "Release workers no longer upload a second copy of Nix build outputs through GitHub. They check cache metadata concurrently and keep the same signature and package identity checks. Maintainers can inspect timing evidence for each platform. Installer contents and generated app checks do not change."
+          },
+          "text": "---\ngroup: platform\ncomponent: CLI\nimpact: none\ncategory: Improved\n---\n\n## Summary\n\nRelease workers no longer upload a second copy of Nix build outputs through GitHub. They check cache metadata concurrently and keep the same signature and package identity checks. Maintainers can inspect timing evidence for each platform. Installer contents and generated app checks do not change.\n"
+        },
+        {
+          "category": "Improved",
+          "commit": "8685d3dbc34d350896bee8b44f3474bba2a67e41",
+          "component": "CLI",
+          "group": "platform",
+          "hash": "3511a6734be70ae4b5a2316400ceed0db98f27cbc652b7067d31fab5ca7eced9",
+          "impact": "none",
+          "path": ".changes/release-consumer-fixture.md",
+          "sections": {
+            "Summary": "Release CI uses the same project name for both generated app checks so Cabal can select matching dependency versions. The checks still generate separate projects with the packaged and standalone CLI binaries. This change only affects projects created by release CI."
+          },
+          "text": "---\ngroup: platform\ncomponent: CLI\nimpact: none\ncategory: Improved\n---\n\n## Summary\n\nRelease CI uses the same project name for both generated app checks so Cabal can select matching dependency versions. The checks still generate separate projects with the packaged and standalone CLI binaries. This change only affects projects created by release CI.\n"
+        },
+        {
+          "category": "Improved",
+          "commit": "8685d3dbc34d350896bee8b44f3474bba2a67e41",
+          "component": "CLI",
+          "group": "platform",
+          "hash": "430fddb4e2fa06cdab5596f53ea07927a0a5d252650d6804ea0674bb8526cd20",
+          "impact": "none",
+          "path": ".changes/reuse-sealed-rust-dependencies.md",
+          "sections": {
+            "Summary": "Native Nix builds of `neo` can reuse compiled Cargo dependencies across updates to CLI source and embedded assets. Each sealed build compiles the current CLI and runs its existing package tests. This changes release build inputs without changing the installed command or its assets."
+          },
+          "text": "---\ngroup: platform\ncomponent: CLI\nimpact: none\ncategory: Improved\n---\n\n## Summary\n\nNative Nix builds of `neo` can reuse compiled Cargo dependencies across updates to CLI source and embedded assets. Each sealed build compiles the current CLI and runs its existing package tests. This changes release build inputs without changing the installed command or its assets.\n"
+        },
+        {
+          "category": "Improved",
+          "commit": "8685d3dbc34d350896bee8b44f3474bba2a67e41",
+          "component": "CLI",
+          "group": "platform",
+          "hash": "9083fdc4e993c04faf26c6e3df294e76baf1e7ed3b70611296242d9f375deba4",
+          "impact": "none",
+          "path": ".changes/scope-native-release-haskell-sources.md",
+          "sections": {
+            "Summary": "Native release builds can reuse Haskell outputs when only unrelated files in the framework checkout change. Generated apps still resolve packages from their full pinned framework checkout."
+          },
+          "text": "---\ngroup: platform\ncomponent: CLI\nimpact: none\ncategory: Improved\n---\n\n## Summary\n\nNative release builds can reuse Haskell outputs when only unrelated files in the framework checkout change. Generated apps still resolve packages from their full pinned framework checkout.\n"
+        }
+      ],
+      "source_sha": "d1310509adc7b574d5d467161f0f104b812492e2",
+      "target_policy": "native-v2",
+      "version": "0.20.3"
     }
   ],
   "recoveries": [
