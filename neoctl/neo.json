@@ -1,6 +1,6 @@
 {
   "name": "neoctl",
-  "version": "0.20.2",
+  "version": "0.20.3",
   "neo-version": "main",
   "description": "NeoHaskell control service",
   "author": "NeoHaskell contributors",
