@@ -2,11 +2,9 @@
 
 ## Before dispatch
 
-Only dispatch `release-rehearsal.yml` on protected `main` in `neohaskell/NeoHaskell`. Verify the exact main commit and obtain approval for the cache write. The workflow takes no inputs. It uses the event commit for the workflow, tooling, and source. Its artifacts use a separate namespace and layout from the production candidate.
+Dispatch `release-rehearsal.yml` on protected `main` in `neohaskell/NeoHaskell`. It takes no inputs and uses the event commit for both tooling and source. The workflow uses the repository's existing Cachix credential and writes one-day pins under its reserved `ci-rehearsal-neohaskell-<run>-<attempt>-<system>` names. Its artifacts use a separate namespace and layout from the production candidate.
 
-Confirm the owner has reserved `ci-rehearsal-neohaskell-<run>-<attempt>-<system>` for this workflow. The Cachix token is cache-wide, so arrange exclusive use of the namespace before dispatch.
-
-Confirm available cache headroom for up to 40 GiB of logical NAR bytes per run. Each Linux platform is capped at 12 GiB and Apple Silicon macOS at 16 GiB. Allow extra headroom for overlapping unexpired runs. Check account quota and compressed transfer sizes separately.
+Cachix automatically collects eligible paths when the account reaches its storage limit. Release pins protect published installers. The rehearsal limits the uncompressed closure to 12 GiB on each Linux runner and 16 GiB on Apple Silicon. [Cachix garbage collection](https://docs.cachix.org/garbage-collection).
 
 The workflow checks Cachix CLI support for bounded pushes and finite pins. After publishing signed packages, it reads back each pin's root, one-day retention, and initial revision. A failed run can leave uploaded paths or a finite pin. Expiry makes unprotected paths eligible for Cachix collection. Rerun **all jobs** to get a new attempt namespace.
 
