@@ -73,8 +73,11 @@ def job_block(text: str, name: str) -> str:
     return "\n".join(selected)
 
 
-def shell_script(text: str, job: str) -> str:
+def shell_script(text: str, job: str, step: str | None = None) -> str:
     lines = job_block(text, job).splitlines()
+    if step is not None:
+        start = lines.index(f"      - name: {step}") + 1
+        lines = lines[start:]
     run_index = next(index for index, line in enumerate(lines) if line.strip() == "run: |" and len(line) - len(line.lstrip()) == 8)
     script = []
     for line in lines[run_index + 1 :]:
@@ -206,7 +209,7 @@ class CiVerificationTests(unittest.TestCase):
         self.assertNotIn("--match", suite)
         self.assertNotIn("--test-options", suite)
         self.assertEqual(
-            shell_script(text, "test-integrations").replace("\\\n", "").split(),
+            shell_script(text, "test-integrations", "Run nhintegrations-test").replace("\\\n", "").split(),
             ["set", "-o", "pipefail", "LOG_LEVEL=Warn", "nix", "develop", ".#ci", "--command",
              "cabal", "test", "nhintegrations-test", "--test-show-details=direct", "|", "tee",
              ".nhintegrations-test.report"],
@@ -232,7 +235,7 @@ class CiVerificationTests(unittest.TestCase):
                 self.assertIn("test-integrations did not pass", result.stdout)
 
     def test_linux_suite_preserves_failure_and_detailed_output(self):
-        script = shell_script(workflow("test.yml"), "test-integrations")
+        script = shell_script(workflow("test.yml"), "test-integrations", "Run nhintegrations-test")
         for exit_code in (0, 37):
             with self.subTest(exit_code=exit_code), tempfile.TemporaryDirectory(dir=temp_root()) as directory:
                 temporary = Path(directory)

@@ -203,7 +203,9 @@ jobs:
       - *download-cabal-build
       - *extract-cabal-build
       - name: Install video fixture tools
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: |
+          ffmpeg=$(nix build --no-link --print-out-paths '.#.legacyPackages.x86_64-linux.ffmpeg-headless^bin')
+          echo "$ffmpeg/bin" >> "$GITHUB_PATH"
       - name: Run nhintegrations-test
         run: |
           set -o pipefail
