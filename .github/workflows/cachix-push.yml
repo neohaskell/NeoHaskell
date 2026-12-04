@@ -5,19 +5,20 @@ on:
     branches:
       - main
     paths:
-      - "core/**"
-      - "testbed/**"
-      - "integrations/**"
-      - "nix/**"
-      - ".github/workflows/**"
       - "flake.nix"
       - "flake.lock"
-      - "cabal.project*"
+      - "nix/hix.nix"
+      - "nix/act.nix"
+      - "cabal.project"
+      - "cabal.project.local"
+      - "cabal.project.freeze"
       - "**/*.cabal"
+      - "**/package.yaml"
+      - ".github/workflows/cachix-push.yml"
   workflow_dispatch:
     inputs:
       macos:
-        description: Refresh the Apple Silicon developer shell
+        description: Refresh the Apple Silicon developer and CI shells
         type: boolean
         default: false
 
@@ -25,18 +26,21 @@ permissions:
   contents: read
 
 concurrency:
-  group: cachix-push
+  group: ${{ github.event_name == 'push' && 'cachix-push' || inputs.macos && 'cachix-manual-macos' || 'cachix-manual-linux' }}
   cancel-in-progress: false
 
 jobs:
   cachix-push:
-    if: ${{ github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    if: github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' && github.ref_protected
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.macos && '[{"runner":"macos-latest","profiles":"default"}]' || '[{"runner":"ubuntu-latest","profiles":"ci default"}]') }}
+        runner: >-
+          ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest","macos-latest"]'
+            || inputs.macos && '["macos-latest"]'
+            || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -51,44 +55,24 @@ jobs:
         with:
           name: neohaskell
           skipPush: true
-      - name: Realize ${{ matrix.profiles }} shell profiles
-        shell: bash
-        env:
-          SHELL_PROFILES: ${{ matrix.profiles }}
-        run: |
-          set -euo pipefail
-          read -r -a profiles <<< "$SHELL_PROFILES"
-          for profile in "${profiles[@]}"; do
-            nix develop ".#$profile" --profile "$RUNNER_TEMP/$profile-profile" --command true
-          done
+      - name: Realize the CI shell
+        run: nix develop .#ci --profile "$RUNNER_TEMP/shell-ci-profile" --command true
+      - name: Realize the default shell
+        if: matrix.runner != 'macos-latest' || github.event_name == 'workflow_dispatch'
+        run: nix develop .#default --profile "$RUNNER_TEMP/shell-default-profile" --command true
       - name: Push shell profiles to Cachix
         timeout-minutes: 15
-        shell: bash
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          SHELL_PROFILES: ${{ matrix.profiles }}
         run: |
-          set -euo pipefail
-          if [[ -z "${CACHIX_AUTH_TOKEN:-}" ]]; then
-            echo "::error::CACHIX_AUTH_TOKEN is required to publish the trusted shell profile."
-            exit 1
-          fi
-          read -r -a profiles <<< "$SHELL_PROFILES"
-          profile_paths=()
-          for profile in "${profiles[@]}"; do
-            profile_paths+=("$RUNNER_TEMP/$profile-profile")
-          done
-          cachix push neohaskell "${profile_paths[@]}"
+          : "${CACHIX_AUTH_TOKEN:?Publication requires the trusted cache token}"
+          cachix push neohaskell "$RUNNER_TEMP"/shell-*-profile
       - name: Verify shell profiles and closures in public caches
         timeout-minutes: 15
         shell: bash
-        env:
-          SHELL_PROFILES: ${{ matrix.profiles }}
         run: |
-          set -euo pipefail
-          read -r -a profiles <<< "$SHELL_PROFILES"
-          for profile in "${profiles[@]}"; do
-            profile_path="$(nix path-info "$RUNNER_TEMP/$profile-profile")"
+          for profile in "$RUNNER_TEMP"/shell-*-profile; do
+            profile_path="$(nix path-info "$profile")"
             if ! nix-store --option narinfo-cache-negative-ttl 0 --query --hash --store https://neohaskell.cachix.org "$profile_path" >/dev/null; then
               echo "::error::Profile root is missing from the NeoHaskell cache: $profile_path" >&2
               exit 1

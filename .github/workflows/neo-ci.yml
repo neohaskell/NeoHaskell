@@ -23,6 +23,7 @@ jobs:
       consumer: ${{ steps.detect.outputs.consumer }}
       toolchain: ${{ steps.detect.outputs.toolchain }}
       package: ${{ steps.detect.outputs.package }}
+      rust_deps: ${{ steps.detect.outputs.rust_deps }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -39,19 +40,12 @@ jobs:
           RELEASE_ATTEMPT: ${{ steps.release.outputs.attempt }}
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          IS_DRAFT: ${{ github.event.pull_request.draft }}
-          FULL_CI_LABEL_PRESENT: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-full-ci') }}
+          RUN_EXPENSIVE: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'run-full-ci') }}
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          run_expensive=true
-          if [ "$EVENT" = "pull_request" ]; then
-            run_expensive=false
-            if [ "$IS_DRAFT" != "true" ] || [ "$FULL_CI_LABEL_PRESENT" = "true" ]; then
-              run_expensive=true
-            fi
-          fi
-          echo "run_expensive=$run_expensive" >> "$GITHUB_OUTPUT"
+          echo "run_expensive=$RUN_EXPENSIVE" >> "$GITHUB_OUTPUT"
+          rust_deps=false
           if [ "$EVENT" = "push" ]; then
             PUSH_BEFORE="${PUSH_BEFORE:-}"
             if [ -z "$PUSH_BEFORE" ] || [[ "$PUSH_BEFORE" =~ ^0+$ ]] || ! git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
@@ -65,8 +59,9 @@ jobs:
           else
             range="${BASE_SHA:?missing pull_request.base.sha}...HEAD"
           fi
-          PATTERN='^(neo/|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(neo-release|cache-prime)$|\.agents/skills/neohaskell-consumer-verification/|\.github/workflows/neo-ci\.yml)'
-          TOOLCHAIN='^(neo/(starter/|lifecycle/src/|assets/templates/flake\.nix\.j2)|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(semantic-release|releases/(installer_platform|assemble_candidate)\.py)$|\.agents/skills/neohaskell-consumer-verification/scripts/neo-toolchain-smoke$|\.github/workflows/neo-ci\.yml)'
+          PATTERN='^(neo/|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(neo-release|cache-prime|release-timing)$|\.agents/skills/neohaskell-consumer-verification/|\.github/workflows/(neo-ci|release-build)\.yml)'
+          TOOLCHAIN='^(neo/(starter/|lifecycle/src/|assets/templates/flake\.nix\.j2)|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(semantic-release|releases/(installer_platform|assemble_candidate)\.py)$|\.agents/skills/neohaskell-consumer-verification/scripts/neo-toolchain-smoke$|\.github/workflows/(neo-ci|release-build)\.yml)'
+          RUST_DEPS='^(flake\.(nix|lock)|nix/neo-package\.nix|neo/(Cargo\.(toml|lock)|lifecycle/Cargo\.toml)|\.agents/skills/neohaskell-consumer-verification/scripts/check-neo-rust-deps|\.github/workflows/neo-ci\.yml)$'
           if [[ -n "$range" ]]; then
             git diff --no-renames --name-only -z "$range" > "$RUNNER_TEMP/neo-ci-paths"
             touched=false
@@ -75,6 +70,10 @@ jobs:
             while IFS= read -r -d '' path; do
               if [[ $path =~ $PATTERN ]]; then touched=true; fi
               if [[ $EVENT == pull_request && $path =~ $TOOLCHAIN ]]; then toolchain=true; fi
+              if [[ $EVENT == pull_request && $path =~ $RUST_DEPS ]]; then
+                rust_deps=true
+                toolchain=true
+              fi
               case "$path" in
                 core/*|integrations/*|neoctl/*|docs/agent/*|nix/*|\
                 neo/Cargo.toml|neo/Cargo.lock|neo/build.rs|neo/src/*|neo/starter/*|\
@@ -99,6 +98,7 @@ jobs:
             echo "consumer=$consumer"
             echo "package=$package"
             echo "toolchain=$toolchain"
+            echo "rust_deps=$rust_deps"
           } >> "$GITHUB_OUTPUT"
 
   rust:
@@ -161,16 +161,11 @@ jobs:
             accept-flake-config = true
       - uses: DeterminateSystems/magic-nix-cache-action@v14
       - name: Install from lockfile
-        run: |
-          nix develop ./neo -c bash -c '
-            set -euo pipefail
-            cd neo/assets/ide
-            npm ci
-          '
+        run: nix develop ./neo -c bash -c 'cd neo/assets/ide && npm ci'
       - name: Frontend tests (report-only imported baseline)
         continue-on-error: true
         run: |
-          nix develop ./neo -c bash -c 'cd neo/assets/ide && npx vitest run' 2>&1 \
+          nix develop ./neo -c bash -c 'cd neo/assets/ide && ./node_modules/.bin/vitest run' 2>&1 \
             | tee "$GITHUB_STEP_SUMMARY"
       - name: eslint (report-only baseline)
         continue-on-error: true
@@ -180,7 +175,7 @@ jobs:
       - name: Bundle comparator fixture self-test
         run: ./.agents/skills/neohaskell-consumer-verification/scripts/neo-dist-check --self-test
       - name: Production build matches committed bundle
-        run: ./.agents/skills/neohaskell-consumer-verification/scripts/neo-dist-check
+        run: ./.agents/skills/neohaskell-consumer-verification/scripts/neo-dist-check --use-installed-dependencies
 
   nix-package:
     needs: changes
@@ -254,7 +249,7 @@ jobs:
       - uses: cachix/cachix-action@v17
         if: >-
           github.event_name == 'push'
-          && github.repository == 'neohaskell/NeoHaskell'
+          && github.repository == 'neohaskell/NeoHaskell' && github.ref_protected
           && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration/neo-monorepo')
         continue-on-error: true
         with:
@@ -296,7 +291,7 @@ jobs:
       - name: Save installed starter libraries
         if: >-
           github.event_name == 'push'
-          && github.repository == 'neohaskell/NeoHaskell'
+          && github.repository == 'neohaskell/NeoHaskell' && github.ref_protected
           && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration/neo-monorepo')
           && steps.cabal-store.outputs.cache-hit != 'true'
           && steps.cabal-units.outputs.added == 'true'
@@ -329,7 +324,7 @@ jobs:
       - name: Publish and verify the retained starter closure
         if: >-
           github.event_name == 'push'
-          && github.repository == 'neohaskell/NeoHaskell'
+          && github.repository == 'neohaskell/NeoHaskell' && github.ref_protected
           && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration/neo-monorepo')
         continue-on-error: true
         timeout-minutes: 20
@@ -366,11 +361,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
         with:
           extra-conf: |
             accept-flake-config = true
+      - name: Verify native Rust dependency reuse
+        if: needs.changes.outputs.rust_deps == 'true'
+        run: ./.agents/skills/neohaskell-consumer-verification/scripts/check-neo-rust-deps
       - name: Acquire and retain the pair from a signed disposable cache
         env:
           SYSTEM: ${{ matrix.system }}

@@ -14,8 +14,9 @@ sys.dont_write_bytecode = True
 REPOSITORY = Path(__file__).resolve().parents[4]
 WORKFLOWS = REPOSITORY / ".github/workflows"
 
-DOCTEST_DEPENDENCIES = (
+FRAMEWORK_RUNNER_INPUTS = (
     ".agents/skills/neohaskell-test/scripts/run-doctest",
+    ".agents/skills/neohaskell-test/scripts/run-testbed",
     ".agents/skills/neohaskell-test/scripts/test_runtime.py",
     ".agents/skills/neohaskell-best-practices/scripts/bounded_process.py",
     ".agents/skills/neohaskell-best-practices/scripts/repo-root",
@@ -72,8 +73,11 @@ def job_block(text: str, name: str) -> str:
     return "\n".join(selected)
 
 
-def shell_script(text: str, job: str) -> str:
+def shell_script(text: str, job: str, step: str | None = None) -> str:
     lines = job_block(text, job).splitlines()
+    if step is not None:
+        start = lines.index(f"      - name: {step}") + 1
+        lines = lines[start:]
     run_index = next(index for index, line in enumerate(lines) if line.strip() == "run: |" and len(line) - len(line.lstrip()) == 8)
     script = []
     for line in lines[run_index + 1 :]:
@@ -128,14 +132,11 @@ def run_change_detection(
         environment.update(
             {
                 "ACTION": action,
-                "BASE_REF": "main",
                 "BASE_SHA": "3" * 40,
                 "RUNNER_TEMP": str(temporary),
                 "EVENT": event,
-                "FULL_CI_LABEL_EVENT": str(label_event).lower(),
-                "FULL_CI_LABEL_PRESENT": str(label_present).lower(),
+                "RUN_EXPENSIVE": str(event != "pull_request" or not draft or label_present).lower(),
                 "GITHUB_OUTPUT": str(output),
-                "IS_DRAFT": str(draft).lower(),
                 "PATH": f"{bin_dir}:{environment.get('PATH', '')}",
                 "PUSH_BEFORE": push_before,
                 "RELEASE_ATTEMPT": release_attempt,
@@ -208,7 +209,7 @@ class CiVerificationTests(unittest.TestCase):
         self.assertNotIn("--match", suite)
         self.assertNotIn("--test-options", suite)
         self.assertEqual(
-            shell_script(text, "test-integrations").replace("\\\n", "").split(),
+            shell_script(text, "test-integrations", "Run nhintegrations-test").replace("\\\n", "").split(),
             ["set", "-o", "pipefail", "LOG_LEVEL=Warn", "nix", "develop", ".#ci", "--command",
              "cabal", "test", "nhintegrations-test", "--test-show-details=direct", "|", "tee",
              ".nhintegrations-test.report"],
@@ -234,7 +235,7 @@ class CiVerificationTests(unittest.TestCase):
                 self.assertIn("test-integrations did not pass", result.stdout)
 
     def test_linux_suite_preserves_failure_and_detailed_output(self):
-        script = shell_script(workflow("test.yml"), "test-integrations")
+        script = shell_script(workflow("test.yml"), "test-integrations", "Run nhintegrations-test")
         for exit_code in (0, 37):
             with self.subTest(exit_code=exit_code), tempfile.TemporaryDirectory(dir=temp_root()) as directory:
                 temporary = Path(directory)
@@ -275,22 +276,29 @@ class CiVerificationTests(unittest.TestCase):
 
     def assert_macos_integrations_required(self, text):
         job = job_block(text, "tests-macos")
-        self.assertRegex(job, r"(?m)^\s+- test-suite: nhintegrations-test\s*$")
-        self.assertRegex(job, r"(?m)^        run: nix develop --command cabal test \$\{\{ matrix.test-suite \}\} --test-show-details=direct$")
+        command = re.search(r"(?m)^          nix develop .#ci --command cabal test --keep-going --test-show-details=direct(\n(?:          [^\n]+\n?)+)", job)
+        self.assertIsNotNone(command)
+        self.assertCountEqual(command[1].split(), (
+            "nhcore-test-auth", "nhcore-test-auth-dns", "nhcore-test-core",
+            "nhcore-test-integration", "nhintegrations-test", "nhcore-test-service",
+        ))
+        self.assertEqual(job.count("cabal build all"), 1)
+        self.assertNotIn("matrix:", job)
+        self.assertIn("brew install bash ffmpeg poppler postgresql@16", job)
         self.assertNotIn("continue-on-error:", job)
         self.assertNotIn("--match", job)
         triggers = text.split("\njobs:", 1)[0]
         self.assertIn("  workflow_dispatch:", triggers)
         self.assertNotRegex(triggers, r"(?m)^  (push|pull_request|schedule):")
 
-    def test_macos_matrix_runs_whole_suite(self):
+    def test_macos_runs_all_suites_after_one_build(self):
         self.assert_macos_integrations_required(workflow("test-macos.yml"))
 
     def test_macos_integrations_negative_controls(self):
         source = workflow("test-macos.yml")
         for old, new in (
-            ("test-suite: nhintegrations-test", "test-suite: nhcore-test-integration"),
-            ("cabal test ${{ matrix.test-suite }}", "cabal test nhcore-test-integration"),
+            ("nhintegrations-test nhcore-test-service", "nhcore-test-service"),
+            ("cabal test --keep-going --test-show-details=direct", "cabal test nhcore-test-integration --test-show-details=direct"),
             ("--test-show-details=direct", "--test-show-details=direct --test-options=--match=Video"),
             ("  workflow_dispatch:", "  push:"),
         ):
@@ -325,15 +333,14 @@ class CiVerificationTests(unittest.TestCase):
                     self.assertIn(owned + "test_test_runtime.py", calls)
                     self.assertIn(owned + "test_ci_verification.py", calls)
 
-    def test_core_uses_stable_acquisition_settings(self) -> None:
+    def test_core_inherits_the_build_shell_and_cache(self) -> None:
         core = job_block(workflow("test.yml"), "test-core")
-        self.assertIn("http2 = false", core)
-        self.assertIn("https://neohaskell.cachix.org?priority=30 https://cache.iog.io", core)
-        self.assertIn(
-            "nix-acquisition-diagnostics nix develop .#ci --command cabal test nhcore-test-core",
-            core,
-        )
-        self.assertIn("cabal test nhcore-test-core", core)
+        build = job_block(workflow("test.yml"), "build")
+        self.assertIn("&nix-setup", build)
+        self.assertIn("http2 = false", build)
+        self.assertIn("https://neohaskell.cachix.org?priority=30 https://cache.iog.io", build)
+        self.assertIn("*nix-setup", core)
+        self.assertIn("nix develop .#ci --command cabal test nhcore-test-core", core)
 
     def test_ci_shell_omits_editor_tools_before_shell_construction(self) -> None:
         flake = (REPOSITORY / "flake.nix").read_text(encoding="utf-8")
@@ -346,10 +353,65 @@ class CiVerificationTests(unittest.TestCase):
         )
         self.assertIn("ci = ciProject.shell", flake)
 
-    def test_service_captures_acquisition_state_without_verbose_nix_urls(self) -> None:
+    def test_service_passes_both_private_databases_to_the_full_suite(self) -> None:
         service = job_block(workflow("test.yml"), "test-service")
-        self.assertIn("nix-acquisition-diagnostics nix develop .#ci --command cabal test nhcore-test-service", service)
-        self.assertNotIn("nix --debug develop", service)
+        self.assertIn("nix develop .#ci --command cabal test nhcore-test-service", service)
+        setup = shell_script(workflow("test.yml"), "test-service")
+        with tempfile.TemporaryDirectory(dir=temp_root()) as directory:
+            temporary = Path(directory)
+            calls = temporary / "docker-calls"
+            command = temporary / "docker"
+            command.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$DOCKER_CALLS"\n')
+            command.chmod(0o755)
+            github_env = temporary / "github-env"
+            env = dict(os.environ, PATH=str(temporary) + os.pathsep + os.defpath,
+                       GITHUB_ENV=str(github_env), GITHUB_RUN_ID="10", GITHUB_RUN_ATTEMPT="2",
+                       POSTGRES_CONTAINER="postgres-fixture", DOCKER_CALLS=str(calls))
+            subprocess.run(["bash", "-e", "-c", setup], env=env, check=True, timeout=10)
+            self.assertEqual(calls.read_text().splitlines(), [
+                "exec postgres-fixture createdb -U neohaskell nh_file_upload_ci_10_2",
+                "exec postgres-fixture createdb -U neohaskell nh_cryptoerasure_ci_10_2",
+            ])
+            self.assertEqual(github_env.read_text().splitlines(), [
+                "FILE_UPLOAD_TEST_DB=nh_file_upload_ci_10_2",
+                "CRYPTOERASURE_TEST_DB=nh_cryptoerasure_ci_10_2",
+            ])
+
+    def test_linux_build_handoff_preserves_runnable_files(self) -> None:
+        text = workflow("test.yml")
+        build = job_block(text, "build")
+        core = job_block(text, "test-core")
+        self.assertRegex(build, r"(?m)^          path: \$\{\{ runner.temp \}\}/dist-newstyle\.tar\.zst$")
+        self.assertIn("archive: false", build)
+        self.assertRegex(core, r"(?m)^          name: dist-newstyle\.tar\.zst$")
+        self.assertRegex(core, r"(?m)^          path: \$\{\{ runner.temp \}\}$")
+        archive = re.search(r"(?m)^        run: (tar --zstd -cf .+)$", build)[1]
+        extract = re.search(r"(?m)^        run: (tar -xf .+)$", core)[1]
+        with tempfile.TemporaryDirectory(dir=temp_root()) as directory:
+            temporary = Path(directory)
+            build_dir = temporary / "producer"
+            test_dir = temporary / "consumer"
+            binary = Path("dist-newstyle/build/nhtestbed")
+            (build_dir / binary.parent).mkdir(parents=True)
+            test_dir.mkdir()
+            (build_dir / binary).write_text("#!/bin/sh\nprintf 'running fixture\\n'\n")
+            (build_dir / binary).chmod(0o755)
+            env = dict(os.environ, RUNNER_TEMP=str(temporary))
+            subprocess.run(["bash", "-e", "-c", archive], cwd=build_dir, env=env, check=True, timeout=10)
+            subprocess.run(["bash", "-e", "-c", extract], cwd=test_dir, env=env, check=True, timeout=10)
+            output = subprocess.check_output([str(test_dir / binary)], text=True, timeout=10)
+            self.assertEqual(output, "running fixture\n")
+
+    def test_framework_diff_failure_does_not_skip_required_jobs(self) -> None:
+        script = shell_script(workflow("test.yml"), "changes")
+        with tempfile.TemporaryDirectory(dir=temp_root()) as directory:
+            temporary = Path(directory)
+            output = temporary / "github-output"
+            env = dict(os.environ, EVENT="pull_request", RUN_EXPENSIVE="true", BASE_SHA="f" * 40,
+                       RUNNER_TEMP=str(temporary), GITHUB_OUTPUT=str(output))
+            result = subprocess.run(["bash", "-c", script], cwd=REPOSITORY, env=env, capture_output=True, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn("compiled=false", output.read_text())
 
     def test_linux_build_requires_strict_doctest_before_artifact_upload(self) -> None:
         build = job_block(workflow("test.yml"), "build")
@@ -357,26 +419,25 @@ class CiVerificationTests(unittest.TestCase):
         self.assertIn("nix develop .#ci --command ./.agents/skills/neohaskell-test/scripts/run-doctest --strict", build)
         self.assertLess(build.index("- name: Run doctest suite"), build.index("- uses: actions/upload-artifact@v7"))
 
-    def test_pr_selector_matches_real_doctest_dependencies_and_rejects_controls(self) -> None:
+    def test_pr_selector_matches_framework_runner_inputs_and_rejects_controls(self) -> None:
         text = workflow("test.yml")
         pattern = re.search(r"PATTERN='([^']+)'", job_block(text, "changes"))[1]
-        for path in (*DOCTEST_DEPENDENCIES, "core/core/Task.hs"):
+        for path in (*FRAMEWORK_RUNNER_INPUTS, "core/core/Task.hs", "cabal.project", "cabal.project.dev", "flake.nix", "flake.lock"):
             with self.subTest(path=path):
                 self.assertIsNotNone(re.search(pattern, path))
         for path in (
-            ".agents/skills/neohaskell-test/scripts/run-testbed",
             ".agents/skills/unrelated/scripts/helper.py",
             "docs/guide.md",
         ):
             with self.subTest(path=path):
                 self.assertIsNone(re.search(pattern, path))
 
-    def test_push_path_filter_selects_real_doctest_dependencies_and_rejects_controls(self) -> None:
+    def test_push_path_filter_selects_framework_runner_inputs_and_rejects_controls(self) -> None:
         text = workflow("test.yml")
         section = re.search(r"(?m)^    paths:\n((?:      - [^\n]*\n?)+)", text)
         self.assertIsNotNone(section)
         patterns = [line.strip()[2:].strip("\"'") for line in section[1].splitlines()]
-        for path in (*DOCTEST_DEPENDENCIES, "core/core/Task.hs"):
+        for path in (*FRAMEWORK_RUNNER_INPUTS, "core/core/Task.hs", "cabal.project", "cabal.project.dev", "flake.nix", "flake.lock"):
             with self.subTest(path=path):
                 self.assertTrue(any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns))
         for path in (".agents/skills/unrelated/scripts/helper.py", "docs/guide.md"):
@@ -392,6 +453,12 @@ class CiVerificationTests(unittest.TestCase):
                 self.assertIn("labeled", {part.strip() for part in types.split(",")})
 
     def test_actual_change_scripts_resolve_admission_matrix(self) -> None:
+        for name in CI_GATES:
+            self.assertIn(
+                "RUN_EXPENSIVE: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft "
+                "|| contains(github.event.pull_request.labels.*.name, 'run-full-ci') }}",
+                job_block(workflow(name), "changes"),
+            )
         selected_paths = {
             "test.yml": ("core/core/Task.hs", "compiled"),
             "neo-ci.yml": ("neo/src/main.rs", "touched"),
@@ -495,8 +562,8 @@ class CiVerificationTests(unittest.TestCase):
             commit("Parent branch adds a shipped page")
             base = git("rev-parse", "HEAD")
             output = Path(directory) / "github-output"
-            env = dict(os.environ, EVENT="pull_request", IS_DRAFT="false",
-                       FULL_CI_LABEL_PRESENT="false", BASE_SHA=base, GITHUB_OUTPUT=str(output),
+            env = dict(os.environ, EVENT="pull_request", RUN_EXPENSIVE="true",
+                       BASE_SHA=base, GITHUB_OUTPUT=str(output),
                        RUNNER_TEMP=str(root.parent))
             script = shell_script(workflow("neo-ci.yml"), "changes")
 

@@ -16,50 +16,21 @@ jobs:
     if: inputs.check == 'framework'
     runs-on: macos-latest
 
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - test-suite: nhcore-test-auth
-            needs-postgres: false
-          - test-suite: nhcore-test-auth-dns
-            needs-postgres: false
-          - test-suite: nhcore-test-core
-            needs-postgres: false
-          - test-suite: nhcore-test-integration
-            needs-postgres: false
-          - test-suite: nhintegrations-test
-            needs-postgres: false
-          - test-suite: nhcore-test-service
-            needs-postgres: true
-
+    timeout-minutes: 120
     steps:
-      - name: Install current Bash and poppler on macOS
-        run: brew install bash poppler
-
-      - name: Start PostgreSQL on macOS
-        if: matrix.needs-postgres
+      - name: Install framework test tools
+        run: brew install bash ffmpeg poppler postgresql@16
+      - name: Start PostgreSQL and create the test databases
+        env:
+          PG_BIN: /opt/homebrew/opt/postgresql@16/bin
         run: |
-          brew install postgresql@16
-
-          # Add PostgreSQL to PATH (keg-only formula)
-          echo "/opt/homebrew/opt/postgresql@16/bin" >> "$GITHUB_PATH"
-          export PATH="/opt/homebrew/opt/postgresql@16/bin:$PATH"
-
-          brew services start postgresql@16
-
-          # Wait for PostgreSQL to start
-          for _ in {1..30}; do
-            if /opt/homebrew/opt/postgresql@16/bin/pg_isready > /dev/null 2>&1; then
-              break
-            fi
-            echo "Waiting for PostgreSQL to start..."
-            sleep 1
-          done
-
-          # Create user with password and database
-          /opt/homebrew/opt/postgresql@16/bin/psql postgres -c "CREATE USER neohaskell WITH PASSWORD 'neohaskell' SUPERUSER CREATEDB CREATEROLE LOGIN;"
-          /opt/homebrew/opt/postgresql@16/bin/psql postgres -c "CREATE DATABASE neohaskell OWNER neohaskell;"
+          "$PG_BIN/initdb" -D "$RUNNER_TEMP/neo-pg" -U neohaskell --auth-local=trust \
+            --auth-host=scram-sha-256 --pwfile=<(printf 'neohaskell\n')
+          "$PG_BIN/pg_ctl" -D "$RUNNER_TEMP/neo-pg" -l "$RUNNER_TEMP/neo-pg.log" -w start
+          "$PG_BIN/createdb" -U neohaskell neohaskell
+          file_upload_db="nh_file_upload_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          "$PG_BIN/createdb" -U neohaskell "$file_upload_db"
+          echo "FILE_UPLOAD_TEST_DB=$file_upload_db" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7.0.1
 
@@ -78,17 +49,15 @@ jobs:
             ${{ runner.os }}-cabal-
 
       - name: Build the project with cabal
-        run: nix develop --command cabal build all --disable-documentation
+        run: nix develop .#ci --command cabal build all --disable-documentation
 
-      - name: Create isolated FileUpload test database
-        if: matrix.test-suite == 'nhcore-test-service'
-        run: |
-          private_db="nh_file_upload_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
-          /opt/homebrew/opt/postgresql@16/bin/createdb -U neohaskell "$private_db"
-          echo "FILE_UPLOAD_TEST_DB=$private_db" >> "$GITHUB_ENV"
-
-      - name: Run ${{ matrix.test-suite }}
-        run: nix develop --command cabal test ${{ matrix.test-suite }} --test-show-details=direct
+      - name: Run framework suites
+        env:
+          POSTGRES_AVAILABLE: "true"
+        run: >-
+          nix develop .#ci --command cabal test --keep-going --test-show-details=direct
+          nhcore-test-auth nhcore-test-auth-dns nhcore-test-core
+          nhcore-test-integration nhintegrations-test nhcore-test-service
 
   toolchain-macos:
     if: inputs.check == 'toolchain'

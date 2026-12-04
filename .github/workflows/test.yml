@@ -14,7 +14,11 @@ on:
       - "testbed/**"
       - "integrations/**"
       - "nix/**"
+      - "cabal.project*"
+      - "flake.nix"
+      - "flake.lock"
       - ".agents/skills/neohaskell-test/scripts/run-doctest"
+      - ".agents/skills/neohaskell-test/scripts/run-testbed"
       - ".agents/skills/neohaskell-test/scripts/test_runtime.py"
       - ".agents/skills/neohaskell-best-practices/scripts/bounded_process.py"
       - ".agents/skills/neohaskell-best-practices/scripts/repo-root"
@@ -41,25 +45,18 @@ jobs:
       - id: detect
         env:
           EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          IS_DRAFT: ${{ github.event.pull_request.draft }}
-          FULL_CI_LABEL_PRESENT: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-full-ci') }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RUN_EXPENSIVE: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'run-full-ci') }}
         run: |
           set -euo pipefail
-          run_expensive=true
-          if [ "$EVENT" = "pull_request" ]; then
-            run_expensive=false
-            if [ "$IS_DRAFT" != "true" ] || [ "$FULL_CI_LABEL_PRESENT" = "true" ]; then
-              run_expensive=true
-            fi
-          fi
-          echo "run_expensive=$run_expensive" >> "$GITHUB_OUTPUT"
+          echo "run_expensive=$RUN_EXPENSIVE" >> "$GITHUB_OUTPUT"
           if [ "$EVENT" = "push" ]; then
             echo "compiled=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          PATTERN='^(core/|testbed/|integrations/|nix/|\.agents/skills/neohaskell-test/scripts/(run-doctest|test_runtime\.py)$|\.agents/skills/neohaskell-best-practices/scripts/(bounded_process\.py|repo-root|toolchain-fp|with-toolchain)$|\.github/workflows/|cabal\.project|flake\.nix|flake\.lock)'
-          if git diff --name-only "origin/${BASE_REF}...HEAD" | grep -qE "$PATTERN"; then
+          PATTERN='^(core/|testbed/|integrations/|nix/|\.agents/skills/neohaskell-test/scripts/(run-doctest|run-testbed|test_runtime\.py)$|\.agents/skills/neohaskell-best-practices/scripts/(bounded_process\.py|repo-root|toolchain-fp|with-toolchain)$|\.github/workflows/|cabal\.project|flake\.nix|flake\.lock)'
+          git diff --no-renames --name-only -z "${BASE_SHA:?missing pull_request.base.sha}...HEAD" > "$RUNNER_TEMP/framework-ci-paths"
+          if grep -zqE "$PATTERN" "$RUNNER_TEMP/framework-ci-paths"; then
             echo "compiled=true" >> "$GITHUB_OUTPUT"
           else
             echo "compiled=false" >> "$GITHUB_OUTPUT"
@@ -74,7 +71,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+      - &nix-setup
+        uses: DeterminateSystems/determinate-nix-action@v3.24.3
         with:
           extra-conf: |
             accept-flake-config = true
@@ -88,14 +86,17 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cabal-
       - name: Build the project with cabal
-        run: ./.agents/skills/neohaskell-test/scripts/nix-acquisition-diagnostics nix --debug develop .#ci --command cabal build all --disable-documentation
+        run: nix develop .#ci --command cabal build all --disable-documentation
       - name: Run doctest suite
         run: nix develop .#ci --command ./.agents/skills/neohaskell-test/scripts/run-doctest --strict
+      - name: Archive the Cabal build
+        env:
+          ZSTD_CLEVEL: "1"
+        run: tar --zstd -cf "$RUNNER_TEMP/dist-newstyle.tar.zst" dist-newstyle
       - uses: actions/upload-artifact@v7
         with:
-          name: dist-newstyle
-          path: dist-newstyle
-          compression-level: 0
+          path: ${{ runner.temp }}/dist-newstyle.tar.zst
+          archive: false
           retention-days: 1
           if-no-files-found: error
 
@@ -105,21 +106,20 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+      - *nix-setup
+      - &download-cabal-build
+        uses: actions/download-artifact@v8
         with:
-          extra-conf: |
-            accept-flake-config = true
-            http2 = false
-            extra-substituters = https://neohaskell.cachix.org?priority=30 https://cache.iog.io
-            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist-newstyle
-          path: dist-newstyle
+          name: dist-newstyle.tar.zst
+          path: ${{ runner.temp }}
+          skip-decompress: true
+      - &extract-cabal-build
+        name: Extract the Cabal build
+        run: tar -xf "$RUNNER_TEMP/dist-newstyle.tar.zst"
       - name: Run nhcore-test-core
         run: |
           set -o pipefail
-          LOG_LEVEL=Warn ./.agents/skills/neohaskell-test/scripts/nix-acquisition-diagnostics nix develop .#ci --command cabal test nhcore-test-core \
+          LOG_LEVEL=Warn nix develop .#ci --command cabal test nhcore-test-core \
             --test-show-details=direct | tee nhcore-test-core.report
       - name: Check outbound payload compiler diagnostics
         run: nix develop .#ci --command python3 core/test/Service/OutboundIntegration/check_compiler_rejections.py
@@ -140,16 +140,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
-        with:
-          extra-conf: |
-            accept-flake-config = true
-            extra-substituters = https://cache.iog.io https://neohaskell.cachix.org
-            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist-newstyle
-          path: dist-newstyle
+      - *nix-setup
+      - *download-cabal-build
+      - *extract-cabal-build
       - name: Run byte transport fixtures
         run: |
           set -euo pipefail
@@ -158,7 +151,7 @@ jobs:
           mkdir -p transport-evidence
           for mode in tls proxy body secure-internal-body public-trust public-body; do
             report="transport-evidence/$mode.report"
-            nix develop --command core/test/Http/transport_fixture.py "$mode" \
+            nix develop .#ci --command core/test/Http/transport_fixture.py "$mode" \
               --evidence-dir "transport-evidence/$mode" | tee "$report"
             test "$(grep -cFx "PASS script:core/test/Http/transport_fixture.py#$mode" "$report")" -eq 1
             test "$(grep -c '^PASS script:' "$report")" -eq 1
@@ -182,17 +175,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
-        with:
-          extra-conf: |
-            accept-flake-config = true
-            http2 = false
-            extra-substituters = https://neohaskell.cachix.org?priority=30 https://cache.iog.io
-            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist-newstyle
-          path: dist-newstyle
+      - *nix-setup
+      - *download-cabal-build
+      - *extract-cabal-build
       - name: Run nhcore-test-auth
         run: LOG_LEVEL=Warn nix develop .#ci --command cabal test nhcore-test-auth nhcore-test-auth-dns
 
@@ -202,23 +187,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
-        with:
-          extra-conf: |
-            accept-flake-config = true
-            http2 = false
-            extra-substituters = https://neohaskell.cachix.org?priority=30 https://cache.iog.io
-            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist-newstyle
-          path: dist-newstyle
+      - *nix-setup
+      - *download-cabal-build
+      - *extract-cabal-build
       - name: Run nhcore-test-integration
         run: LOG_LEVEL=Warn nix develop .#ci --command cabal test nhcore-test-integration
-      - name: Install video fixture tools
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - name: Run video extraction regressions
-        run: LOG_LEVEL=Warn nix develop .#ci --command .agents/skills/tdd/scripts/test-match --timeout 900 Integration.Video.ExtractAudio nhintegrations-test
 
   test-integrations:
     needs: [build]
@@ -226,24 +199,20 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
-        with:
-          extra-conf: |
-            accept-flake-config = true
-            http2 = false
-            extra-substituters = https://neohaskell.cachix.org?priority=30 https://cache.iog.io
-            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist-newstyle
-          path: dist-newstyle
+      - *nix-setup
+      - *download-cabal-build
+      - *extract-cabal-build
       - name: Install video fixture tools
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: |
+          ffmpeg=$(nix build --no-link --print-out-paths '.#.legacyPackages.x86_64-linux.ffmpeg-headless^bin')
+          echo "$ffmpeg/bin" >> "$GITHUB_PATH"
       - name: Run nhintegrations-test
         run: |
           set -o pipefail
           LOG_LEVEL=Warn nix develop .#ci --command cabal test nhintegrations-test \
             --test-show-details=direct | tee .nhintegrations-test.report
+      - name: Require video extraction examples
+        run: grep -Fx 'Integration.Video.ExtractAudio' .nhintegrations-test.report
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -256,52 +225,49 @@ jobs:
     needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres: &postgres-service
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: neohaskell
+          POSTGRES_PASSWORD: neohaskell
+          POSTGRES_DB: neohaskell
+          POSTGRES_INITDB_ARGS: --set=max_connections=200
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U neohaskell"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
-        with:
-          extra-conf: |
-            accept-flake-config = true
-            http2 = false
-            extra-substituters = https://neohaskell.cachix.org?priority=30 https://cache.iog.io
-            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist-newstyle
-          path: dist-newstyle
-      - name: Start PostgreSQL
-        run: |
-          docker run -d --name neohaskell_postgres \
-            -e POSTGRES_USER=neohaskell \
-            -e POSTGRES_PASSWORD=neohaskell \
-            -e POSTGRES_DB=neohaskell \
-            -p 5432:5432 \
-            postgres:16-alpine \
-            postgres -c max_connections=200
-          for i in $(seq 1 30); do
-            pg_isready -h 127.0.0.1 -U neohaskell && break || sleep 1
-          done
-          if ! pg_isready -h 127.0.0.1 -U neohaskell; then
-            echo "::error::PostgreSQL failed to start within 30 seconds"
-            exit 1
-          fi
+      - *nix-setup
+      - *download-cabal-build
+      - *extract-cabal-build
+      - name: Create isolated service test databases
         env:
-          PGPASSWORD: neohaskell
-      - name: Create isolated FileUpload test database
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          private_db="nh_file_upload_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
-          docker exec neohaskell_postgres createdb -U neohaskell "$private_db"
-          echo "FILE_UPLOAD_TEST_DB=$private_db" >> "$GITHUB_ENV"
+          file_upload_db="nh_file_upload_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          cryptoerasure_db="nh_cryptoerasure_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          docker exec "$POSTGRES_CONTAINER" createdb -U neohaskell "$file_upload_db"
+          docker exec "$POSTGRES_CONTAINER" createdb -U neohaskell "$cryptoerasure_db"
+          {
+            echo "FILE_UPLOAD_TEST_DB=$file_upload_db"
+            echo "CRYPTOERASURE_TEST_DB=$cryptoerasure_db"
+          } >> "$GITHUB_ENV"
       - name: Run nhcore-test-service
         env:
           POSTGRES_AVAILABLE: "true"
-        run: LOG_LEVEL=Warn ./.agents/skills/neohaskell-test/scripts/nix-acquisition-diagnostics nix develop .#ci --command cabal test nhcore-test-service --test-show-details=direct
-      - name: Run Erasable key store examples
+          LOG_LEVEL: Warn
         run: |
-          private_db="nh_cryptoerasure_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
-          docker exec neohaskell_postgres createdb -U neohaskell "$private_db"
-          CRYPTOERASURE_TEST_DB="$private_db" LOG_LEVEL=Warn nix develop .#ci --command .agents/skills/tdd/scripts/test-match --builddir "$RUNNER_TEMP/erasable-build" --transcript "$RUNNER_TEMP/erasable-service.log" 'Erasable key store' nhcore-test-service
-          grep -F 'summary: 12 examples, 0 failures' "$RUNNER_TEMP/erasable-service.log"
+          set -o pipefail
+          nix develop .#ci --command cabal test nhcore-test-service --test-show-details=direct \
+            --test-option=--skip --test-option='Erasable key store'
+          nix develop .#ci --command cabal test nhcore-test-service --test-show-details=direct \
+            --test-option=--no-color --test-option=--match --test-option='Erasable key store' | tee "$RUNNER_TEMP/erasable-service.log"
+          grep -Ex '12 examples, 0 failures' "$RUNNER_TEMP/erasable-service.log"
       - name: Check entity event compiler rejections
         run: nix develop .#ci --command python3 core/test/Service/Event/check_compiler_rejections.py
 
@@ -309,40 +275,13 @@ jobs:
     needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    services:
+      postgres: *postgres-service
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
-        with:
-          extra-conf: |
-            accept-flake-config = true
-            extra-substituters = https://cache.iog.io https://neohaskell.cachix.org
-            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist-newstyle
-          path: dist-newstyle
-      - name: Restore executable permissions
-        run: find dist-newstyle/build -type f \( -name 'nhtestbed' -o -name 'nhoauthtestbed' \) -exec chmod +x {} +
-      - name: Start PostgreSQL
-        run: |
-          docker run -d --name neohaskell_postgres \
-            -e POSTGRES_USER=neohaskell \
-            -e POSTGRES_PASSWORD=neohaskell \
-            -e POSTGRES_DB=neohaskell \
-            -p 5432:5432 \
-            postgres:16-alpine \
-            postgres -c max_connections=200
-          for i in $(seq 1 30); do
-            pg_isready -h 127.0.0.1 -U neohaskell && break || sleep 1
-          done
-          if ! pg_isready -h 127.0.0.1 -U neohaskell; then
-            echo "::error::PostgreSQL failed to start within 30 seconds"
-            exit 1
-          fi
-        env:
-          PGPASSWORD: neohaskell
-      - name: Install poppler-utils (for PDF extraction tests)
-        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - *nix-setup
+      - *download-cabal-build
+      - *extract-cabal-build
       - name: Run integration tests
         env:
           DB_HOST: 127.0.0.1
@@ -350,9 +289,9 @@ jobs:
           CRYPTOERASURE_FAULT_TESTS: "1"
           TESTBED_FAULT_HTTP_PORT: "19153"
           TESTBED_FAULT_FIXTURE_PORT: "19154"
-        run: .agents/skills/neohaskell-test/scripts/run-testbed --strict --timeout 2400
+        run: nix develop .#ci --command .agents/skills/neohaskell-test/scripts/run-testbed --strict --timeout 2400
       - name: Prove cold-start health stays flat through 100k events
-        run: nix develop --command ./testbed/scripts/cold-start-readiness.sh
+        run: nix develop .#ci --command ./testbed/scripts/cold-start-readiness.sh
 
   ci-gate:
     if: always()

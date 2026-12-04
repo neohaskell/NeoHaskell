@@ -32,8 +32,9 @@ generate_project() (
 )
 
 if [[ $release_smoke == 1 ]]; then
-  generate_project release-smoke
-  cd "$work/release-smoke"
+  name=neo-consumer-probe
+  generate_project "$name"
+  cd "$work/$name"
   "$neo" --ci build
   "$neo" --ci test
   exit 0

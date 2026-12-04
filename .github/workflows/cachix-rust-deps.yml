@@ -1,0 +1,76 @@
+name: Publish Neo Rust dependencies
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/cachix-rust-deps.yml'
+      - 'flake.nix'
+      - 'flake.lock'
+      - 'nix/neo-package.nix'
+      - 'neo/Cargo.toml'
+      - 'neo/Cargo.lock'
+      - 'neo/lifecycle/Cargo.toml'
+
+permissions:
+  contents: read
+
+jobs:
+  rust-deps:
+    if: github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-24.04
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+          - system: aarch64-darwin
+            runner: macos-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+        with:
+          extra-conf: |
+            accept-flake-config = true
+            extra-substituters = https://cache.iog.io https://neohaskell.cachix.org
+            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
+      - uses: cachix/cachix-action@v17
+        with:
+          name: neohaskell
+          skipPush: true
+      - name: Realize the dependency archive
+        id: donor
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          donor=$(nix build --no-update-lock-file --print-build-logs --print-out-paths \
+            --out-link "$RUNNER_TEMP/neo-rust-deps" ".#packages.$SYSTEM.neo.rustDeps")
+          test -s "$donor/target.tar.zst"
+          echo "path=$donor" >> "$GITHUB_OUTPUT"
+      - name: Publish the dependency archive
+        timeout-minutes: 15
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          DONOR: ${{ steps.donor.outputs.path }}
+        run: |
+          : "${CACHIX_AUTH_TOKEN:?Publication requires the trusted cache token}"
+          cachix push neohaskell "$DONOR"
+      - name: Verify the signed archive in an empty store
+        timeout-minutes: 15
+        env:
+          DONOR: ${{ steps.donor.outputs.path }}
+        run: |
+          isolated="local?root=$(mktemp -d "$RUNNER_TEMP/neo-rust-deps-store.XXXXXX")"
+          nix build --store "$isolated" --option builders "" --option max-jobs 0 \
+            --option require-sigs true --option narinfo-cache-negative-ttl 0 \
+            --option substituters 'https://neohaskell.cachix.org https://cache.nixos.org https://cache.iog.io' \
+            --no-link "$DONOR"
+          local_hash=$(nix-store --query --hash "$DONOR")
+          acquired_hash=$(nix-store --store "$isolated" --query --hash "$DONOR")
+          test "$local_hash" = "$acquired_hash"

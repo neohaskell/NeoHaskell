@@ -12,6 +12,7 @@ import unittest
 
 
 POLICY = Path(__file__).resolve().parents[1]
+FRAMEWORK_PACKAGE_SOURCE = "neo/starter/nix/framework-package-source.nix"
 SPEC = importlib.util.spec_from_file_location("installer_verifier", POLICY / "verify.py")
 VERIFY = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = VERIFY
@@ -44,12 +45,12 @@ class GitFixture:
         for name in ("verify.py", "inputs.json", "coverage.json"):
             shutil.copyfile(POLICY / name, self.policy / name)
         policy = json.loads((self.policy / "inputs.json").read_text())
+        recipe = POLICY.parents[1] / "nix/neo-package.nix"
         policy["flake_projection"]["independent_shapes"].append({
             "projection_sha256": "e044e408cd79adfa9de31c6dbf294b5c56c8f6ef7956a95d80061655137ea7d7",
-            "dependencies": {"nix/neo-package.nix": policy["flake_projection"]["independent_shapes"][0]["dependencies"]["nix/neo-package.nix"]},
+            "dependencies": {"nix/neo-package.nix": VERIFY.digest_bytes(recipe.read_bytes())},
         })
         (self.policy / "inputs.json").write_text(json.dumps(policy))
-        recipe = POLICY.parents[1] / "nix/neo-package.nix"
         self.write("nix/neo-package.nix", recipe.read_text())
         if ready:
             coverage = json.loads((self.policy / "coverage.json").read_text())
@@ -183,9 +184,15 @@ class GateTests(unittest.TestCase):
         f.commit("docs after evidence")
         accepted = f.git("push", "origin", "main", check=False)
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
-        f.write("installer/src/main.rs", "fn main() { println!(\"stale\"); }\n")
-        f.commit("invalidate evidence")
-        self.assertNotEqual(f.git("push", "origin", "main", check=False).returncode, 0)
+        recipe_path = "nix/neo-package.nix"
+        recipe = (f.repo / recipe_path).read_text()
+        changed_recipe = recipe.replace("pname = command;", 'pname = "changed-package";')
+        self.assertNotEqual(changed_recipe, recipe)
+        f.write(recipe_path, changed_recipe)
+        f.commit("change the tested package recipe")
+        rejected = f.git("push", "origin", "main", check=False)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("no selected evidence for relevant inputs", rejected.stderr)
 
     def test_new_refs_use_destination_reachability_and_foreign_head(self):
         f = self.fixture()
@@ -369,6 +376,7 @@ class GateTests(unittest.TestCase):
         f.write("nix/hix.nix", hix)
         f.write("flake.nix", (root / "flake.nix").read_text())
         f.write("flake.lock", (root / "flake.lock").read_text())
+        f.write(FRAMEWORK_PACKAGE_SOURCE, (root / FRAMEWORK_PACKAGE_SOURCE).read_text())
         f.write("cabal.project", "packages: core/*.cabal neoctl/*.cabal\n")
         baseline = f.commit("Haskell package inputs")
         f.write("nix/hix.nix", hix.replace('hlint = "latest";', 'hlint = "candidate";'))
@@ -380,6 +388,32 @@ class GateTests(unittest.TestCase):
         f.write("cabal.project", "packages: core/*.cabal\n")
         membership = f.commit("remove tool package")
         self.assertEqual(f.classify(compiler, membership), ["nix-packaging"])
+
+    def test_changed_framework_source_recipe_disables_both_shell_exemptions(self):
+        f = self.fixture()
+        root = POLICY.parents[1]
+        flake = (root / "flake.nix").read_text()
+        hix = (root / "nix/hix.nix").read_text()
+        recipe = (root / FRAMEWORK_PACKAGE_SOURCE).read_text()
+        f.write("flake.nix", flake)
+        f.write("nix/hix.nix", hix)
+        f.write("flake.lock", (root / "flake.lock").read_text())
+        f.write(FRAMEWORK_PACKAGE_SOURCE, recipe)
+        baseline = f.commit("reviewed package source recipe")
+
+        changed_recipe = recipe.replace('(root + "/integrations")', '(root + "/nix")')
+        self.assertNotEqual(recipe, changed_recipe)
+        f.write(FRAMEWORK_PACKAGE_SOURCE, changed_recipe)
+        changed = f.commit("unreviewed package source recipe")
+        self.assertEqual(f.classify(baseline, changed), ["embedded-candidate", "nix-packaging"])
+
+        f.write("flake.nix", flake.replace('doctest = "latest";', 'doctest = "candidate";'))
+        flake_tooling = f.commit("root shell tooling")
+        self.assertEqual(f.classify(changed, flake_tooling), ["nix-packaging"])
+
+        f.write("nix/hix.nix", hix.replace('hlint = "latest";', 'hlint = "candidate";'))
+        hix_tooling = f.commit("Hix shell tooling")
+        self.assertEqual(f.classify(flake_tooling, hix_tooling), ["nix-packaging"])
 
     def test_flake_dependencies_docs_renames_and_owned_additions(self):
         f = self.fixture()
@@ -529,7 +563,10 @@ class RootFlakeProjectionTests(unittest.TestCase):
             "nix/hix.nix": VERIFY.digest_bytes(VERIFY.proposed_hix_projection((root / "nix/hix.nix").read_text())),
         }
         source = (root / "nix/hix.nix").read_text()
-        dependencies = {"flake.lock": VERIFY.digest_bytes((root / "flake.lock").read_bytes())}
+        dependencies = {
+            "flake.lock": VERIFY.digest_bytes((root / "flake.lock").read_bytes()),
+            FRAMEWORK_PACKAGE_SOURCE: VERIFY.digest_bytes((root / FRAMEWORK_PACKAGE_SOURCE).read_bytes()),
+        }
         tooling = source.replace('hlint = "latest";', 'hlint = "candidate";')
         self.assertNotEqual(source, tooling)
         self.assertEqual(VERIFY.hix_projection(source, policy, dependencies, guards),
@@ -542,7 +579,7 @@ class RootFlakeProjectionTests(unittest.TestCase):
         unknown_tooling = unknown.replace('hlint = "latest";', 'hlint = "candidate";')
         self.assertNotEqual(VERIFY.hix_projection(unknown, policy, dependencies, guards),
                             VERIFY.hix_projection(unknown_tooling, policy, dependencies, guards))
-        changed_dependencies = {"flake.lock": "0" * 64}
+        changed_dependencies = {**dependencies, "flake.lock": "0" * 64}
         self.assertNotEqual(VERIFY.hix_projection(source, policy, changed_dependencies, guards),
                             VERIFY.hix_projection(tooling, policy, changed_dependencies, guards))
         self.assertEqual(VERIFY.rules_for_path(policy, "cabal.project"), "nix-packaging")
@@ -555,8 +592,14 @@ class RootFlakeProjectionTests(unittest.TestCase):
         flake = (root / "flake.nix").read_text()
         hix = (root / "nix/hix.nix").read_text()
         lock = VERIFY.digest_bytes((root / "flake.lock").read_bytes())
-        hix_dependencies = {"flake.lock": lock}
-        root_dependencies = {"flake.lock": lock, "nix/neo-package.nix": VERIFY.digest_bytes((root / "nix/neo-package.nix").read_bytes())}
+        hix_dependencies = {
+            "flake.lock": lock,
+            FRAMEWORK_PACKAGE_SOURCE: VERIFY.digest_bytes((root / FRAMEWORK_PACKAGE_SOURCE).read_bytes()),
+        }
+        root_dependencies = {
+            **hix_dependencies,
+            "nix/neo-package.nix": VERIFY.digest_bytes((root / "nix/neo-package.nix").read_bytes()),
+        }
         changed_root = flake.replace('neoctl:exe:neoctl', 'neoctl:exe:other')
         changed_hix = hix.replace('compiler-nix-name = "ghc98";', 'compiler-nix-name = "ghc96";')
         root_guard = {"flake.nix": VERIFY.digest_bytes(VERIFY.proposed_flake_projection(changed_root, policy))}
@@ -574,8 +617,11 @@ class RootFlakeProjectionTests(unittest.TestCase):
             "nix/hix.nix": VERIFY.digest_bytes(VERIFY.proposed_hix_projection((root / "nix/hix.nix").read_text())),
         }
         source = (root / "flake.nix").read_text()
-        dependencies = {"nix/neo-package.nix": VERIFY.digest_bytes((root / "nix/neo-package.nix").read_bytes()),
-                        "flake.lock": VERIFY.digest_bytes((root / "flake.lock").read_bytes())}
+        dependencies = {
+            "nix/neo-package.nix": VERIFY.digest_bytes((root / "nix/neo-package.nix").read_bytes()),
+            "flake.lock": VERIFY.digest_bytes((root / "flake.lock").read_bytes()),
+            FRAMEWORK_PACKAGE_SOURCE: VERIFY.digest_bytes((root / FRAMEWORK_PACKAGE_SOURCE).read_bytes()),
+        }
         baseline = VERIFY.flake_projection(source, policy, dependencies, guards)
         tooling = source.replace('doctest = "latest";', 'doctest = "candidate";')
         self.assertNotEqual(source, tooling)
@@ -583,7 +629,7 @@ class RootFlakeProjectionTests(unittest.TestCase):
         package = source.replace('neoctl:exe:neoctl', 'neoctl:exe:other')
         self.assertNotEqual(source, package)
         self.assertNotEqual(baseline, VERIFY.flake_projection(package, policy, dependencies, guards))
-        changed_dependencies = {"nix/neo-package.nix": "0" * 64}
+        changed_dependencies = {**dependencies, "nix/neo-package.nix": "0" * 64}
         self.assertNotEqual(VERIFY.flake_projection(source, policy, changed_dependencies, guards),
                             VERIFY.flake_projection(tooling, policy, changed_dependencies, guards))
 

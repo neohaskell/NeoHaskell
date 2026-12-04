@@ -119,7 +119,9 @@ seeded Nix packages for Linux x86-64, Linux ARM64 and Apple Silicon. It restores
 compatible CI caches, pushes the signed packages and exercises the packaged
 tools on the producing runner. The publication job seals those artifacts and
 promotes the same bytes. Ordinary toolchain CI retains the isolated cache
-acquisition and offline retention rehearsal.
+acquisition and offline retention checks. For end-to-end release timing, use the
+actual Semantic Release run, include any required cache producers, and report
+queue time separately.
 
 The workflow attaches both bootstraps, the native installers, candidate
 metadata and the candidate locator to the same GitHub release as the native
@@ -131,6 +133,23 @@ If main advances before a preparation merges, its provenance check fails.
 Dispatch `auto` on main to prepare a fresh PR, then close the stale PR after
 verifying its replacement. Do not edit generated files or bypass provenance.
 The workflow does not merge PRs or change branch protection.
+
+## Prewarm the Apple Silicon Rust dependency archive
+
+GitHub Actions publishes the native archives after dependency changes on
+protected main. To prewarm the Apple Silicon archive from a trusted Mac, check
+out the exact approved main commit in a clean worktree. With an authorized
+Cachix writer token in the environment, run these commands from that worktree:
+
+```sh
+nix build --accept-flake-config --no-update-lock-file --print-build-logs \
+  --out-link result-rust-deps .#packages.aarch64-darwin.neo.rustDeps
+cachix push neohaskell result-rust-deps
+```
+
+The native publisher and release build can substitute that archive when Nix
+resolves the same store path. The release still builds the exact CLI source
+and runs its native checks. Cachix garbage collection handles these archives.
 
 ## First release for a repository without history
 

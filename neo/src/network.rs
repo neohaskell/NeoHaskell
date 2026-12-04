@@ -299,6 +299,7 @@ pub async fn check_for_updates() -> miette::Result<Option<String>> {
 #[folder = "starter/"]
 #[exclude = "IMPORT.md"]
 #[exclude = "nix/toolchain.nix"]
+#[exclude = "nix/framework-package-source.nix"]
 #[exclude = "nix/toolchain-docs/*"]
 struct StarterTemplate;
 
@@ -617,6 +618,7 @@ mod tests {
         // project (it is excluded from the embed).
         assert!(!dir.path().join("IMPORT.md").exists(), "IMPORT.md must not be scaffolded into a project");
         assert!(!dir.path().join("nix/toolchain.nix").exists());
+        assert!(!dir.path().join("nix/framework-package-source.nix").exists());
         assert!(!dir.path().join("nix/toolchain-docs").exists());
     }
 

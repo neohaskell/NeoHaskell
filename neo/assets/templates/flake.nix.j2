@@ -25,7 +25,7 @@
               src = ./.;
 
               inputMap = {
-                "{{ neohaskell_git_url }}/${neohaskellCommit}" = neohaskell;
+                "{{ neohaskell_git_url }}/${neohaskellCommit}" = neohaskell.frameworkPackageSource or neohaskell;
               };
               shell.buildInputs = with final; [
                 bashInteractive

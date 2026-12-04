@@ -1855,8 +1855,24 @@ class Workflow(unittest.TestCase):
         self.assertIn(".agents/skills/neohaskell-release/scripts/cache-prime --self-test", contract)
         self.assertIn("accept-flake-config = true", contract)
         ide = self.job_block(ci, "ide")
-        self.assertIn("neo-dist-check --self-test", ide)
-        self.assertIn("run: ./.agents/skills/neohaskell-consumer-verification/scripts/neo-dist-check\n", ide)
+        self.assertEqual(ide.count("npm ci"), 1)
+        steps = (
+            "npm ci",
+            "Frontend tests (report-only imported baseline)",
+            "eslint (report-only baseline)",
+            "Bundle comparator fixture self-test",
+            "Production build matches committed bundle",
+        )
+        positions = [ide.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+        self.assertNotIn("hashFiles(", ide)
+        install, tests, lint, self_test, compare = positions
+        self.assertNotIn("continue-on-error", ide[install:tests])
+        self.assertIn("continue-on-error: true", ide[tests:lint])
+        self.assertIn("continue-on-error: true", ide[lint:self_test])
+        self.assertNotIn("continue-on-error", ide[self_test:])
+        self.assertIn("neo-dist-check --self-test", ide[self_test:compare])
+        self.assertIn("neo-dist-check --use-installed-dependencies", ide[compare:])
         self.assertNotIn("npm run build", ide)
 
     def test_trusted_cache_population_guard_and_exact_closure_commands(self):
