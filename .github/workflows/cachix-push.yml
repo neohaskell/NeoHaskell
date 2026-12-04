@@ -5,15 +5,16 @@ on:
     branches:
       - main
     paths:
-      - "core/**"
-      - "testbed/**"
-      - "integrations/**"
-      - "nix/**"
-      - ".github/workflows/**"
       - "flake.nix"
       - "flake.lock"
-      - "cabal.project*"
+      - "nix/hix.nix"
+      - "nix/act.nix"
+      - "cabal.project"
+      - "cabal.project.local"
+      - "cabal.project.freeze"
       - "**/*.cabal"
+      - "**/package.yaml"
+      - ".github/workflows/cachix-push.yml"
   workflow_dispatch:
     inputs:
       macos:
@@ -31,7 +32,14 @@ concurrency:
 jobs:
   cachix-push:
     if: github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' && github.ref_protected
-    runs-on: ${{ inputs.macos && 'macos-latest' || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: >-
+          ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest","macos-latest"]'
+            || inputs.macos && '["macos-latest"]'
+            || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7.0.1
@@ -50,6 +58,7 @@ jobs:
       - name: Realize the CI shell
         run: nix develop .#ci --profile "$RUNNER_TEMP/shell-ci-profile" --command true
       - name: Realize the default shell
+        if: matrix.runner != 'macos-latest' || github.event_name == 'workflow_dispatch'
         run: nix develop .#default --profile "$RUNNER_TEMP/shell-default-profile" --command true
       - name: Push shell profiles to Cachix
         timeout-minutes: 15
