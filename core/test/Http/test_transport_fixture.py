@@ -151,8 +151,21 @@ class WorkflowTests(unittest.TestCase):
         step = step.split("\n      - uses:", 1)[0]
         script = "\n".join(line[10:] for line in step.split("        run: |\n", 1)[1].splitlines())
         script = script.replace("python3 -B -m unittest discover -s core/test/Http -p 'test_transport_fixture.py' -v", "true")
-        script = script.replace("nix develop --command core/test/Http/transport_fixture.py", "probe")
         probe = """
+nix() {
+  if [ "${1-}" = develop ]; then
+    shift
+    while [ "$#" -gt 0 ] && [ "$1" != --command ]; do shift; done
+    if [ "${2-}" = core/test/Http/transport_fixture.py ]; then
+      shift 2
+      probe "$@"
+      return
+    fi
+  fi
+  printf 'Unexpected Nix invocation: %s\\n' "$*" >&2
+  return 2
+}
+
 probe() {
   local mode="$1" control=success
   if [ "$mode" = public-body ]; then control="$CONTROL"; fi
