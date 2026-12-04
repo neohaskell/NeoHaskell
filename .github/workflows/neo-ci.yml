@@ -40,19 +40,11 @@ jobs:
           RELEASE_ATTEMPT: ${{ steps.release.outputs.attempt }}
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          IS_DRAFT: ${{ github.event.pull_request.draft }}
-          FULL_CI_LABEL_PRESENT: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-full-ci') }}
+          RUN_EXPENSIVE: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'run-full-ci') }}
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          run_expensive=true
-          if [ "$EVENT" = "pull_request" ]; then
-            run_expensive=false
-            if [ "$IS_DRAFT" != "true" ] || [ "$FULL_CI_LABEL_PRESENT" = "true" ]; then
-              run_expensive=true
-            fi
-          fi
-          echo "run_expensive=$run_expensive" >> "$GITHUB_OUTPUT"
+          echo "run_expensive=$RUN_EXPENSIVE" >> "$GITHUB_OUTPUT"
           rust_deps=false
           if [ "$EVENT" = "push" ]; then
             PUSH_BEFORE="${PUSH_BEFORE:-}"
@@ -67,8 +59,8 @@ jobs:
           else
             range="${BASE_SHA:?missing pull_request.base.sha}...HEAD"
           fi
-          PATTERN='^(neo/|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(neo-release|cache-prime|release-timing|releases/(rehearsal|cabal_identity)\.py)$|\.agents/skills/neohaskell-consumer-verification/|\.github/workflows/(neo-ci|release-build|release-rehearsal)\.yml)'
-          TOOLCHAIN='^(neo/(starter/|lifecycle/src/|assets/templates/flake\.nix\.j2)|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(semantic-release|releases/(installer_platform|assemble_candidate|rehearsal|cabal_identity)\.py)$|\.agents/skills/neohaskell-consumer-verification/scripts/neo-toolchain-smoke$|\.github/workflows/(neo-ci|release-build|release-rehearsal)\.yml)'
+          PATTERN='^(neo/|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(neo-release|cache-prime|release-timing|releases/rehearsal\.py)$|\.agents/skills/neohaskell-consumer-verification/|\.github/workflows/(neo-ci|release-build|release-rehearsal)\.yml)'
+          TOOLCHAIN='^(neo/(starter/|lifecycle/src/|assets/templates/flake\.nix\.j2)|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(semantic-release|releases/(installer_platform|assemble_candidate|rehearsal)\.py)$|\.agents/skills/neohaskell-consumer-verification/scripts/neo-toolchain-smoke$|\.github/workflows/(neo-ci|release-build|release-rehearsal)\.yml)'
           RUST_DEPS='^(flake\.(nix|lock)|nix/neo-package\.nix|neo/(Cargo\.(toml|lock)|lifecycle/Cargo\.toml)|\.agents/skills/neohaskell-consumer-verification/scripts/check-neo-rust-deps|\.github/workflows/neo-ci\.yml)$'
           if [[ -n "$range" ]]; then
             git diff --no-renames --name-only -z "$range" > "$RUNNER_TEMP/neo-ci-paths"
@@ -90,7 +82,6 @@ jobs:
                 .cargo/*|neo/.cargo/*|flake.nix|flake.lock|\
                 .agents/skills/neohaskell-release/scripts/neo-release|.agents/skills/neohaskell-release/scripts/cache-prime|\
                 .agents/skills/neohaskell-consumer-verification/scripts/neo-consumer-contract|\
-                .agents/skills/neohaskell-release/scripts/releases/cabal_identity.py|\
                 .agents/skills/neohaskell-consumer-verification/scripts/check-neoctl-reuse|.github/workflows/neo-ci.yml)
                   consumer=true ;;
               esac
@@ -169,13 +160,10 @@ jobs:
           extra-conf: |
             accept-flake-config = true
       - uses: DeterminateSystems/magic-nix-cache-action@v14
-      - name: Install from lockfile
-        run: |
-          nix develop ./neo -c bash -c '
-            set -euo pipefail
-            cd neo/assets/ide
-            npm ci
-          '
+      - name: Bundle comparator fixture self-test
+        run: ./.agents/skills/neohaskell-consumer-verification/scripts/neo-dist-check --self-test
+      - name: Production build matches committed bundle
+        run: ./.agents/skills/neohaskell-consumer-verification/scripts/neo-dist-check
       - name: Frontend tests (report-only imported baseline)
         continue-on-error: true
         run: |
@@ -186,10 +174,6 @@ jobs:
         run: |
           nix develop ./neo -c bash -c 'cd neo/assets/ide && npm run lint' 2>&1 \
             | tee "$GITHUB_STEP_SUMMARY" || true
-      - name: Bundle comparator fixture self-test
-        run: ./.agents/skills/neohaskell-consumer-verification/scripts/neo-dist-check --self-test
-      - name: Production build matches committed bundle
-        run: ./.agents/skills/neohaskell-consumer-verification/scripts/neo-dist-check
 
   nix-package:
     needs: changes

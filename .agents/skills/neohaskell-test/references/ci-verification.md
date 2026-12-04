@@ -24,7 +24,7 @@ immutable-tool-reference and security gates remain owned by their workflows.
 The Linux `test-integrations` job runs the whole `nhintegrations-test` suite with
 detailed output. It uploads `.nhintegrations-test.report` even when tests fail.
 `ci-gate` requires the job to succeed when framework tests are selected. The
-macOS matrix also runs the whole suite with detailed output.
+macOS framework job builds once and runs all six suites with detailed output.
 
 For local full-suite verification, run
 `.agents/skills/neohaskell-test/scripts/run-full-suite --strict`.
