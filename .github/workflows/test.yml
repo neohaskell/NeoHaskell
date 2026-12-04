@@ -208,7 +208,7 @@ jobs:
         run: |
           set -o pipefail
           LOG_LEVEL=Warn nix develop .#ci --command cabal test nhintegrations-test \
-            --test-show-details=direct --test-option=--format=checks | tee .nhintegrations-test.report
+            --test-show-details=direct | tee .nhintegrations-test.report
       - name: Require video extraction examples
         run: grep -Fx 'Integration.Video.ExtractAudio' .nhintegrations-test.report
       - uses: actions/upload-artifact@v7
