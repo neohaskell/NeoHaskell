@@ -13,6 +13,19 @@ jobs:
   bench:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: neohaskell
+          POSTGRES_PASSWORD: neohaskell
+          POSTGRES_DB: neohaskell
+          POSTGRES_INITDB_ARGS: --set=max_connections=200
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U neohaskell -d neohaskell"
+          --health-interval 1s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,26 +42,6 @@ jobs:
           key: ${{ runner.os }}-cabal-${{ hashFiles('**/*.cabal', 'cabal.project') }}
           restore-keys: |
             ${{ runner.os }}-cabal-
-      - name: Prepare benchmark evidence directory
-        run: mkdir -p .agents-state/framework-benchmark
-      - name: Start PostgreSQL
-        run: |
-          docker run -d --name neohaskell_postgres \
-            -e POSTGRES_USER=neohaskell \
-            -e POSTGRES_PASSWORD=neohaskell \
-            -e POSTGRES_DB=neohaskell \
-            -p 5432:5432 \
-            postgres:16-alpine \
-            postgres -c max_connections=200
-          for i in $(seq 1 30); do
-            pg_isready -h 127.0.0.1 -U neohaskell && break || sleep 1
-          done
-          if ! pg_isready -h 127.0.0.1 -U neohaskell; then
-            echo "::error::PostgreSQL failed to start within 30 seconds"
-            exit 1
-          fi
-        env:
-          PGPASSWORD: neohaskell
       - name: Run bounded Hspec suite measurements
         run: LOG_LEVEL=Warn POSTGRES_AVAILABLE=true python3 .agents/skills/framework-benchmark/scripts/bench.py --strict
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
