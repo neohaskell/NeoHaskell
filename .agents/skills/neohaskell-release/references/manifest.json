@@ -2143,6 +2143,14 @@
       "kind": "recovery",
       "reason": "Replace unpublished 0.20.1 so the cumulative release includes the installer upgrade and diagnostics fix in #1146 and uses the verified CI build outputs from #1147.",
       "source_sha": "7826d7e74ae46d275c746b83b86139f65f565d07"
+    },
+    {
+      "attempt": "1db6f45a952a97b7cf89cd60e04a3eda124f5c63549c6ff08057c98c67fa23dc",
+      "group": "platform",
+      "id": "d5b8b92f39ab028a07d0fb572ea04728e091d5ac3c8e485785142f1a88e326a7",
+      "kind": "recovery",
+      "reason": "The unpublished 0.20.2 worker failed Apple Silicon signed-cache verification before promotion. Restore its reviewed notes so the replacement uses the corrected verifier from #1150 and the native build inputs from #1156 while preserving the original attempt.",
+      "source_sha": "8685d3dbc34d350896bee8b44f3474bba2a67e41"
     }
   ],
   "schema": 1
