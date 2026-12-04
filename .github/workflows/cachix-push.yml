@@ -26,7 +26,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cachix-push
+  group: ${{ github.event_name == 'push' && 'cachix-push' || inputs.macos && 'cachix-manual-macos' || 'cachix-manual-linux' }}
   cancel-in-progress: false
 
 jobs:
