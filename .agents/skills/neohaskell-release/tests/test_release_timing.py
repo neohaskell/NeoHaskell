@@ -23,9 +23,6 @@ INSTALLER = "Build the native installer and publish its signed packages"
 CLI = "Build and inspect the standalone CLI"
 SMOKE = "Exercise the developer tools in the built package"
 CONSUMER = "Run the generated-project contract with the standalone CLI"
-RELEASE_SELF_TEST = "Release engine self-tests (offline)"
-REHEARSAL_SEED = "Freeze the starter at the reviewed main revision"
-REHEARSAL_PLATFORM = "Verify the reviewed main release build path"
 UPLOAD = "Run actions/upload-artifact@v7"
 CHECKOUT = "Run actions/checkout@v7.0.1"
 NIX = "Run DeterminateSystems/determinate-nix-action@v3.24.3"
@@ -78,8 +75,7 @@ class ReleaseTiming(unittest.TestCase):
                  '--attempt "$ATTEMPT" --reason "$REASON"', 6, 7), step("Post " + CHECKOUT, 7, 7),
         ])
         self.seed = self.job("build_release / seed", 10, 13, [
-            step(CHECKOUT, 10, 10), step(RELEASE_SELF_TEST, 10, 10, "skipped"), step(NIX, 10, 11),
-            step("Freeze the starter at the merged release revision", 11, 12), step(REHEARSAL_SEED, 12, 12, "skipped"),
+            step(CHECKOUT, 10, 10), step(NIX, 10, 11), step("Freeze the starter at the merged release revision", 11, 12),
             step(UPLOAD, 12, 13), step("Post " + NIX, 13, 13), step("Post " + CHECKOUT, 13, 13),
         ])
         starter = {
@@ -99,7 +95,7 @@ class ReleaseTiming(unittest.TestCase):
                 step("Restore installed starter libraries", 29, 30, "success" if consumer else "skipped"),
                 step(DOWNLOAD, 30, 31), step(CLI, 31, 42, "success" if native else "skipped"), step(INSTALLER, 42, 65),
                 step(SMOKE, 65, 75), step(CONSUMER, 75, 84, "success" if consumer else "skipped"),
-                step(REHEARSAL_PLATFORM, 84, 84, "skipped"), step(UPLOAD, 84, 90), step("Post " + CACHIX, 90, 91), step("Post " + NIX, 91, 94),
+                step(UPLOAD, 84, 90), step("Post " + CACHIX, 90, 91), step("Post " + NIX, 91, 94),
                 step("Post " + RUST_CACHE, 94, 99), step("Post " + CHECKOUT, 99, 609),
             ]
             runner, image = RUNNER_FAMILIES[system]
@@ -215,9 +211,8 @@ class ReleaseTiming(unittest.TestCase):
 
     def test_fixture_covers_the_release_workflow_runner_matrix_and_steps(self):
         workflow = (SKILL.parents[2] / ".github/workflows/release-build.yml").read_text()
-        rows = re.findall(r"(?m)^          - system: (\S+)\n            target: (\S+)\n            runner: (\S+)\n            native_neo: (true|false)$", workflow)
-        self.assertEqual(sorted(rows), sorted((system, TARGETS[system], runner,
-                                              str(TARGETS[system] in engine.targets_for({"target_policy": engine.TARGET_POLICY})).lower())
+        rows = re.findall(r"(?m)^          - system: (\S+)\n            target: (\S+)\n            runner: (\S+)$", workflow)
+        self.assertEqual(sorted(rows), sorted((system, TARGETS[system], runner)
                                              for system, (runner, _) in RUNNER_FAMILIES.items()))
         seed, platform = workflow.split("\n  platform:\n")
         for job, source in ((self.seed, seed), *((job, platform) for job in self.platforms.values())):
@@ -227,18 +222,6 @@ class ReleaseTiming(unittest.TestCase):
                 )]
                 self.assertEqual(workflow_steps, [item["name"] for item in job["steps"][1:-1]
                                                  if not item["name"].startswith("Post ")])
-
-    def test_historical_production_run_has_no_rehearsal_steps(self):
-        for job in self.jobs:
-            job["steps"] = [step for step in job["steps"]
-                            if job is self.prepare or step["name"] not in (RELEASE_SELF_TEST, REHEARSAL_SEED, REHEARSAL_PLATFORM)]
-        self.check(0)
-
-    def test_active_rehearsal_step_in_production_cannot_pass(self):
-        row = next(step for step in self.seed["steps"] if step["name"] == REHEARSAL_SEED)
-        row["conclusion"] = "success"
-        self.check(1, reason=f"{REHEARSAL_SEED} ended with success")
-
     def test_missing_platform_cannot_pass(self):
         self.jobs.remove(self.platforms["aarch64-linux"])
         self.check(1, reason="Expected one name build_release / Verify aarch64-linux release tools")

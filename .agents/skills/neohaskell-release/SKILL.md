@@ -119,9 +119,9 @@ seeded Nix packages for Linux x86-64, Linux ARM64 and Apple Silicon. It restores
 compatible CI caches, pushes the signed packages and exercises the packaged
 tools on the producing runner. The publication job seals those artifacts and
 promotes the same bytes. Ordinary toolchain CI retains the isolated cache
-acquisition and offline retention rehearsal. The [protected-main network
-rehearsal](references/network-rehearsal.md) measures the reviewed build path
-with finite CI pins without producing a release candidate.
+acquisition and offline retention checks. For end-to-end release timing, use the
+actual Semantic Release run, include any required cache producers, and report
+queue time separately.
 
 The workflow attaches both bootstraps, the native installers, candidate
 metadata and the candidate locator to the same GitHub release as the native

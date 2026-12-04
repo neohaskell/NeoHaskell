@@ -32,8 +32,6 @@ STANDALONE = "Build and inspect the standalone CLI"
 SMOKE = "Exercise the developer tools in the built package"
 CONSUMER = "Run the generated-project contract with the standalone CLI"
 SEED = "Freeze the starter at the merged release revision"
-REHEARSAL_SEED_STEPS = ("Release engine self-tests (offline)", "Freeze the starter at the reviewed main revision")
-REHEARSAL_PLATFORM = "Verify the reviewed main release build path"
 PREPARE_STEPS = (
     CHECKOUT, 'Run echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"', "Release engine self-tests (offline)",
     'Run ./.agents/skills/neohaskell-release/scripts/semantic-release orchestrate --operation "$OPERATION" '
@@ -254,8 +252,7 @@ def verify(directory, run_id, run_attempt, workflow_revision, revision, attempt,
     seed = one(jobs, "name", "build_release / seed")
     report["prepare"], report["seed"], report["platforms"] = {}, {}, {}
     prep_start, prep_end = check_job(prepare, run, report["prepare"], PREPARE_STEPS)
-    seed_skipped = tuple(name for name in REHEARSAL_SEED_STEPS if any(step["name"] == name for step in seed["steps"]))
-    seed_start, seed_end = check_job(seed, run, report["seed"], SEED_STEPS, seed_skipped)
+    seed_start, seed_end = check_job(seed, run, report["seed"], SEED_STEPS)
     require(prep_end <= seed_start, "Seed started before release preparation completed")
     with artifact_archive(directory, artifacts, "inputs-" + attempt, run, seed, report["seed"]) as archive:
         check_members(archive, SEED_FILES | {"plan.json"})
@@ -277,8 +274,6 @@ def verify(directory, run_id, run_attempt, workflow_revision, revision, attempt,
             consumer = system == "x86_64-linux"
             cabal = ("Select the starter Cabal cache", "Restore installed starter libraries")
             optional = {STANDALONE: native, CONSUMER: consumer, **dict.fromkeys(cabal, consumer)}
-            if any(step["name"] == REHEARSAL_PLATFORM for step in job["steps"]):
-                optional[REHEARSAL_PLATFORM] = False
             required = (*PLATFORM_STEPS, *(name for name, enabled in optional.items() if enabled))
             skipped = tuple(name for name, enabled in optional.items() if not enabled)
             start, _ = check_job(job, run, platform, required, skipped)

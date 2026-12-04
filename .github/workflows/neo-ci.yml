@@ -59,8 +59,8 @@ jobs:
           else
             range="${BASE_SHA:?missing pull_request.base.sha}...HEAD"
           fi
-          PATTERN='^(neo/|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(neo-release|cache-prime|release-timing|releases/rehearsal\.py)$|\.agents/skills/neohaskell-consumer-verification/|\.github/workflows/(neo-ci|release-build|release-rehearsal)\.yml)'
-          TOOLCHAIN='^(neo/(starter/|lifecycle/src/|assets/templates/flake\.nix\.j2)|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(semantic-release|releases/(installer_platform|assemble_candidate|rehearsal)\.py)$|\.agents/skills/neohaskell-consumer-verification/scripts/neo-toolchain-smoke$|\.github/workflows/(neo-ci|release-build|release-rehearsal)\.yml)'
+          PATTERN='^(neo/|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(neo-release|cache-prime|release-timing)$|\.agents/skills/neohaskell-consumer-verification/|\.github/workflows/(neo-ci|release-build)\.yml)'
+          TOOLCHAIN='^(neo/(starter/|lifecycle/src/|assets/templates/flake\.nix\.j2)|nix/neo-package\.nix|flake\.nix|flake\.lock|\.agents/skills/neohaskell-release/scripts/(semantic-release|releases/(installer_platform|assemble_candidate)\.py)$|\.agents/skills/neohaskell-consumer-verification/scripts/neo-toolchain-smoke$|\.github/workflows/(neo-ci|release-build)\.yml)'
           RUST_DEPS='^(flake\.(nix|lock)|nix/neo-package\.nix|neo/(Cargo\.(toml|lock)|lifecycle/Cargo\.toml)|\.agents/skills/neohaskell-consumer-verification/scripts/check-neo-rust-deps|\.github/workflows/neo-ci\.yml)$'
           if [[ -n "$range" ]]; then
             git diff --no-renames --name-only -z "$range" > "$RUNNER_TEMP/neo-ci-paths"

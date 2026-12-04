@@ -24,12 +24,12 @@ jobs:
         env:
           PG_BIN: /opt/homebrew/opt/postgresql@16/bin
         run: |
-          "$PG_BIN/pg_ctl" -D /opt/homebrew/var/postgresql@16 -w start
-          "$PG_BIN/psql" -d postgres -v ON_ERROR_STOP=1 \
-            -c "CREATE USER neohaskell WITH PASSWORD 'neohaskell' SUPERUSER CREATEDB CREATEROLE LOGIN;"
-          "$PG_BIN/createdb" -O neohaskell neohaskell
+          "$PG_BIN/initdb" -D "$RUNNER_TEMP/neo-pg" -U neohaskell --auth-local=trust \
+            --auth-host=scram-sha-256 --pwfile=<(printf 'neohaskell\n')
+          "$PG_BIN/pg_ctl" -D "$RUNNER_TEMP/neo-pg" -l "$RUNNER_TEMP/neo-pg.log" -w start
+          "$PG_BIN/createdb" -U neohaskell neohaskell
           file_upload_db="nh_file_upload_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
-          "$PG_BIN/createdb" -O neohaskell "$file_upload_db"
+          "$PG_BIN/createdb" -U neohaskell "$file_upload_db"
           echo "FILE_UPLOAD_TEST_DB=$file_upload_db" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7.0.1
