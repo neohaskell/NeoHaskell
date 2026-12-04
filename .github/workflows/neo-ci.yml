@@ -160,22 +160,22 @@ jobs:
           extra-conf: |
             accept-flake-config = true
       - uses: DeterminateSystems/magic-nix-cache-action@v14
-      - name: Bundle comparator fixture self-test
-        run: ./.agents/skills/neohaskell-consumer-verification/scripts/neo-dist-check --self-test
-      - name: Production build matches committed bundle
-        run: ./.agents/skills/neohaskell-consumer-verification/scripts/neo-dist-check
+      - name: Install from lockfile
+        run: nix develop ./neo -c bash -c 'cd neo/assets/ide && npm ci'
       - name: Frontend tests (report-only imported baseline)
-        if: "!cancelled() && hashFiles('neo/assets/ide/node_modules/.package-lock.json') != ''"
         continue-on-error: true
         run: |
           nix develop ./neo -c bash -c 'cd neo/assets/ide && ./node_modules/.bin/vitest run' 2>&1 \
             | tee "$GITHUB_STEP_SUMMARY"
       - name: eslint (report-only baseline)
-        if: "!cancelled() && hashFiles('neo/assets/ide/node_modules/.package-lock.json') != ''"
         continue-on-error: true
         run: |
           nix develop ./neo -c bash -c 'cd neo/assets/ide && npm run lint' 2>&1 \
             | tee "$GITHUB_STEP_SUMMARY" || true
+      - name: Bundle comparator fixture self-test
+        run: ./.agents/skills/neohaskell-consumer-verification/scripts/neo-dist-check --self-test
+      - name: Production build matches committed bundle
+        run: ./.agents/skills/neohaskell-consumer-verification/scripts/neo-dist-check --use-installed-dependencies
 
   nix-package:
     needs: changes

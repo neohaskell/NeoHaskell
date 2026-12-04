@@ -100,7 +100,7 @@ def self_test() -> None:
     print("neo-dist-check self-test: OK - exact file set/content, missing/extra/changed files, symlink rejection")
 
 
-def check() -> None:
+def check(*, install: bool) -> None:
     if shutil.which("nix") is None:
         raise RuntimeError("nix is required for the pinned Neo IDE toolchain")
     committed = ROOT / "neo/assets/ide/dist"
@@ -110,7 +110,10 @@ def check() -> None:
     with tempfile.TemporaryDirectory(prefix="ide-build-", dir=STATE) as directory:
         output = Path(directory) / "dist"
         env = os.environ | {"IDE_BUILD_OUT": str(output)}
-        command = "cd neo/assets/ide && npm ci && npx tsc -b && npx vite build --outDir \"$IDE_BUILD_OUT\" --emptyOutDir"
+        command = "cd neo/assets/ide && "
+        if install:
+            command += "npm ci && "
+        command += './node_modules/.bin/tsc -b && ./node_modules/.bin/vite build --outDir "$IDE_BUILD_OUT" --emptyOutDir'
         print("rebuilding Neo IDE bundle into owner-scoped temporary storage", flush=True)
         run_bounded(
             ["nix", "develop", "./neo", "--command", "bash", "-euc", command],
@@ -129,10 +132,10 @@ def main() -> int:
         STATE.mkdir(parents=True, exist_ok=True)
         if sys.argv[1:] == ["--self-test"]:
             self_test()
-        elif not sys.argv[1:]:
-            check()
+        elif sys.argv[1:] in ([], ["--use-installed-dependencies"]):
+            check(install=not sys.argv[1:])
         else:
-            raise ValueError("usage: neo-dist-check [--self-test]")
+            raise ValueError("usage: neo-dist-check [--self-test | --use-installed-dependencies]")
     except Exception as error:
         print(f"neo-dist-check: {error}", file=sys.stderr)
         return 1
