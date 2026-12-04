@@ -140,9 +140,9 @@ def check_native(system):
     real_src = final_env["src"]
     assert real_src not in run("nix-store", "--query", "--requisites", path["donor"]).splitlines()
     run(*NIX_BUILD, "--option", "substituters", "https://cache.nixos.org https://cache.iog.io",
-        "--option", "extra-substituters", "", ".#neo.rustDeps", ".#neo")
-    donor_log = ANSI_ESCAPE.sub("", run("nix", "log", ".#neo.rustDeps"))
-    final_log = ANSI_ESCAPE.sub("", run("nix", "log", ".#neo"))
+        "--option", "extra-substituters", "", f"{path['donor']}^out", f"{path['final']}^out")
+    donor_log = ANSI_ESCAPE.sub("", run("nix", "log", path["donor"]))
+    final_log = ANSI_ESCAPE.sub("", run("nix", "log", path["final"]))
     local = {"neo", "neo-lifecycle"}
     assert set(re.findall(r"\bCompiling (\S+) v", donor_log)) > local
     assert set(re.findall(r"\bCompiling (\S+) v", final_log)) == local
