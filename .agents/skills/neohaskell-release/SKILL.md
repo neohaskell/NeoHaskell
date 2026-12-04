@@ -134,6 +134,23 @@ Dispatch `auto` on main to prepare a fresh PR, then close the stale PR after
 verifying its replacement. Do not edit generated files or bypass provenance.
 The workflow does not merge PRs or change branch protection.
 
+## Prewarm the Apple Silicon Rust dependency archive
+
+GitHub Actions publishes the native archives after dependency changes on
+protected main. To prewarm the Apple Silicon archive from a trusted Mac, check
+out the exact approved main commit in a clean worktree. With an authorized
+Cachix writer token in the environment, run these commands from that worktree:
+
+```sh
+nix build --accept-flake-config --no-update-lock-file --print-build-logs \
+  --out-link result-rust-deps .#packages.aarch64-darwin.neo.rustDeps
+cachix push neohaskell result-rust-deps
+```
+
+The native publisher and release build can substitute that archive when Nix
+resolves the same store path. The release still builds the exact CLI source
+and runs its native checks. Cachix garbage collection handles these archives.
+
 ## First release for a repository without history
 
 The workflow and CLI do not create new bootstrap preparations. Automatic

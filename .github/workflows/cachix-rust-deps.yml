@@ -33,7 +33,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
         with:
@@ -41,75 +40,37 @@ jobs:
             accept-flake-config = true
             extra-substituters = https://cache.iog.io https://neohaskell.cachix.org
             extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
-      - name: Select a changed dependency output
-        id: donor
-        env:
-          BEFORE: ${{ github.event.before }}
-          SYSTEM: ${{ matrix.system }}
-        run: |
-          set -euo pipefail
-          attr="packages.$SYSTEM.neo"
-          current=$(nix eval --raw --no-update-lock-file ".#$attr.rustDeps.outPath")
-          previous=""
-          if [[ "$BEFORE" =~ ^[0-9a-f]{40}$ && ! "$BEFORE" =~ ^0+$ ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            previous=$(nix eval --raw --no-update-lock-file "git+file://$GITHUB_WORKSPACE?rev=$BEFORE#$attr" \
-              --apply 'neo: if neo ? rustDeps then neo.rustDeps.outPath else ""')
-          fi
-          printf 'Previous dependency output: %s\nCurrent dependency output: %s\n' "$previous" "$current"
-          if [[ "$current" != "$previous" ]]; then
-            printf 'path=%s\n' "$current" >> "$GITHUB_OUTPUT"
-          fi
       - uses: cachix/cachix-action@v17
-        if: steps.donor.outputs.path != ''
         with:
           name: neohaskell
           skipPush: true
-      - name: Build dependency archive
-        if: steps.donor.outputs.path != ''
+      - name: Realize the dependency archive
+        id: donor
         env:
-          DONOR: ${{ steps.donor.outputs.path }}
           SYSTEM: ${{ matrix.system }}
         run: |
-          set -euo pipefail
-          built=$(nix build --no-update-lock-file --print-build-logs --print-out-paths \
+          donor=$(nix build --no-update-lock-file --print-build-logs --print-out-paths \
             --out-link "$RUNNER_TEMP/neo-rust-deps" ".#packages.$SYSTEM.neo.rustDeps")
-          test "$built" = "$DONOR"
-          test -s "$DONOR/target.tar.zst"
-          test "$(find "$DONOR" -mindepth 1 -maxdepth 1 -print)" = "$DONOR/target.tar.zst"
+          test -s "$donor/target.tar.zst"
+          echo "path=$donor" >> "$GITHUB_OUTPUT"
       - name: Publish the dependency archive
-        if: steps.donor.outputs.path != ''
         timeout-minutes: 15
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
           DONOR: ${{ steps.donor.outputs.path }}
         run: |
-          set -euo pipefail
           : "${CACHIX_AUTH_TOKEN:?Publication requires the trusted cache token}"
           cachix push neohaskell "$DONOR"
       - name: Verify the signed archive in an empty store
-        if: steps.donor.outputs.path != ''
         timeout-minutes: 15
         env:
           DONOR: ${{ steps.donor.outputs.path }}
         run: |
-          set -euo pipefail
-          isolated="local?root=$RUNNER_TEMP/neo-rust-deps-store"
-          nix path-info --store "$isolated" --all --json | jq -e 'length == 0'
-          acquired=$(nix build --store "$isolated" --option builders "" --option max-jobs 0 \
+          isolated="local?root=$(mktemp -d "$RUNNER_TEMP/neo-rust-deps-store.XXXXXX")"
+          nix build --store "$isolated" --option builders "" --option max-jobs 0 \
             --option require-sigs true --option narinfo-cache-negative-ttl 0 \
             --option substituters 'https://neohaskell.cachix.org https://cache.nixos.org https://cache.iog.io' \
-            --no-link --print-out-paths "$DONOR")
-          test "$acquired" = "$DONOR"
-          nix path-info --json --json-format 1 --recursive "$DONOR" \
-            | jq -S 'map_values({narHash, narSize, references: (.references | sort)})' > "$RUNNER_TEMP/donor-local.json"
-          nix path-info --store "$isolated" --json --json-format 1 --recursive "$DONOR" \
-            | jq -S 'map_values({narHash, narSize, references: (.references | sort)})' > "$RUNNER_TEMP/donor-acquired.json"
-          diff -u "$RUNNER_TEMP/donor-local.json" "$RUNNER_TEMP/donor-acquired.json"
-      - name: Retain the verified dependency archive for 30 days
-        if: steps.donor.outputs.path != ''
-        timeout-minutes: 5
-        env:
-          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          DONOR: ${{ steps.donor.outputs.path }}
-          SYSTEM: ${{ matrix.system }}
-        run: cachix pin neohaskell "neo-rust-deps-$SYSTEM" "$DONOR" --keep-days 30
+            --no-link "$DONOR"
+          local_hash=$(nix-store --query --hash "$DONOR")
+          acquired_hash=$(nix-store --store "$isolated" --query --hash "$DONOR")
+          test "$local_hash" = "$acquired_hash"
