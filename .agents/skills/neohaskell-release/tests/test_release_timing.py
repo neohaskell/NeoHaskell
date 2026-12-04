@@ -78,7 +78,8 @@ class ReleaseTiming(unittest.TestCase):
                  '--attempt "$ATTEMPT" --reason "$REASON"', 6, 7), step("Post " + CHECKOUT, 7, 7),
         ])
         self.seed = self.job("build_release / seed", 10, 13, [
-            step(CHECKOUT, 10, 10), step(NIX, 10, 11), step("Freeze the starter at the merged release revision", 11, 12),
+            step(CHECKOUT, 10, 10), step(RELEASE_SELF_TEST, 10, 10, "skipped"), step(NIX, 10, 11),
+            step("Freeze the starter at the merged release revision", 11, 12), step(REHEARSAL_SEED, 12, 12, "skipped"),
             step(UPLOAD, 12, 13), step("Post " + NIX, 13, 13), step("Post " + CHECKOUT, 13, 13),
         ])
         starter = {
@@ -98,7 +99,7 @@ class ReleaseTiming(unittest.TestCase):
                 step("Restore installed starter libraries", 29, 30, "success" if consumer else "skipped"),
                 step(DOWNLOAD, 30, 31), step(CLI, 31, 42, "success" if native else "skipped"), step(INSTALLER, 42, 65),
                 step(SMOKE, 65, 75), step(CONSUMER, 75, 84, "success" if consumer else "skipped"),
-                step(UPLOAD, 84, 90), step("Post " + CACHIX, 90, 91), step("Post " + NIX, 91, 94),
+                step(REHEARSAL_PLATFORM, 84, 84, "skipped"), step(UPLOAD, 84, 90), step("Post " + CACHIX, 90, 91), step("Post " + NIX, 91, 94),
                 step("Post " + RUST_CACHE, 94, 99), step("Post " + CHECKOUT, 99, 609),
             ]
             runner, image = RUNNER_FAMILIES[system]
@@ -224,8 +225,20 @@ class ReleaseTiming(unittest.TestCase):
                 workflow_steps = [name or "Run " + action for name, action in re.findall(
                     r"(?m)^      - (?:name: (.+)|uses: (\S+))$", source
                 )]
-                self.assertEqual([name for name in workflow_steps if name not in (RELEASE_SELF_TEST, REHEARSAL_SEED, REHEARSAL_PLATFORM)],
-                                 [item["name"] for item in job["steps"][1:-1] if not item["name"].startswith("Post ")])
+                self.assertEqual(workflow_steps, [item["name"] for item in job["steps"][1:-1]
+                                                 if not item["name"].startswith("Post ")])
+
+    def test_historical_production_run_has_no_rehearsal_steps(self):
+        for job in self.jobs:
+            job["steps"] = [step for step in job["steps"]
+                            if job is self.prepare or step["name"] not in (RELEASE_SELF_TEST, REHEARSAL_SEED, REHEARSAL_PLATFORM)]
+        self.check(0)
+
+    def test_active_rehearsal_step_in_production_cannot_pass(self):
+        row = next(step for step in self.seed["steps"] if step["name"] == REHEARSAL_SEED)
+        row["conclusion"] = "success"
+        self.check(1, reason=f"{REHEARSAL_SEED} ended with success")
+
     def test_missing_platform_cannot_pass(self):
         self.jobs.remove(self.platforms["aarch64-linux"])
         self.check(1, reason="Expected one name build_release / Verify aarch64-linux release tools")

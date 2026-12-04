@@ -6,16 +6,12 @@ import http.client
 import json
 import os
 from pathlib import Path
-import re
-import shutil
 import subprocess
 import sys
-from zipfile import ZipFile
 
 sys.dont_write_bytecode = True
 
-from cabal_identity import PHASES as CABAL_PHASES
-from assemble_candidate import STARTER, TARGETS, file_identity
+from assemble_candidate import STARTER, TARGETS
 import candidate
 import engine as release
 import installer_platform as platform
@@ -25,9 +21,9 @@ CALLER = ".github/workflows/release-rehearsal.yml"
 WORKER = ".github/workflows/release-build.yml"
 RELEASE_SKILL = ".agents/skills/neohaskell-release"
 CONSUMER = ".agents/skills/neohaskell-consumer-verification/scripts"
-RECIPE = [CALLER, WORKER, f"{RELEASE_SKILL}/scripts/releases/rehearsal.py", f"{RELEASE_SKILL}/scripts/release-timing",
+RECIPE = [CALLER, WORKER, f"{RELEASE_SKILL}/scripts/releases/rehearsal.py",
           f"{RELEASE_SKILL}/scripts/neo-release", f"{CONSUMER}/neo-consumer-contract", f"{CONSUMER}/neo-toolchain-smoke",
-          f"{RELEASE_SKILL}/scripts/releases/cabal_identity.py", "neo/lifecycle/contract/registry.json",
+          "neo/lifecycle/contract/registry.json",
           "neo/Cargo.toml", "neo/Cargo.lock", "flake.lock"]
 STARTER_FILES = {"neo-starter-" + name: "neo/starter/" + name for name in STARTER.values()}
 SEED = "seed.json"
@@ -62,9 +58,6 @@ class RehearsalRun:
 
     def pin(self, system):
         return f"{self.prefix}-{system}"
-
-    def artifact(self, role):
-        return f"{self.prefix}-{role}"
 
 
 def require(condition, message):
@@ -142,7 +135,6 @@ def apply_seed(repo, run, inputs):
     require(candidate._read_worktree_file(inputs, SEED, 2 * 1024**2) == candidate.canonical_json(seed), "Rehearsal seed provenance mismatch")
     for name, path in STARTER_FILES.items():
         (repo.root / path).write_bytes(files[name])
-    return seed["files"]
 
 
 def pin_snapshot(name):
@@ -170,17 +162,6 @@ def verify_pin(row, name, root):
     last = row.get("lastRevision")
     require(isinstance(last, dict) and last.get("storePath") == root and type(last.get("revision")) is int and
             last["revision"] == 1 and last.get("orphaned") is False, "Cachix rehearsal pin has the wrong root or revision")
-    return {"name": name, "root": root, "keep_days": KEEP_DAYS, "revision": 1}
-
-
-def upload_observation(log, local):
-    if log.strip() == "Nothing to push - all store paths are already on Cachix.":
-        return {"condition": "deduplicated", "paths": 0, "logical_nar_bytes": 0}
-    count = re.findall(r"(?m)^Pushing (\d+) paths \(\d+ are already present\) using .+ to cache neohaskell .+$", log)
-    paths = set(re.findall(r"(?m)^(?:retry #\d+ )?Pushing (/nix/store/[^\s]+) \(", log))
-    require(len(count) == 1 and paths and len(paths) == int(count[0]) and paths <= local.keys() and
-            log.rstrip().endswith("All done."), "Unsupported Cachix push evidence")
-    return {"condition": "uploaded", "paths": len(paths), "logical_nar_bytes": sum(local[path]["narSize"] for path in paths)}
 
 
 def publish(run, system, built, local, caches, token):
@@ -190,143 +171,42 @@ def publish(run, system, built, local, caches, token):
     require(token, "Rehearsal cache writer token is missing")
     name = run.pin(system)
     require(pin_snapshot(name) is None, "Rehearsal pin already exists. Rerun all jobs with a new attempt")
-    cli = platform.output("cachix", "--version")
     push_help = platform.output("cachix", "push", "--help")
     require("--keep-days" in platform.output("cachix", "pin", "--help") and
             all(flag in push_help for flag in ("--jobs", "--num-concurrent-chunks")),
-            "Installed Cachix does not expose verified finite pin or push limits")
-    env = {**os.environ, "CACHIX_AUTH_TOKEN": token, "NO_COLOR": "1"}
+            "Installed Cachix lacks finite pin or push limits")
+    env = {**os.environ, "CACHIX_AUTH_TOKEN": token}
     prefix = ["cachix", "--hostname", "https://cachix.org"]
-    with platform.timed_stage("cache-push"):
-        pushed = subprocess.run([*prefix, "push", "--jobs", "4", "--num-concurrent-chunks", "2", platform.CACHE_NAME, pair],
-                                env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                encoding="utf-8", check=True, timeout=900)
-        upload = upload_observation(pushed.stdout, local)
-    with platform.timed_stage("cache-metadata"):
-        rows = platform.closure_rows(local, {**built.roots, "toolchain": built.toolchain}, caches, built.openssl)
-    with platform.timed_stage("cache-pin"):
-        require(pin_snapshot(name) is None, "Rehearsal pin collided before creation")
-        subprocess.run([*prefix, "pin", platform.CACHE_NAME, name, pair, "--keep-days", str(KEEP_DAYS)],
-                       env=env, stdin=subprocess.DEVNULL, check=True, timeout=60)
-        pin = verify_pin(pin_snapshot(name), name, pair)
-    return {"cli": cli, "upload": upload, "pin": pin, "verified_paths": len(rows), "closure_nar_bytes": total,
-            "closure_sha256": candidate._closure_digest(list(local), {row["store_path"]: row for row in rows})}
+    subprocess.run([*prefix, "push", "--jobs", "4", "--num-concurrent-chunks", "2", platform.CACHE_NAME, pair],
+                   env=env, stdin=subprocess.DEVNULL, check=True, timeout=900)
+    platform.closure_rows(local, {**built.roots, "toolchain": built.toolchain}, caches, built.openssl)
+    require(pin_snapshot(name) is None, "Rehearsal pin collided before creation")
+    subprocess.run([*prefix, "pin", platform.CACHE_NAME, name, pair, "--keep-days", str(KEEP_DAYS)],
+                   env=env, stdin=subprocess.DEVNULL, check=True, timeout=60)
+    verify_pin(pin_snapshot(name), name, pair)
+    print(f"Verified the signed Nix closure and one-day Cachix pin {name} for {pair}", flush=True)
 
 
 def build(repo, run, target, inputs, out, token):
     system = platform.SYSTEMS[target]
     native = target in native_targets(repo, run)
-    require(platform.output("nix", "eval", "--raw", "--impure", "--expr", "builtins.currentSystem") == system and
-            os.environ.get("ImageOS") and os.environ.get("ImageVersion"), "Rehearsal requires the matching hosted runner image")
+    require(platform.output("nix", "eval", "--raw", "--impure", "--expr", "builtins.currentSystem") == system,
+            "Rehearsal requires a matching native runner")
     require(token, "Rehearsal cache writer token is missing")
-    hashes = apply_seed(repo, run, inputs)
+    apply_seed(repo, run, inputs)
     directory = out / LAYOUT
     directory.mkdir(parents=True)
     binary = None
     if native:
-        with platform.timed_stage("standalone"):
-            binary = platform.build_native_neo(repo, run.version, target, inputs, directory / "standalone", "neo-" + target)
+        binary = platform.build_native_neo(repo, run.version, target, inputs, directory / "standalone", "neo-" + target)
     caches = candidate._registry()[1]["trusted_cache_keys"]
     with platform.build_platform(repo, run.source_sha, run.version, target, directory / "installer", binary) as built:
         local = platform.package_closure(built.roots, built.toolchain, system)
-        network = publish(run, system, built, local, caches, token)
-        with platform.timed_stage("empty-store-acquisition"):
-            acquisition = platform.verify_clean_store(built.roots["pair"], local, system, caches, built.workspace)
-        cabal_evidence = directory / "cabal" if system == "x86_64-linux" else None
-        with platform.timed_stage("package-smoke"):
-            platform.smoke_package(repo, built.roots, built.toolchain, run.version, run.source_sha, target, built.workspace,
-                                   cabal_evidence=cabal_evidence)
+        publish(run, system, built, local, caches, token)
+        platform.verify_clean_store(built.roots["pair"], local, system, caches, built.workspace)
+        platform.smoke_package(repo, built.roots, built.toolchain, run.version, run.source_sha, target, built.workspace)
         if system == "x86_64-linux":
-            with platform.timed_stage("generated-consumer"):
-                platform.run_consumer_contract(repo, binary, cabal_evidence=cabal_evidence)
-        report = {"schema": LAYOUT, "run": asdict(run), "system": system, "target": target, "seed_hashes": hashes,
-                  "image": os.environ["ImageOS"], "image_version": os.environ["ImageVersion"], "network": network,
-                  "acquisition": acquisition, "roots": built.roots, "toolchain": built.toolchain,
-                  "observations": built.observations, "consumer": system == "x86_64-linux",
-                  "files": {str(path.relative_to(directory)): file_identity(path)
-                            for path in sorted(directory.rglob("*")) if path.is_file()}}
-    (directory / "bundle.json").write_bytes(candidate.canonical_json(report))
-
-
-def archive_json(archive, name, limit=2 * 1024**2):
-    require(archive.getinfo(name).file_size <= limit, "Oversized rehearsal JSON: " + name)
-    return candidate._loads(archive.read(name), limit, 30, 2500000)
-
-
-def archive_file(archive, name):
-    digest = sha256()
-    with archive.open(name) as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return {"name": name.rsplit("/", 1)[-1], "sha256": digest.hexdigest(), "size": archive.getinfo(name).file_size}
-
-
-def archive_seed(repo, run, archive):
-    require(sorted(archive.namelist()) == sorted(SEED_FILES | {SEED}), "Unexpected rehearsal seed archive layout")
-    require(all(archive.getinfo(name).file_size <= 2 * 1024**2 for name in SEED_FILES), "Oversized rehearsal seed")
-    seed = seed_payload(repo, run, {name: archive.read(name) for name in SEED_FILES})
-    require(archive_json(archive, SEED) == seed, "Transferred rehearsal seed has the wrong identity")
-    return seed["files"]
-
-
-def archive_platform(archive, run, system, native, hashes):
-    target = TARGETS[system]
-    prefix = LAYOUT + "/"
-    bundle = prefix + "bundle.json"
-    report = archive_json(archive, bundle)
-    consumer = system == "x86_64-linux"
-    require(report["schema"] == LAYOUT and report["run"] == asdict(run) and report["system"] == system and
-            report["target"] == target and report["seed_hashes"] == hashes and report["consumer"] is consumer,
-            "Transferred rehearsal platform has the wrong identity")
-    expected = {f"installer/neo-installer-{target}"}
-    if native:
-        expected |= {f"standalone/neo-{target}", *("standalone/" + name for name in SEED_FILES)}
-    if consumer:
-        expected |= {f"cabal/{phase}/{name}" for phase in CABAL_PHASES for name in ("plan.json", "identity.json")}
-    require(sorted(archive.namelist()) == sorted({bundle, *(prefix + name for name in expected)}),
-            "Unexpected rehearsal platform archive layout")
-    observed = {name: archive_file(archive, prefix + name) for name in expected}
-    require(observed == report["files"], "Transferred rehearsal files differ from their report")
-    if native:
-        require(all(observed["standalone/" + name]["sha256"] == digest for name, digest in hashes.items()),
-                "Transferred standalone starter differs from the rehearsal seed")
-    if consumer:
-        for phase in CABAL_PHASES:
-            directory = f"cabal/{phase}/"
-            identity = archive_json(archive, prefix + directory + "identity.json")
-            require(identity["plan_sha256"] == observed[directory + "plan.json"]["sha256"] and identity["registrations"],
-                    "Cabal plan differs from its command evidence")
-    network, acquired = report["network"], report["acquisition"]
-    require(network["pin"] == {"name": run.pin(system), "root": report["roots"]["pair"], "keep_days": KEEP_DAYS, "revision": 1} and
-            0 < network["verified_paths"] == acquired["closure_paths"] and
-            0 < network["closure_nar_bytes"] == acquired["installed_nar_bytes"] <= MAX_CLOSURE_BYTES_BY_SYSTEM[system] and
-            acquired["build_recipes"] == acquired["post_gc_download_paths"] == 0 and
-            re.fullmatch(r"[0-9a-f]{64}", network["closure_sha256"]), "Invalid rehearsal retention or acquisition evidence")
-    upload = network["upload"]
-    require((upload == {"condition": "deduplicated", "paths": 0, "logical_nar_bytes": 0}) or
-            (upload["condition"] == "uploaded" and 0 < upload["paths"] <= network["verified_paths"] and
-             0 < upload["logical_nar_bytes"] <= network["closure_nar_bytes"]), "Invalid rehearsal upload evidence")
-    return report
-
-
-def verify_transfer(repo, run, archives, out):
-    native = native_targets(repo, run)
-    roles = ("seed", *TARGETS)
-    require({path.name for path in archives.iterdir()} == {run.artifact(role) for role in roles},
-            "Transfer did not download exactly the current run's rehearsal archives")
-    hashes, digests = None, {}
-    for role in roles:
-        name = run.artifact(role)
-        entries = list((archives / name).iterdir())
-        require(len(entries) == 1 and entries[0].is_file() and not entries[0].is_symlink(), "Expected a single raw rehearsal archive")
-        path = entries[0]
-        digests[name] = "sha256:" + file_identity(path)["sha256"]
-        with ZipFile(path) as archive:
-            if role == "seed":
-                hashes = archive_seed(repo, run, archive)
-            else:
-                archive_platform(archive, run, role, TARGETS[role] in native, hashes)
-    out.write_bytes(candidate.canonical_json({"schema": LAYOUT, "run": asdict(run), "archives": digests}))
+            platform.run_consumer_contract(repo, binary)
 
 
 def main():
@@ -339,18 +219,13 @@ def main():
     worker.add_argument("target", choices=platform.SYSTEMS)
     worker.add_argument("inputs", type=Path)
     worker.add_argument("out", type=Path)
-    evidence = commands.add_parser("transfer")
-    evidence.add_argument("archives", type=Path)
-    evidence.add_argument("out", type=Path)
     args = parser.parse_args()
     repo = release.Repo()
     run = authorized_run(repo, os.environ)
     if args.command == "seed":
         freeze(repo, run, args.out)
-    elif args.command == "platform":
-        build(repo, run, args.target, args.inputs, args.out, token)
     else:
-        verify_transfer(repo, run, args.archives, args.out)
+        build(repo, run, args.target, args.inputs, args.out, token)
 
 
 if __name__ == "__main__":

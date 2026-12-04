@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Check production or protected-main rehearsal platform timing without publishing anything."""
+"""Check complete platform timing for a production release build, without publishing anything."""
 import argparse
-from dataclasses import asdict
 from datetime import datetime, timedelta
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -16,7 +16,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "releases"))
 from assemble_candidate import STARTER, TARGETS, file_identity, read_platform_report
 import candidate
 import engine as release
-import rehearsal
 
 
 REPOSITORY = release.REPOSITORY
@@ -26,7 +25,6 @@ LIMIT_SECONDS = 600
 CHECKOUT = "Run actions/checkout@v7.0.1"
 NIX = "Run DeterminateSystems/determinate-nix-action@v3.24.3"
 RUST_CACHE = "Run Swatinem/rust-cache@v2"
-REHEARSAL_RUST_CACHE_PREFIX = "ci-rehearsal-neohaskell-rust-v1-"
 CACHIX = "Run cachix/cachix-action@v17"
 UPLOAD = "Run actions/upload-artifact@v7"
 INSTALLER = "Build the native installer and publish its signed packages"
@@ -34,14 +32,10 @@ STANDALONE = "Build and inspect the standalone CLI"
 SMOKE = "Exercise the developer tools in the built package"
 CONSUMER = "Run the generated-project contract with the standalone CLI"
 SEED = "Freeze the starter at the merged release revision"
-RELEASE_SELF_TEST = "Release engine self-tests (offline)"
-REHEARSAL_SEED = "Freeze the starter at the reviewed main revision"
+REHEARSAL_SEED_STEPS = ("Release engine self-tests (offline)", "Freeze the starter at the reviewed main revision")
 REHEARSAL_PLATFORM = "Verify the reviewed main release build path"
-DOWNLOAD = "Run actions/download-artifact@v8"
-TRANSFER_STEPS = (CHECKOUT, DOWNLOAD, "Verify the transferred rehearsal archives", UPLOAD,
-                  "Remove the rehearsal transfer files", "Post " + CHECKOUT)
 PREPARE_STEPS = (
-    CHECKOUT, 'Run echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"', RELEASE_SELF_TEST,
+    CHECKOUT, 'Run echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"', "Release engine self-tests (offline)",
     'Run ./.agents/skills/neohaskell-release/scripts/semantic-release orchestrate --operation "$OPERATION" '
     '--attempt "$ATTEMPT" --reason "$REASON"', "Post " + CHECKOUT,
 )
@@ -98,22 +92,19 @@ def api(path, destination):
                        check=True, stdout=stream, timeout=120)
 
 
-def capture(directory, run_id, run_attempt, attempt, rehearsal_run=None):
+def capture(directory, run_id, run_attempt, attempt):
     directory.mkdir(parents=True)
     attempts = f"actions/runs/{run_id}/attempts/{run_attempt}"
     api(attempts, directory / "run.json")
     api(f"{attempts}/jobs?per_page=100", directory / "jobs.json")
     api(f"actions/runs/{run_id}/artifacts?per_page=100", directory / "artifacts.json")
-    prefix = "rehearse / Verify " if rehearsal_run else "build_release / Verify "
     for job in read_json(directory / "jobs.json")["jobs"]:
-        if job["name"].startswith(prefix):
+        if job["name"].startswith("build_release / Verify "):
             job_id = int(job["id"])
             api(f"actions/jobs/{job_id}/logs", directory / f"job-{job_id}.log")
     for artifact in read_json(directory / "artifacts.json")["artifacts"]:
         name = artifact["name"]
-        selected = (name.startswith(rehearsal_run.prefix + "-") or name == transfer_name(rehearsal_run)) if rehearsal_run else (
-            name == "inputs-" + attempt or name.startswith(f"ci-release-{attempt}-"))
-        if not artifact["expired"] and selected:
+        if not artifact["expired"] and (name == "inputs-" + attempt or name.startswith(f"ci-release-{attempt}-")):
             artifact_id = int(artifact["id"])
             api(f"actions/artifacts/{artifact_id}/zip", directory / f"artifact-{artifact_id}.zip")
 
@@ -168,6 +159,14 @@ def check_members(archive, expected):
     require(sorted(archive.namelist()) == sorted(expected), "Missing, extra or duplicate archive files")
 
 
+def artifact_identity(archive, name):
+    digest = hashlib.sha256()
+    with archive.open(name) as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return {"name": name.rsplit("/", 1)[-1], "sha256": digest.hexdigest(), "size": archive.getinfo(name).file_size}
+
+
 def check_platform_archive(archive, plan, revision, system, native, consumer, seed_hashes, registry):
     target = TARGETS[system]
     installer = f"platforms/neo-installer-{target}"
@@ -185,11 +184,11 @@ def check_platform_archive(archive, plan, revision, system, native, consumer, se
         platform_path = Path(directory) / Path(platform_report).name
         platform_path.write_bytes(archive.read(platform_report))
         report, _ = read_platform_report(Path(directory), plan, revision, system, starter_hashes, registry)
-    expected = {"native-installer": rehearsal.archive_file(archive, installer)}
+    expected = {"native-installer": artifact_identity(archive, installer)}
     if native:
-        expected["native-neo"] = rehearsal.archive_file(archive, binary)
+        expected["native-neo"] = artifact_identity(archive, binary)
         for name in SEED_FILES:
-            require(rehearsal.archive_file(archive, "native/" + name)["sha256"] == seed_hashes[name],
+            require(artifact_identity(archive, "native/" + name)["sha256"] == seed_hashes[name],
                     f"Native starter differs from the frozen seed: {name}")
         require(json.loads(archive.read(receipt)) == {
             "attempt": plan["id"], "revision": revision, "target": target, "group": plan["group"],
@@ -202,7 +201,7 @@ def check_platform_archive(archive, plan, revision, system, native, consumer, se
         }, "Missing or mismatched standalone consumer verification")
 
 
-def runner_observations(log, job, system, report):
+def observations(log, job, system, report):
     image = re.findall(r"##\[group\]Runner Image\n\S+ Image: (\S+)\n\S+ Version: (\S+)", log)
     require(len(image) == 1 and job["runner_group_name"] == "GitHub Actions", "Expected one GitHub-hosted runner image")
     report["runner_image"], report["runner_image_version"] = image[0]
@@ -216,85 +215,15 @@ def runner_observations(log, job, system, report):
         "actions_cache_restore_logged": "Cache restored successfully" in log,
         "condition": "unclassified",
     }
-
-
-def observations(log, job, system, report, step=INSTALLER, expected_stages=STAGES):
-    runner_observations(log, job, system, report)
-    build = one(job["steps"], "name", step)
+    build = one(job["steps"], "name", INSTALLER)
     start, end = interval(build)
     stages = re.findall(r"(?m)^(\S+) release-stage (\S+) (\S+) ([0-9]+)$", log)
-    require(tuple(name for _, name, _, _ in stages) == expected_stages, "Incomplete installer stage observations")
+    require(tuple(name for _, name, _, _ in stages) == STAGES, "Incomplete installer stage observations")
     require(all(status == "success" and start <= timestamp(at) <= end + timedelta(seconds=1)
                 for at, _, status, _ in stages), "Failed installer stage or stage outside its step interval")
     report["installer_stage_ms"] = {name: int(ms) for _, name, _, ms in stages}
     require(sum(report["installer_stage_ms"].values()) <= (end - start).total_seconds() * 1000 + 1000,
             "Installer stage durations exceed the installer step interval")
-
-
-def check_action_log_interval(log, step):
-    start, end = interval(step)
-    timestamps = re.findall(r"(?m)^(\d{4}-\d{2}-\d{2}T\S+Z) ", log)
-    require(timestamps and all(start <= timestamp(at).replace(microsecond=0) <= end for at in timestamps),
-            f"Log evidence outside the {step['name']} step interval")
-
-
-def rust_cache_post_log(log, steps):
-    post_steps = sorted((step for step in steps if step["name"].startswith("Post ") and step["conclusion"] == "success"),
-                        key=lambda step: step["number"])
-    boundaries = []
-    nested_actions = 0
-    for line in re.finditer(r"(?m)^\S+ (##\[start-action |##\[end-action |Post job cleanup\.$)", log):
-        marker = line[1]
-        if marker == "##[start-action ":
-            nested_actions += 1
-        elif marker == "##[end-action ":
-            nested_actions -= 1
-        elif nested_actions == 0:
-            boundaries.append(line.start())
-    require(nested_actions == 0 and len(boundaries) == len(post_steps), "Missing or ambiguous GitHub post-job cleanup boundaries")
-    post_logs = {step["name"]: log[start:end]
-                 for step, start, end in zip(post_steps, boundaries, boundaries[1:] + [len(log)])}
-    post_step = one(post_steps, "name", "Post " + RUST_CACHE)
-    post = post_logs[post_step["name"]]
-    check_action_log_interval(post, post_step)
-    return post
-
-
-def rehearsal_rust_cache(log, job):
-    steps = job["steps"]
-    restore_group = re.search(rf"(?ms)^\S+ ##\[group\]{re.escape(RUST_CACHE)}\n.*?(?=^\S+ ##\[group\]Run )", log)
-    require(restore_group, "Missing Rust cache restore log")
-    restore = restore_group[0]
-    check_action_log_interval(restore, one(steps, "name", RUST_CACHE))
-    key_lines = r"(?m)^\S+ (Restore|Cache) Key:\n\S+ {5}(\S+)$"
-    keys = re.findall(key_lines, restore)
-    require([label for label, _ in keys] == ["Restore", "Cache"], "Missing isolated Rust cache restore configuration")
-    restore_key, save_key = (key for _, key in keys)
-    require(restore_key.startswith(REHEARSAL_RUST_CACHE_PREFIX) and save_key.startswith(restore_key + "-"),
-            "Missing isolated Rust cache restore configuration")
-    require("Failed to restore:" not in restore and "##[error]" not in restore, "Rust cache restore failed")
-    restored = re.findall(r'(?m)^\S+ Restored from cache key "([^"]+)" full match: (true|false)\.$', restore)
-    miss = re.search(r"(?m)^\S+ No cache found\.$", restore)
-    require((len(restored) == 1 and not miss) or (not restored and miss), "Missing Rust cache restore result")
-    if restored:
-        matched, exact = restored[0]
-        require(matched.startswith(restore_key + "-") and (matched == save_key) == (exact == "true"),
-                "Unexpected restored Rust cache key")
-
-    post = rust_cache_post_log(log, steps)
-    require(not any(marker in post for marker in ("##[warning]", "##[error]", "Failed to save:")), "Rust cache post-job failed")
-    saving = re.search(r"(?m)^\S+ \.\.\. Saving cache \.\.\.$", post)
-    if restored and restored[0][1] == "true":
-        require(not saving and re.search(r"(?m)^\S+ Cache up-to-date\.$", post),
-                "Missing Rust cache post-job confirmation of exact hit")
-        return {"restore": "exact", "post": "up-to-date"}
-
-    require(saving and "... Cleaning cargo registry " in post[:saving.start()],
-            "Missing Rust cache post-job cleanup and save")
-    require(re.findall(key_lines, post[:saving.start()]) == keys, "Rust cache post-job keys differ from restore keys")
-    require(re.search(r"(?m)^\S+ Sent ([1-9][0-9]*) of \1 \(100\.0%\), ", post[saving.end():]),
-            "Missing successful Rust cache post-job upload")
-    return {"restore": "fallback" if restored else "miss", "post": "uploaded"}
 
 
 def verify(directory, run_id, run_attempt, workflow_revision, revision, attempt, report):
@@ -325,15 +254,14 @@ def verify(directory, run_id, run_attempt, workflow_revision, revision, attempt,
     seed = one(jobs, "name", "build_release / seed")
     report["prepare"], report["seed"], report["platforms"] = {}, {}, {}
     prep_start, prep_end = check_job(prepare, run, report["prepare"], PREPARE_STEPS)
-    rehearsal_skipped = tuple(name for name in (RELEASE_SELF_TEST, REHEARSAL_SEED)
-                              if any(step["name"] == name for step in seed["steps"]))
-    seed_start, seed_end = check_job(seed, run, report["seed"], SEED_STEPS, rehearsal_skipped)
+    seed_skipped = tuple(name for name in REHEARSAL_SEED_STEPS if any(step["name"] == name for step in seed["steps"]))
+    seed_start, seed_end = check_job(seed, run, report["seed"], SEED_STEPS, seed_skipped)
     require(prep_end <= seed_start, "Seed started before release preparation completed")
     with artifact_archive(directory, artifacts, "inputs-" + attempt, run, seed, report["seed"]) as archive:
         check_members(archive, SEED_FILES | {"plan.json"})
         frozen = json.loads(archive.read("plan.json"))
         lock = json.loads(archive.read("neo-starter-flake.lock"))
-        seed_hashes = {name: rehearsal.archive_file(archive, name)["sha256"] for name in SEED_FILES}
+        seed_hashes = {name: artifact_identity(archive, name)["sha256"] for name in SEED_FILES}
     plan = frozen["plan"]
     release.check_identity(plan)
     require(frozen["revision"] == lock["nodes"]["neohaskell"]["locked"]["rev"] == revision and
@@ -369,124 +297,31 @@ def verify(directory, run_id, run_attempt, workflow_revision, revision, attempt,
     return errors
 
 
-def transfer_name(run):
-    return f"rehearsal-transfer-{run.run_id}-{run.run_attempt}"
-
-
-def verify_rehearsal(directory, repo, identity, report):
-    run = read_json(directory / "run.json")
-    revision = identity.event_sha
-    require((run["id"], run["run_attempt"], run["head_sha"], run["path"], run["head_branch"], run["event"]) ==
-            (identity.run_id, identity.run_attempt, revision, rehearsal.CALLER, "main", "workflow_dispatch"),
-            "Unexpected rehearsal workflow identity")
-    require(run["repository"]["full_name"] == identity.repository and run["head_repository"]["id"] == run["repository"]["id"] and
-            run["status"] == "completed" and run["conclusion"] == "success", "Expected a successful owning-repository rehearsal")
-    worker = one(run["referenced_workflows"], "path", f"{REPOSITORY}/{rehearsal.WORKER}@{revision}")
-    require(worker["sha"] == identity.workflow_sha, "Wrong rehearsal worker revision")
-    jobs, artifacts = (read_json(directory / name) for name in ("jobs.json", "artifacts.json"))
-    require(jobs["total_count"] == len(jobs["jobs"]) and artifacts["total_count"] == len(artifacts["artifacts"]),
-            "Incomplete rehearsal metadata")
-    jobs, artifacts = jobs["jobs"], artifacts["artifacts"]
-    names = {system: f"rehearse / Verify {system} release tools" for system in TARGETS}
-    require(sorted(job["name"] for job in jobs) == sorted({"rehearse / seed", "transfer", *names.values()}),
-            "Unaccounted or missing rehearsal job")
-    seed, transfer = (one(jobs, "name", name) for name in ("rehearse / seed", "transfer"))
-    require(all(job["runner_group_name"] == "GitHub Actions" and job["labels"] == ["ubuntu-latest"] for job in (seed, transfer)),
-            "Rehearsal seed and transfer require hosted Ubuntu runners")
-    report["seed"], report["transfer"], report["platforms"] = {}, {}, {}
-    seed_steps = tuple(REHEARSAL_SEED if name == SEED else name for name in SEED_STEPS)
-    seed_start, seed_end = check_job(seed, run, report["seed"], (*seed_steps, RELEASE_SELF_TEST), (SEED,))
-    transfer_start, transfer_end = check_job(transfer, run, report["transfer"], TRANSFER_STEPS)
-    native = rehearsal.native_targets(repo, identity)
-    digests = {}
-
-    def archive(role, job, detail):
-        name = identity.artifact(role)
-        result = artifact_archive(directory, artifacts, name, run, job, detail)
-        digests[name] = detail["artifact"]["digest"]
-        return result
-
-    with archive("seed", seed, report["seed"]) as zipped:
-        hashes = rehearsal.archive_seed(repo, identity, zipped)
-    errors = []
-    for system, name in names.items():
-        platform = report["platforms"][system] = {}
-        job = one(jobs, "name", name)
-        has_native = TARGETS[system] in native
-        consumer = system == "x86_64-linux"
-        cabal = ("Select the starter Cabal cache", "Restore installed starter libraries")
-        skipped = (STANDALONE, INSTALLER, SMOKE, CONSUMER, *(() if consumer else cabal))
-        required = (*(step for step in PLATFORM_STEPS if step not in skipped), REHEARSAL_PLATFORM, *(cabal if consumer else ()))
-        start, end = check_job(job, run, platform, required, skipped)
-        require(seed_end <= start <= end <= transfer_start, "Rehearsal dependency intervals overlap")
-        with archive(system, job, platform) as zipped:
-            bundle = rehearsal.archive_platform(zipped, identity, system, has_native, hashes)
-        stages = (("standalone",) if has_native else ()) + STAGES + ("empty-store-acquisition", "package-smoke")
-        stages += ("generated-consumer",) if consumer else ()
-        log = (directory / f"job-{int(job['id'])}.log").read_text(errors="replace")
-        observations(log, job, system, platform, REHEARSAL_PLATFORM, stages)
-        platform["rust_cache"] = rehearsal_rust_cache(log, job)
-        require(bundle["image_version"] == platform["runner_image_version"], "Archive and Actions runner image versions differ")
-        platform["network"] = bundle["network"]
-        platform["acquisition"] = bundle["acquisition"]
-        platform["critical_path_seconds"] = (transfer_end - seed_start).total_seconds()
-        platform["critical_execution_seconds"] = report["seed"]["seconds"] + platform["seconds"] + report["transfer"]["seconds"]
-        platform["critical_queue_seconds"] = report["seed"]["queue_seconds"] + platform["queue_seconds"] + report["transfer"]["queue_seconds"]
-        if platform["critical_execution_seconds"] > LIMIT_SECONDS:
-            errors.append(f"{system}: Critical execution exceeds {LIMIT_SECONDS} seconds")
-    with artifact_archive(directory, artifacts, transfer_name(identity), run, transfer, report["transfer"]) as zipped:
-        check_members(zipped, {"rehearsal-transfer.json"})
-        require(rehearsal.archive_json(zipped, "rehearsal-transfer.json") == {
-            "schema": rehearsal.LAYOUT, "run": asdict(identity), "archives": digests,
-        }, "Hosted transfer receipt does not bind the whole set of downloaded archive bytes")
-    return errors
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-id", required=True, type=int)
     parser.add_argument("--run-attempt", required=True, type=int)
     parser.add_argument("--workflow-revision", required=True)
-    parser.add_argument("--source-revision")
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--release-attempt")
-    mode.add_argument("--rehearsal", action="store_true")
+    parser.add_argument("--source-revision", required=True)
+    parser.add_argument("--release-attempt", required=True)
     parser.add_argument("--evidence", required=True, type=Path, help="new directory for raw GitHub evidence")
     parser.add_argument("--offline", action="store_true", help="read previously captured evidence")
     args = parser.parse_args()
-    if args.rehearsal:
-        if args.source_revision and args.source_revision != args.workflow_revision:
-            parser.error("Rehearsal source and workflow must have the same revision")
-        args.source_revision = args.workflow_revision
     if (args.run_id < 1 or args.run_attempt < 1 or not release.SHA.fullmatch(args.workflow_revision) or
-            not release.SHA.fullmatch(args.source_revision or "") or
-            (not args.rehearsal and not re.fullmatch(r"[0-9a-f]{64}", args.release_attempt))):
+            not release.SHA.fullmatch(args.source_revision) or not re.fullmatch(r"[0-9a-f]{64}", args.release_attempt)):
         parser.error("Expected positive run IDs and full lowercase revision and release attempt digests")
-    report = {"mode": "rehearsal" if args.rehearsal else "production", "run_id": args.run_id, "run_attempt": args.run_attempt,
+    report = {"mode": "production", "run_id": args.run_id, "run_attempt": args.run_attempt,
               "workflow_revision": args.workflow_revision, "source_revision": args.source_revision,
-              "release_tooling_revision": args.source_revision, "limit_seconds": LIMIT_SECONDS}
-    if args.rehearsal:
-        report["evidence_source"] = "offline" if args.offline else "github"
-    else:
-        report["release_attempt"] = args.release_attempt
+              "release_tooling_revision": args.source_revision, "release_attempt": args.release_attempt,
+              "limit_seconds": LIMIT_SECONDS}
     try:
-        if args.rehearsal:
-            repo = release.Repo()
-            identity = rehearsal.source_run(repo, args.workflow_revision, args.run_id, args.run_attempt)
-            report["run"] = asdict(identity)
-            if not args.offline:
-                capture(args.evidence, args.run_id, args.run_attempt, None, identity)
-            errors = verify_rehearsal(args.evidence, repo, identity, report)
-        else:
-            if not args.offline:
-                capture(args.evidence, args.run_id, args.run_attempt, args.release_attempt)
-            errors = verify(args.evidence, args.run_id, args.run_attempt, args.workflow_revision,
-                            args.source_revision, args.release_attempt, report)
+        if not args.offline:
+            capture(args.evidence, args.run_id, args.run_attempt, args.release_attempt)
+        errors = verify(args.evidence, args.run_id, args.run_attempt, args.workflow_revision,
+                        args.source_revision, args.release_attempt, report)
     except (BadZipFile, KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
         errors = [str(error)]
     report.update(execution_sample_passed=not errors, errors=errors)
-    if args.rehearsal:
-        report["hosted_execution_sample_passed"] = not errors and not args.offline
     print(json.dumps(report, indent=2, sort_keys=True))
     return bool(errors)
 

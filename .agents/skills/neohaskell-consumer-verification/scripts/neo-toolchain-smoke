@@ -12,11 +12,6 @@ if [[ $# != 4 || $1 != --toolchain || $3 != --neo ]]; then
 fi
 toolchain=$2
 neo=$4
-collect_cabal() {
-  if [[ -n ${NEO_REHEARSAL_CABAL_EVIDENCE:-} ]]; then
-    python3 "$skills/neohaskell-release/scripts/releases/cabal_identity.py" "$1" "$PWD" "$NEO_REHEARSAL_CABAL_EVIDENCE"
-  fi
-}
 system=$(nix eval --impure --raw --expr builtins.currentSystem)
 if [[ $system == aarch64-darwin ]]; then
   /usr/bin/codesign --verify --strict "$toolchain/bin/haskell-language-server"
@@ -37,14 +32,11 @@ generate_project() (
 )
 
 if [[ $release_smoke == 1 ]]; then
-  skills=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
   name=neo-consumer-probe
   generate_project "$name"
   cd "$work/$name"
   "$neo" --ci build
-  collect_cabal package-build
   "$neo" --ci test
-  collect_cabal package-test
   exit 0
 fi
 exercise_gc=${NEO_TOOLCHAIN_SMOKE_GC:-0}

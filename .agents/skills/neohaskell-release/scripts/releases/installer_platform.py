@@ -262,11 +262,9 @@ def build_native_neo(repo, version, target, inputs, out, name):
     return asset
 
 
-def run_consumer_contract(repo, binary, *, cabal_evidence=None):
+def run_consumer_contract(repo, binary):
     binary.chmod(0o755)
     env = {**os.environ, "NEO_BIN": str(binary.resolve()), "NEOHASKELL_ROOT": str(repo.root)}
-    if cabal_evidence is not None:
-        env["NEO_REHEARSAL_CABAL_EVIDENCE"] = str(cabal_evidence)
     subprocess.run(
         [str(release.SKILL_ROOT.parent / "neohaskell-consumer-verification/scripts/neo-consumer-contract")], env=env, check=True
     )
@@ -563,11 +561,10 @@ def verify_toolchain_link(pair, toolchain, system):
         raise ValueError(f"The {system} pair exposes a different toolchain than the starter output {toolchain}")
 
 
-def smoke_toolchain(repo, pair, toolchain, *, release_smoke=False, cabal_evidence=None):
+def smoke_toolchain(repo, pair, toolchain, *, release_smoke=False):
     smoke = release.SKILL_ROOT.parent / "neohaskell-consumer-verification/scripts/neo-toolchain-smoke"
     mode = ["--release"] if release_smoke else []
-    env = None if cabal_evidence is None else {**os.environ, "NEO_REHEARSAL_CABAL_EVIDENCE": str(cabal_evidence)}
-    subprocess.run([smoke, *mode, "--toolchain", toolchain, "--neo", Path(pair) / "bin" / "neo"], cwd=repo.root, check=True, env=env)
+    subprocess.run([smoke, *mode, "--toolchain", toolchain, "--neo", Path(pair) / "bin" / "neo"], cwd=repo.root, check=True)
 
 
 def rehearse_toolchain(repo, system, out):
@@ -653,14 +650,14 @@ def smoke_built_platform(repo, plan, revision, target, inputs, report_dir):
         smoke_package(repo, roots, toolchain, plan["version"], revision, target, Path(temporary))
 
 
-def smoke_package(repo, roots, toolchain, version, revision, target, workspace, *, cabal_evidence=None):
+def smoke_package(repo, roots, toolchain, version, revision, target, workspace):
     pair = roots["pair"]
     verify_toolchain_link(pair, toolchain, SYSTEMS[target])
     verify_pair_members(roots)
     observe_versions({name: Path(pair) / "bin" / name for name in ("neo", "neoctl")},
                      version, revision, target, {})
     smoke_neoctl(Path(pair) / "bin" / "neoctl", workspace)
-    smoke_toolchain(repo, pair, toolchain, release_smoke=True, cabal_evidence=cabal_evidence)
+    smoke_toolchain(repo, pair, toolchain, release_smoke=True)
 
 
 def smoke_neoctl(binary, workspace, port=8080):

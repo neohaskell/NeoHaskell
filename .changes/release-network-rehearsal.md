@@ -7,4 +7,4 @@ category: Improved
 
 ## Summary
 
-Maintainers can rehearse the full native release build on protected main without publishing a release. Rehearsal uses temporary cache pins and produces its own timing evidence. Installed tools and generated applications do not change.
+Maintainers can rehearse the native release build on protected main. Rehearsal uses temporary cache pins and separately named artifacts. GitHub Actions records build and transfer timings. This change only affects release CI.

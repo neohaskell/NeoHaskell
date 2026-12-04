@@ -315,9 +315,6 @@ run_contract() {
       "$neo_bin" --ci build --skip-lock-check
   ) 2>&1 | tee "$LOGDIR/3-build.log" || build_rc="${PIPESTATUS[0]}"
   [ "$build_rc" -eq 0 ] || die "neo build failed (see $LOGDIR/3-build.log)"
-  if [ -n "${NEO_REHEARSAL_CABAL_EVIDENCE:-}" ]; then
-    python3 "$SKILLS_ROOT/neohaskell-release/scripts/releases/cabal_identity.py" standalone-build "$proj" "$NEO_REHEARSAL_CABAL_EVIDENCE"
-  fi
   assert_contains "$proj/flake.nix" "git+file://" \
     "neo build must regenerate flake.nix with the local-checkout override"
   assert_contains "$proj/cabal.project" "file://" \
@@ -345,9 +342,6 @@ run_contract() {
     run_with_timeout "$TEST_TIMEOUT" env "${ovr_env[@]}" "$neo_bin" --ci test
   ) 2>&1 | tee "$LOGDIR/4-test.log" || test_rc="${PIPESTATUS[0]}"
   [ "$test_rc" -eq 0 ] || die "neo test failed (see $LOGDIR/4-test.log)"
-  if [ -n "${NEO_REHEARSAL_CABAL_EVIDENCE:-}" ]; then
-    python3 "$SKILLS_ROOT/neohaskell-release/scripts/releases/cabal_identity.py" standalone-test "$proj" "$NEO_REHEARSAL_CABAL_EVIDENCE"
-  fi
   info "generated project's unit/property/integration + Hurl suites passed"
 
   phase "5. run + health — neo run, poll /health, smoke, terminate"
