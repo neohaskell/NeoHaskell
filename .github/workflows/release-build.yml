@@ -32,7 +32,7 @@ jobs:
           ref: ${{ inputs.revision }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.4
       - name: Freeze the starter at the merged release revision
         run: >-
           ./.agents/skills/neohaskell-release/scripts/semantic-release seed
@@ -79,7 +79,7 @@ jobs:
         with:
           workspaces: neo
           shared-key: ${{ matrix.system == 'x86_64-linux' && 'consumer-contract' || format('{0}-build', matrix.target) }}
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.4
         with:
           extra-conf: |
             accept-flake-config = true
