@@ -23,13 +23,28 @@ INSTALLER = "Build the native installer and publish its signed packages"
 CLI = "Build and inspect the standalone CLI"
 SMOKE = "Exercise the developer tools in the built package"
 CONSUMER = "Run the generated-project contract with the standalone CLI"
-UPLOAD = "Run actions/upload-artifact@v7"
-CHECKOUT = "Run actions/checkout@v7.0.1"
-NIX = "Run DeterminateSystems/determinate-nix-action@v3.24.3"
-RUST = "Run dtolnay/rust-toolchain@1.94.0"
-RUST_CACHE = "Run Swatinem/rust-cache@v2"
-CACHIX = "Run cachix/cachix-action@v17"
-DOWNLOAD = "Run actions/download-artifact@v8"
+CHECKOUT = "actions/checkout"
+NIX = "DeterminateSystems/determinate-nix-action"
+RUST = "dtolnay/rust-toolchain"
+RUST_CACHE = "Swatinem/rust-cache"
+CACHIX = "cachix/cachix-action"
+DOWNLOAD = "actions/download-artifact"
+UPLOAD = "actions/upload-artifact"
+ACTION_REPOSITORIES = (CHECKOUT, NIX, RUST, RUST_CACHE, CACHIX, DOWNLOAD, UPLOAD)
+
+
+def configured_action_refs(path, repositories):
+    workflow = (SKILL.parents[2] / path).read_text()
+    refs_by_repository = {}
+    for repository in repositories:
+        pattern = re.compile(rf"(?m)^[ \t]*(?:-[ \t]*)?uses:[ \t]*{re.escape(repository)}@([^ \t\r\n#]+)")
+        refs = pattern.findall(workflow)
+        if not refs or len(set(refs)) != 1:
+            raise AssertionError(f"Expected one configured ref for {repository}; found {sorted(set(refs))}")
+        refs_by_repository[repository] = refs[0]
+    return refs_by_repository
+
+
 RUNNER_FAMILIES = {
     "x86_64-linux": ("ubuntu-24.04", "ubuntu-24.04"),
     "aarch64-linux": ("ubuntu-24.04-arm", "ubuntu-24.04-arm"),
@@ -55,6 +70,10 @@ class ReleaseTiming(unittest.TestCase):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name)
+        self.action_refs = {
+            "prepare": configured_action_refs(".github/workflows/semantic-release.yml", (CHECKOUT,)),
+            "build": configured_action_refs(".github/workflows/release-build.yml", ACTION_REPOSITORIES),
+        }
         self.plan = engine.identify({
             "source_sha": "3" * 40, "group": "platform", "kind": "release", "version": "0.18.0",
             "distribution_policy": "installer-v1", "target_policy": "native-v2",
@@ -69,14 +88,18 @@ class ReleaseTiming(unittest.TestCase):
         }
         self.jobs, self.artifacts, self.platforms, self.files = [], [], {}, {}
         self.prepare = self.job("prepare", 2, 7, [
-            step(CHECKOUT, 2, 3), step('Run echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"', 3, 3),
+            step(self.action_name(CHECKOUT, "prepare"), 2, 3),
+            step('Run echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"', 3, 3),
             step("Release engine self-tests (offline)", 3, 6),
             step('Run ./.agents/skills/neohaskell-release/scripts/semantic-release orchestrate --operation "$OPERATION" '
-                 '--attempt "$ATTEMPT" --reason "$REASON"', 6, 7), step("Post " + CHECKOUT, 7, 7),
+                 '--attempt "$ATTEMPT" --reason "$REASON"', 6, 7),
+            step(self.post_action_name(CHECKOUT, "prepare"), 7, 7),
         ])
         self.seed = self.job("build_release / seed", 10, 13, [
-            step(CHECKOUT, 10, 10), step(NIX, 10, 11), step("Freeze the starter at the merged release revision", 11, 12),
-            step(UPLOAD, 12, 13), step("Post " + NIX, 13, 13), step("Post " + CHECKOUT, 13, 13),
+            step(self.action_name(CHECKOUT), 10, 10), step(self.action_name(NIX), 10, 11),
+            step("Freeze the starter at the merged release revision", 11, 12),
+            step(self.action_name(UPLOAD), 12, 13), step(self.post_action_name(NIX), 13, 13),
+            step(self.post_action_name(CHECKOUT), 13, 13),
         ])
         starter = {
             "neo-starter-flake.nix": b"frozen flake", "neo-starter-cabal.project": b"frozen project",
@@ -90,13 +113,17 @@ class ReleaseTiming(unittest.TestCase):
             native = system != "aarch64-linux"
             consumer = system == "x86_64-linux"
             steps = [
-                step(CHECKOUT, 17, 18), step(RUST, 18, 19), step(RUST_CACHE, 19, 20), step(NIX, 20, 25), step(CACHIX, 25, 28),
+                step(self.action_name(CHECKOUT), 17, 18), step(self.action_name(RUST), 18, 19),
+                step(self.action_name(RUST_CACHE), 19, 20), step(self.action_name(NIX), 20, 25),
+                step(self.action_name(CACHIX), 25, 28),
                 step("Select the starter Cabal cache", 28, 29, "success" if consumer else "skipped"),
                 step("Restore installed starter libraries", 29, 30, "success" if consumer else "skipped"),
-                step(DOWNLOAD, 30, 31), step(CLI, 31, 42, "success" if native else "skipped"), step(INSTALLER, 42, 65),
+                step(self.action_name(DOWNLOAD), 30, 31),
+                step(CLI, 31, 42, "success" if native else "skipped"), step(INSTALLER, 42, 65),
                 step(SMOKE, 65, 75), step(CONSUMER, 75, 84, "success" if consumer else "skipped"),
-                step(UPLOAD, 84, 90), step("Post " + CACHIX, 90, 91), step("Post " + NIX, 91, 94),
-                step("Post " + RUST_CACHE, 94, 99), step("Post " + CHECKOUT, 99, 609),
+                step(self.action_name(UPLOAD), 84, 90), step(self.post_action_name(CACHIX), 90, 91),
+                step(self.post_action_name(NIX), 91, 94), step(self.post_action_name(RUST_CACHE), 94, 99),
+                step(self.post_action_name(CHECKOUT), 99, 609),
             ]
             runner, image = RUNNER_FAMILIES[system]
             job = self.job(f"build_release / Verify {system} release tools", 17, 609, steps)
@@ -140,6 +167,22 @@ class ReleaseTiming(unittest.TestCase):
                 }).encode()
             self.archive(artifact_id, f"ci-release-{self.plan['id']}-{target}", 86, files)
             self.files[system] = (artifact_id, files)
+
+    def action_name(self, repository, workflow="build"):
+        return f"Run {repository}@{self.action_refs[workflow][repository]}"
+
+    def post_action_name(self, repository, workflow="build"):
+        return "Post " + self.action_name(repository, workflow)
+
+    def update_action_ref(self, repository, ref):
+        setup_prefix = f"Run {repository}@"
+        post_prefix = f"Post {setup_prefix}"
+        for job in (self.prepare, self.seed, *self.platforms.values()):
+            for item in job["steps"]:
+                if item["name"].startswith(setup_prefix):
+                    item["name"] = f"{setup_prefix}{ref}"
+                elif item["name"].startswith(post_prefix):
+                    item["name"] = f"{post_prefix}{ref}"
 
     def job(self, name, start, end, steps):
         row = {**step(name, start, end), "id": len(self.jobs) + 1, "run_id": 123, "run_attempt": 1,
@@ -222,13 +265,55 @@ class ReleaseTiming(unittest.TestCase):
                 )]
                 self.assertEqual(workflow_steps, [item["name"] for item in job["steps"][1:-1]
                                                  if not item["name"].startswith("Post ")])
+
+    def test_determinate_nix_dependabot_update_passes(self):
+        self.update_action_ref(NIX, "v3.24.4")
+        self.check()
+
+    def test_cachix_dependabot_update_passes(self):
+        self.update_action_ref(CACHIX, "v18")
+        self.check()
+
+    def test_full_commit_action_ref_passes(self):
+        self.update_action_ref(CHECKOUT, "0123456789abcdef0123456789abcdef01234567")
+        self.check()
+
+    def test_wrong_action_identity_cannot_pass(self):
+        for item in self.prepare["steps"]:
+            if item["name"] == self.action_name(CHECKOUT, "prepare"):
+                item["name"] = f"Run other/checkout@{self.action_refs['prepare'][CHECKOUT]}"
+            elif item["name"] == self.post_action_name(CHECKOUT, "prepare"):
+                item["name"] = f"Post Run other/checkout@{self.action_refs['prepare'][CHECKOUT]}"
+        self.check(1, reason="Expected one Run action actions/checkout; found 0")
+
+    def test_branch_ref_cannot_pass(self):
+        self.update_action_ref(CHECKOUT, "main")
+        self.check(1, reason="Unsupported action ref for actions/checkout: main")
+
+    def test_extra_action_with_unsupported_ref_cannot_pass(self):
+        job = self.platforms["aarch64-darwin"]
+        job["steps"].insert(-1, step("Run actions/checkout@main", 18, 18))
+        self.check(1, reason="Expected one Run action actions/checkout; found 2")
+
+    def test_setup_and_cleanup_refs_must_match(self):
+        job = self.platforms["aarch64-darwin"]
+        post = self.post_action_name(CHECKOUT)
+        next(item for item in job["steps"] if item["name"] == post)["name"] = "Post Run actions/checkout@v7.0.0"
+        self.check(1, reason="Action setup and post refs differ for actions/checkout")
+
+    def test_duplicate_action_step_cannot_pass(self):
+        job = self.platforms["aarch64-darwin"]
+        duplicate = next(item for item in job["steps"] if item["name"] == self.action_name(CHECKOUT)).copy()
+        job["steps"].append(duplicate)
+        self.check(1, reason="Duplicate step names in build_release / Verify aarch64-darwin release tools")
+
     def test_missing_platform_cannot_pass(self):
         self.jobs.remove(self.platforms["aarch64-linux"])
         self.check(1, reason="Expected one name build_release / Verify aarch64-linux release tools")
 
     def test_failed_post_step_cannot_pass(self):
         self.platforms["aarch64-darwin"]["steps"][-2]["conclusion"] = "failure"
-        self.check(1, reason="Post Run actions/checkout@v7.0.1 ended with failure")
+        self.check(1, reason=f"{self.post_action_name(CHECKOUT)} ended with failure")
 
     def test_skipped_required_consumer_cannot_pass(self):
         linux = self.platforms["x86_64-linux"]
@@ -270,16 +355,23 @@ class ReleaseTiming(unittest.TestCase):
         self.check()
 
     def test_missing_required_setup_transfer_or_cleanup_cannot_pass(self):
-        for job, names in ((self.prepare, (CHECKOUT, "Post " + CHECKOUT)),
-                           (self.seed, (NIX, "Post " + NIX)),
-                           (self.platforms["aarch64-darwin"], (CHECKOUT, RUST, RUST_CACHE, NIX, CACHIX, DOWNLOAD,
-                                                              "Post " + RUST_CACHE, "Post " + NIX, "Post " + CACHIX,
-                                                              "Post " + CHECKOUT))):
-            for name in names:
+        for job, workflow, actions in (
+            (self.prepare, "prepare", ((CHECKOUT, "setup"), (CHECKOUT, "post"))),
+            (self.seed, "build", ((NIX, "setup"), (NIX, "post"), (UPLOAD, "setup"))),
+            (self.platforms["aarch64-darwin"], "build", (
+                (CHECKOUT, "setup"), (RUST, "setup"), (RUST_CACHE, "setup"), (NIX, "setup"),
+                (CACHIX, "setup"), (DOWNLOAD, "setup"), (UPLOAD, "setup"), (RUST_CACHE, "post"),
+                (NIX, "post"), (CACHIX, "post"), (CHECKOUT, "post"),
+            )),
+        ):
+            for repository, phase in actions:
+                name = self.action_name(repository, workflow) if phase == "setup" else self.post_action_name(repository, workflow)
+                action_phase = "Run" if phase == "setup" else "Post Run"
+                reason = f"Expected one {action_phase} action {repository}; found 0"
                 with self.subTest(job=job["name"], step=name):
                     original = job["steps"]
                     job["steps"] = [item for item in original if item["name"] != name]
-                    self.check(1, reason=f"Expected one name {name}; found 0")
+                    self.check(1, reason=reason)
                     job["steps"] = original
 
     def test_wrong_hosted_runner_image_or_label_cannot_pass(self):
