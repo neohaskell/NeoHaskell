@@ -59,9 +59,13 @@ Coordinate the protection update with landing the workflow migration. Requiring 
    concrete reason in Summary. Apply the audit to distinguish app contracts from
    direct-import compatibility caveats.
    A nonbreaking `fix(deps)` whose entire Git diff matches the release engine's
-   verified dependency-maintenance shapes needs no platform fragment. The
-   engine applies the same rule during PR validation and main release planning.
-   A mixed diff or breaking declaration keeps the normal fragment requirement.
+   verified dependency-maintenance shapes needs no platform fragment. For
+   workflow action pins, the engine accepts numeric tags with one to four
+   components, with or without `v`, or full lowercase 40-character commit SHAs.
+   The old and new refs must use the same format, and tag refs must both include
+   or omit `v`. The engine applies the same rule during PR validation and main
+   release planning. A mixed diff or breaking declaration keeps the normal
+   fragment requirement.
 5. Write a substantive Summary. Breaking fragments require category
    `Breaking changes`, a Migration section with `### Verify`, and a fenced,
    self-contained Agent prompt. Ground edits and checks in the maintained API.

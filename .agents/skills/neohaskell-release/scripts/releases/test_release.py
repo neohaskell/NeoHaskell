@@ -899,6 +899,50 @@ class Prepare(History):
         self.commit("fix(deps): bump cachix/install-nix-action")
         return first, release_baseline, owning_base, fixture
 
+    def split_tagged_action_update(self, workflow_lines=""):
+        first, release_baseline = self.publish_bootstrap()
+        workflow = ".github/workflows/website.yml"
+        self.write(workflow, "      - uses: actions/checkout@v5\n" + workflow_lines)
+        self.commit("chore: record current website checkout")
+        owning_base = self.git("rev-parse", "HEAD")
+        self.write(workflow, "      - uses: actions/checkout@v7.0.1\n" + workflow_lines)
+        self.commit("fix(deps): bump actions/checkout")
+        return first, release_baseline, owning_base
+
+    def test_major_only_action_ref_update_needs_no_platform_release(self):
+        first, baseline, owning_base = self.split_tagged_action_update()
+        self.assertEqual(
+            release.check_checkout(self.repo, owning_base, "fix(deps): bump actions/checkout"),
+            "release fragments valid",
+        )
+        self.assertIsNone(
+            release.plan_release(
+                self.repo, "HEAD", "platform", {first["id"]: baseline}, "2026-09-16"
+            )
+        )
+
+    def test_major_only_action_ref_update_does_not_hide_workflow_code_change(self):
+        workflow_lines = "      - run: echo safe\n"
+        _first, _baseline, owning_base = self.split_tagged_action_update(workflow_lines)
+        self.write(
+            ".github/workflows/website.yml",
+            "      - uses: actions/checkout@v7.0.1\n      - run: echo changed\n",
+        )
+        self.commit("fix(deps): update website checkout and command")
+        with self.assertRaisesRegex(ValueError, "fragment"):
+            release.check_checkout(
+                self.repo, owning_base, "fix(deps): bump actions/checkout"
+            )
+
+    def test_major_only_action_ref_update_does_not_hide_breaking_pr_body(self):
+        _first, _baseline, owning_base = self.split_tagged_action_update()
+        with self.assertRaisesRegex(ValueError, "fragment"):
+            release.check_checkout(
+                self.repo,
+                owning_base,
+                "fix(deps): bump actions/checkout\n\nBREAKING CHANGE: incompatible website build",
+            )
+
     def test_dependency_only_action_update_needs_no_platform_release(self):
         first, baseline, owning_base, fixture = self.split_action_update()
         self.write(fixture, 'self.assertIn("cachix/install-nix-action@' + "b" * 40 + '", native)\n')

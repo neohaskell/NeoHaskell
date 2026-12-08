@@ -174,7 +174,10 @@ def dependency_only_change(repo, before, after):
                         return False
                 old_ref, new_ref = old_match[3], new_match[3]
                 sha_refs = all(re.fullmatch(r"[0-9a-f]{40}", ref) for ref in (old_ref, new_ref))
-                tag_refs = all(re.fullmatch(r"v?[0-9]+(?:\.[0-9]+){1,3}", ref) for ref in (old_ref, new_ref))
+                tag_refs = all(
+                    re.fullmatch(r"v?[0-9]+(?:\.[0-9]+){0,3}", ref)
+                    for ref in (old_ref, new_ref)
+                )
                 tag_refs = tag_refs and old_ref.startswith("v") == new_ref.startswith("v")
                 if not (sha_refs or tag_refs):
                     return False
