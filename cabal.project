@@ -1,4 +1,5 @@
 packages:
+  foundation/basics/*.cabal
   core/*.cabal
   testbed/*.cabal
   integrations/nhintegrations.cabal

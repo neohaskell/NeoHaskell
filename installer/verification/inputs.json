@@ -37,6 +37,7 @@
         "core/auth/**",
         "core/config/**",
         "core/core/**",
+        "foundation/basics/src/**",
         "core/concurrency/**",
         "core/decimal/**",
         "core/service/**",
@@ -64,6 +65,7 @@
         "neo/flake.lock",
         "cabal.project",
         "nix/hix.nix",
+        "foundation/basics/nhbasics.cabal",
         "core/nhcore.cabal",
         "integrations/nhintegrations.cabal"
       ]

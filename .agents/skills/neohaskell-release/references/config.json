@@ -9,6 +9,7 @@
       "alias": "v",
       "changelog": "CHANGELOG.md",
       "packages": {
+        "foundation/basics/nhbasics.cabal": "nhbasics",
         "core/nhcore.cabal": "nhcore",
         "integrations/nhintegrations.cabal": "nhintegrations",
         "testbed/nhtestbed.cabal": "nhtestbed",

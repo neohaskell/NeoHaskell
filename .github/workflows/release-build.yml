@@ -94,7 +94,7 @@ jobs:
         id: cabal-cache
         env:
           TOOLCHAIN_INPUTS: ${{ hashFiles('flake.lock', 'neo/starter/flake.lock', 'neo/starter/nix/**', 'neo/starter/flake.nix', 'neo/assets/templates/flake.nix.j2') }}
-          PACKAGE_INPUTS: ${{ hashFiles('core/**', 'integrations/**', 'neo/starter/**', 'neo/assets/templates/**', 'neo/src/**', 'neo/lifecycle/**', 'neo/Cargo.lock', 'neo/Cargo.toml', 'neo/build.rs') }}
+          PACKAGE_INPUTS: ${{ hashFiles('core/**', 'foundation/**', 'integrations/**', 'neo/starter/**', 'neo/assets/templates/**', 'neo/src/**', 'neo/lifecycle/**', 'neo/Cargo.lock', 'neo/Cargo.toml', 'neo/build.rs') }}
         run: |
           echo "CABAL_DIR=$RUNNER_TEMP/starter-cabal" >> "$GITHUB_ENV"
           echo "prefix=starter-cabal-v2-$RUNNER_OS-$RUNNER_ARCH-$TOOLCHAIN_INPUTS-" >> "$GITHUB_OUTPUT"
