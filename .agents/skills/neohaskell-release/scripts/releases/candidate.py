@@ -1447,6 +1447,14 @@ def _validate_build_versions(root: Path, index: Dict[bytes, Tuple[bytes, bytes, 
             raise ValueError("Candidate package or lock is not at its actual lockstep version: " + path)
 
 
+def pin_starter_project(project: str, revision: str, includes_basics: bool) -> str:
+    project = re.sub(r"(?m)^(\s*tag:\s*)[0-9a-f]{40}",
+                     lambda match: match[1] + revision, project)
+    if includes_basics:
+        project = re.sub(r"(?m)^(  subdir: core)$", r"\1 foundation/basics", project)
+    return project
+
+
 def _validate_release_starter(root: Path, index: Dict[bytes, Tuple[bytes, bytes, bytes]],
                               revision: str, overlays: Dict[str, bytes]) -> None:
     paths = {'neo/starter/flake.nix', 'neo/starter/cabal.project', 'neo/starter/flake.lock'}
@@ -1461,8 +1469,9 @@ def _validate_release_starter(root: Path, index: Dict[bytes, Tuple[bytes, bytes,
     flake = re.sub(r'(?<=\?rev=)[0-9a-f]{40}', revision, flake)
     flake = re.sub(r'(neohaskellCommit = ")[0-9a-f]{40}(";)',
                    lambda match: match[1] + revision + match[2], flake)
-    project = re.sub(r'(?m)^(\s*tag:\s*)[0-9a-f]{40}',
-                     lambda match: match[1] + revision, project)
+    project = pin_starter_project(
+        project, revision, b"foundation/basics/nhbasics.cabal" in index,
+    )
     if (overlays['neo/starter/flake.nix'] != flake.encode('utf-8')
             or overlays['neo/starter/cabal.project'] != project.encode('utf-8')):
         raise ValueError("Release starter differs from the maintained pin rewrites")

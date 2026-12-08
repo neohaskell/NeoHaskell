@@ -6,6 +6,8 @@ This repository develops NeoHaskell's framework, language, and toolchain for eve
 
 Use this workflow as the default for work on NeoHaskell's framework, language and tooling. Skills live at `.agents/skills/<name>/SKILL.md` relative to the repository root. When a routed step names a skill, read its `SKILL.md` explicitly at that path and follow it within the caller's scope. Give delegates the repository-root `AGENTS.md` path and the specific skill and evidence paths their work needs.
 
+For foundational types, operators, and syntax, read [Basics](foundation/basics/AGENTS.md).
+
 Keep intermediate work and research under `.agents-state/`. Verify implementation decisions against current code and entrypoints. When authoring reusable skills, apply [self-contained skills](.agents/skills/self-contained-skills/SKILL.md).
 
 For implementation and fix requests, follow the [task completion policy](.agents/skills/orchestrate/references/task-completion.md). It owns delivery boundaries, dependent PR stacks, and continuation through verification and landing. Explicit narrower instructions take precedence.

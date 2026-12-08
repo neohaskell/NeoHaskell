@@ -1,0 +1,62 @@
+cabal-version: 3.4
+name: nhbasics
+version: 0.20.3
+synopsis: Fundamental types and operations for NeoHaskell
+description: Basic types, operators, and syntax for NeoHaskell.
+homepage: https://neohaskell.org
+license: Apache-2.0
+license-file: LICENSE
+author: Nikita Tchayka
+maintainer: nhlib@nickseagull.dev
+category: Development
+build-type: Simple
+
+library
+  ghc-options:
+    -Wall
+    -Wno-orphans
+    -fno-warn-partial-type-signatures
+    -fno-warn-name-shadowing
+    -Werror
+    -threaded
+
+  build-depends:
+    aeson,
+    base,
+    string-interpolate,
+    template-haskell,
+    text,
+  default-extensions:
+    ApplicativeDo
+    BlockArguments
+    DataKinds
+    DeriveDataTypeable
+    DerivingStrategies
+    DuplicateRecordFields
+    ImportQualifiedPost
+    ImplicitParams
+    ImpredicativeTypes
+    NamedFieldPuns
+    NoFieldSelectors
+    NoImplicitPrelude
+    OverloadedLabels
+    OverloadedLists
+    OverloadedRecordDot
+    OverloadedStrings
+    PackageImports
+    PartialTypeSignatures
+    QualifiedDo
+    QuasiQuotes
+    StandaloneDeriving
+    Strict
+    TemplateHaskell
+    TypeApplications
+    TypeFamilies
+    TypeOperators
+  default-language: GHC2021
+  hs-source-dirs: src
+  exposed-modules:
+    Applicable
+    Basics
+    Mappable
+    Unit

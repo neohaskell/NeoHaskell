@@ -6,5 +6,6 @@ in lib.fileset.toSource {
   fileset = lib.fileset.unions [
     (root + "/core")
     (root + "/integrations")
+    (lib.fileset.maybeMissing (root + "/foundation/basics"))
   ];
 }

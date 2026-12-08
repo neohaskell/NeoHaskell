@@ -149,6 +149,8 @@ def get_plan(repo, revision, identity):
 
 
 def freeze_starter(starter, revision):
+    from candidate import pin_starter_project
+
     flake = starter / "flake.nix"
     text = re.sub(r"(?<=\?rev=)[0-9a-f]{40}", revision, flake.read_text())
     text = re.sub(
@@ -158,13 +160,8 @@ def freeze_starter(starter, revision):
     )
     flake.write_text(text)
     cabal = starter / "cabal.project"
-    cabal.write_text(
-        re.sub(
-            r"(?m)^(\s*tag:\s*)[0-9a-f]{40}",
-            lambda m: m[1] + revision,
-            cabal.read_text(),
-        )
-    )
+    includes_basics = (starter.parents[1] / "foundation/basics/nhbasics.cabal").is_file()
+    cabal.write_text(pin_starter_project(cabal.read_text(), revision, includes_basics))
     old_lock = json.loads((starter / "flake.lock").read_text())
     subprocess.run(
         ["nix", "flake", "lock", "--update-input", "neohaskell"],

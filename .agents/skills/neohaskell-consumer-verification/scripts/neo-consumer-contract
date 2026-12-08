@@ -236,8 +236,8 @@ run_contract() {
     *) die "scratch world escaped its owner state directory: $WORK" ;;
   esac
 
-  if ! git -C "$repo_root" diff --quiet HEAD -- core integrations; then
-    die "core/ or integrations/ has uncommitted changes; commit them before running the consumer contract"
+  if ! git -C "$repo_root" diff --quiet HEAD -- foundation core integrations; then
+    die "foundation/, core/, or integrations/ has uncommitted changes; commit them before running the consumer contract"
   fi
   local source_snapshot="$WORK/neohaskell-source"
   git clone --quiet --no-local "$repo_root" "$source_snapshot"
@@ -325,6 +325,8 @@ run_contract() {
     "inputMap revision must equal the isolated checkout HEAD"
   assert_contains "$proj/cabal.project" "tag: $source_rev" \
     "Cabal revision must equal the isolated checkout HEAD"
+  assert_contains "$proj/cabal.project" "subdir: core foundation/basics" \
+    "Cabal must locate the Basics library in the selected framework checkout"
   assert_contains "$proj/.neo/agent-guidance/active.md" "status: ready" \
     "the exact checkout's guidance must activate after a successful build reconciliation"
   assert_contains "$proj/.neo/agent-guidance/active.md" "source-sha: $source_rev" \
@@ -406,7 +408,7 @@ store = Path(sys.argv[2])
 compiler = plan["compiler-id"]
 package_dbs = [store / compiler / "package.db", *store.glob(compiler + "-*/package.db")]
 restored = set(Path(sys.argv[3]).read_text().splitlines()) if sys.argv[3] else set()
-expected = {("nhcore", "lib"), ("nhcore", "lib:launcher"), ("nhintegrations", "lib")}
+expected = {("nhbasics", "lib"), ("nhcore", "lib"), ("nhcore", "lib:launcher"), ("nhintegrations", "lib")}
 found = {}
 for unit in plan["install-plan"]:
     component = (unit["pkg-name"], unit.get("component-name"))

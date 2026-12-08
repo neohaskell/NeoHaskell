@@ -33,6 +33,11 @@
           };
         });
 
+        basicsProject = pkgs.haskell-nix.cabalProject' {
+          src = ./foundation/basics;
+          compiler-nix-name = (import ./nix/hix.nix { inherit pkgs; }).compiler-nix-name;
+        };
+        nhbasics = basicsProject.hsPkgs.nhbasics.components.library;
         neo = pkgs.callPackage ./nix/neo-package.nix {
           cargoArtifactHooks = if system == "x86_64-darwin" then null else crane.mkLib pkgs;
         };
@@ -45,6 +50,7 @@
           export HOME="$TMPDIR"
           export NEO_SKIP_NETWORK=1
           neo --ci generate
+          sed -i 's|^  subdir: core$|  subdir: core foundation/basics|' cabal.project
         '';
         neoctlSource = builtins.path {
           path = "${neoctlGenerated}";
@@ -92,7 +98,7 @@
           ci = ciProject.shell;
         };
         legacyPackages = pkgs;
-        packages = flake.packages // { inherit neo neoctl; }
+        packages = flake.packages // { inherit nhbasics neo neoctl; }
           // pkgs.lib.optionalAttrs (system != "x86_64-darwin") {
             inherit neo-installer neo-pair neo-toolchain;
           };

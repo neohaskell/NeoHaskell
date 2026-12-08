@@ -129,10 +129,15 @@ library
   import: common_cfg
   build-depends:
     mtl,
+    nhbasics,
+  reexported-modules:
+    nhbasics:Applicable,
+    nhbasics:Basics,
+    nhbasics:Mappable,
+    nhbasics:Unit,
   exposed-modules:
     Accumulator
     Appendable
-    Applicable
     Array
     AtomicVar
     AsyncTask
@@ -160,7 +165,6 @@ library
     Auth.SecretStore
     Auth.SecretStore.InMemory
     Auth.UrlValidation
-    Basics
     Bytes
     Channel
     Char
@@ -219,7 +223,6 @@ library
     Lock
     Log
     Map
-    Mappable
     Maybe
     Parser
     Path
@@ -381,7 +384,6 @@ library
     Transaction
     Tuple
     TypeName
-    Unit
     Unknown
     Uuid
     Var

@@ -115,9 +115,10 @@ async fn run_locked(project_dir: &Path, config: &NeoConfig, explicit_retry: bool
     test_suite::ensure_driver(project_dir)?;
     let test_modules = test_suite::other_modules(project_dir);
 
+    let has_basics = cabal_project::has_basics(project_dir, &source).await?;
     cabal::generate(project_dir, &env, &resolved, &modules, &test_modules)?;
     flake::generate(project_dir, &env, &resolved)?;
-    cabal_project::generate(project_dir, &env, &resolved)?;
+    cabal_project::generate(project_dir, &env, &resolved, has_basics)?;
 
     if let Some(warning) = guidance::finish(project_dir, &source, guidance_plan, explicit_retry).await {
         println!("[warn] {warning}");

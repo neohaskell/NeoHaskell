@@ -326,6 +326,15 @@ pub fn starter_neohaskell_rev() -> Option<String> {
     }
 }
 
+pub(crate) fn starter_includes_basics(revision: &str) -> Option<bool> {
+    if starter_neohaskell_rev().as_deref()? != revision {
+        return None;
+    }
+    let project = StarterTemplate::get("cabal.project")?;
+    let text = std::str::from_utf8(project.data.as_ref()).ok()?;
+    Some(text.lines().any(|line| line.trim() == "subdir: core foundation/basics"))
+}
+
 /// Write the embedded starter template into `dest`, creating parent directories
 /// as needed. Path-traversal safe: every embedded entry is resolved through
 /// [`safe_join`], so a malformed embed can never write outside `dest`.

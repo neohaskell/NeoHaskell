@@ -1,11 +1,12 @@
-packages:
+{% if known_package_layout %}-- Framework package layout at {{ neohaskell_commit }}: {% if has_basics %}with basics{% else %}without basics{% endif %}
+{% endif %}packages:
   *.cabal
 
 source-repository-package
   type: git
   location: {{ neohaskell_git_url }}
   tag: {{ neohaskell_commit }}
-  subdir: core
+  subdir: core{% if has_basics %} foundation/basics{% endif %}
 
 source-repository-package
   type: git

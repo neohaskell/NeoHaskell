@@ -11,6 +11,7 @@ on:
       - main
     paths:
       - "core/**"
+      - "foundation/**"
       - "testbed/**"
       - "integrations/**"
       - "nix/**"
@@ -54,7 +55,7 @@ jobs:
             echo "compiled=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          PATTERN='^(core/|testbed/|integrations/|nix/|\.agents/skills/neohaskell-test/scripts/(run-doctest|run-testbed|test_runtime\.py)$|\.agents/skills/neohaskell-best-practices/scripts/(bounded_process\.py|repo-root|toolchain-fp|with-toolchain)$|\.github/workflows/|cabal\.project|flake\.nix|flake\.lock)'
+          PATTERN='^(core/|foundation/|testbed/|integrations/|nix/|\.agents/skills/neohaskell-test/scripts/(run-doctest|run-testbed|test_runtime\.py)$|\.agents/skills/neohaskell-best-practices/scripts/(bounded_process\.py|repo-root|toolchain-fp|with-toolchain)$|\.github/workflows/|cabal\.project|flake\.nix|flake\.lock)'
           git diff --no-renames --name-only -z "${BASE_SHA:?missing pull_request.base.sha}...HEAD" > "$RUNNER_TEMP/framework-ci-paths"
           if grep -zqE "$PATTERN" "$RUNNER_TEMP/framework-ci-paths"; then
             echo "compiled=true" >> "$GITHUB_OUTPUT"
