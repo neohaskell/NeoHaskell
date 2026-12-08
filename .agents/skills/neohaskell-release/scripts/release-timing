@@ -22,26 +22,32 @@ REPOSITORY = release.REPOSITORY
 WORKFLOW = ".github/workflows/semantic-release.yml"
 BUILD_WORKFLOW = ".github/workflows/release-build.yml"
 LIMIT_SECONDS = 600
-CHECKOUT = "Run actions/checkout@v7.0.1"
-NIX = "Run DeterminateSystems/determinate-nix-action@v3.24.3"
-RUST_CACHE = "Run Swatinem/rust-cache@v2"
-CACHIX = "Run cachix/cachix-action@v17"
-UPLOAD = "Run actions/upload-artifact@v7"
+ACTION_REF = r"(?:v?[0-9]+(?:\.[0-9]+){0,2}|[0-9a-f]{40})"
+CHECKOUT = "actions/checkout"
+NIX = "DeterminateSystems/determinate-nix-action"
+RUST = "dtolnay/rust-toolchain"
+RUST_CACHE = "Swatinem/rust-cache"
+CACHIX = "cachix/cachix-action"
+UPLOAD = "actions/upload-artifact"
+DOWNLOAD = "actions/download-artifact"
 INSTALLER = "Build the native installer and publish its signed packages"
 STANDALONE = "Build and inspect the standalone CLI"
 SMOKE = "Exercise the developer tools in the built package"
 CONSUMER = "Run the generated-project contract with the standalone CLI"
 SEED = "Freeze the starter at the merged release revision"
 PREPARE_STEPS = (
-    CHECKOUT, 'Run echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"', "Release engine self-tests (offline)",
+    'Run echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"', "Release engine self-tests (offline)",
     'Run ./.agents/skills/neohaskell-release/scripts/semantic-release orchestrate --operation "$OPERATION" '
-    '--attempt "$ATTEMPT" --reason "$REASON"', "Post " + CHECKOUT,
+    '--attempt "$ATTEMPT" --reason "$REASON"',
 )
-SEED_STEPS = (CHECKOUT, NIX, SEED, UPLOAD, "Post " + NIX, "Post " + CHECKOUT)
+SEED_STEPS = (SEED,)
 PLATFORM_STEPS = (
-    CHECKOUT, "Run dtolnay/rust-toolchain@1.94.0", RUST_CACHE, NIX, CACHIX, "Run actions/download-artifact@v8",
-    INSTALLER, SMOKE, UPLOAD, *("Post " + action for action in (CACHIX, NIX, RUST_CACHE, CHECKOUT)),
+    INSTALLER, SMOKE,
 )
+PREPARE_ACTIONS = (CHECKOUT,)
+SEED_ACTIONS = (CHECKOUT, NIX, UPLOAD)
+PLATFORM_ACTIONS = (CHECKOUT, RUST, RUST_CACHE, NIX, CACHIX, DOWNLOAD, UPLOAD)
+POST_ACTIONS = frozenset((CHECKOUT, NIX, RUST_CACHE, CACHIX))
 RUNNER_FAMILIES = {
     "x86_64-linux": ("ubuntu-24.04", "ubuntu-24.04"),
     "aarch64-linux": ("ubuntu-24.04-arm", "ubuntu-24.04-arm"),
@@ -80,6 +86,17 @@ def one(rows, field, expected):
     return matches[0]
 
 
+def action_step(steps, repository, post=False):
+    prefix = "Post Run" if post else "Run"
+    pattern = re.compile(rf"{re.escape(prefix)} {re.escape(repository)}(?:@([^\r\n]*))?")
+    matches = [(step, match.group(1)) for step in steps if (match := pattern.fullmatch(step["name"]))]
+    require(len(matches) == 1, f"Expected one {prefix} action {repository}; found {len(matches)}")
+    step, ref = matches[0]
+    require(ref is not None and re.fullmatch(ACTION_REF, ref) is not None,
+            f"Unsupported action ref for {repository}: {ref}")
+    return step, ref
+
+
 def read_json(path):
     return json.loads(path.read_bytes())
 
@@ -107,7 +124,7 @@ def capture(directory, run_id, run_attempt, attempt):
             api(f"actions/artifacts/{artifact_id}/zip", directory / f"artifact-{artifact_id}.zip")
 
 
-def check_job(job, run, report, required=(), skipped=()):
+def check_job(job, run, report, required=(), skipped=(), required_actions=()):
     name = job["name"]
     require((job["run_id"], job["run_attempt"], job["head_sha"]) ==
             (run["id"], run["run_attempt"], run["head_sha"]), f"Mixed run provenance for {name}")
@@ -133,7 +150,15 @@ def check_job(job, run, report, required=(), skipped=()):
                 f"{name}: {step['name']} ended with {step['conclusion']}")
         require(step["name"] in skipped or (bounds and start <= bounds[0] <= bounds[1] <= end),
                 f"Missing or invalid step interval in {name}: {step['name']}")
-    for step in (*required, *skipped, "Set up job", "Complete job"):
+    required_names = list(required)
+    for repository in required_actions:
+        setup, setup_ref = action_step(steps, repository)
+        required_names.append(setup["name"])
+        if repository in POST_ACTIONS:
+            post, post_ref = action_step(steps, repository, post=True)
+            require(setup_ref == post_ref, f"Action setup and post refs differ for {repository}")
+            required_names.append(post["name"])
+    for step in (*required_names, *skipped, "Set up job", "Complete job"):
         one(steps, "name", step)
     require(job["status"] == "completed" and job["conclusion"] == "success", f"{name} did not succeed")
     return start, end
@@ -144,7 +169,7 @@ def artifact_archive(directory, artifacts, name, run, job, report):
     owner = artifact["workflow_run"]
     require(not artifact["expired"] and (owner["id"], owner["head_sha"], owner["repository_id"]) ==
             (run["id"], run["head_sha"], run["repository"]["id"]), f"Missing or mismatched artifact {name}")
-    upload = one(job["steps"], "name", UPLOAD)
+    upload, _ = action_step(job["steps"], UPLOAD)
     start, end = interval(upload)
     require(start <= timestamp(artifact["created_at"]) <= end, f"Artifact {name} is not from this upload interval")
     path = directory / f"artifact-{int(artifact['id'])}.zip"
@@ -251,8 +276,10 @@ def verify(directory, run_id, run_attempt, workflow_revision, revision, attempt,
     prepare = one(jobs, "name", "prepare")
     seed = one(jobs, "name", "build_release / seed")
     report["prepare"], report["seed"], report["platforms"] = {}, {}, {}
-    prep_start, prep_end = check_job(prepare, run, report["prepare"], PREPARE_STEPS)
-    seed_start, seed_end = check_job(seed, run, report["seed"], SEED_STEPS)
+    prep_start, prep_end = check_job(prepare, run, report["prepare"], PREPARE_STEPS,
+                                    required_actions=PREPARE_ACTIONS)
+    seed_start, seed_end = check_job(seed, run, report["seed"], SEED_STEPS,
+                                    required_actions=SEED_ACTIONS)
     require(prep_end <= seed_start, "Seed started before release preparation completed")
     with artifact_archive(directory, artifacts, "inputs-" + attempt, run, seed, report["seed"]) as archive:
         check_members(archive, SEED_FILES | {"plan.json"})
@@ -276,7 +303,7 @@ def verify(directory, run_id, run_attempt, workflow_revision, revision, attempt,
             optional = {STANDALONE: native, CONSUMER: consumer, **dict.fromkeys(cabal, consumer)}
             required = (*PLATFORM_STEPS, *(name for name, enabled in optional.items() if enabled))
             skipped = tuple(name for name, enabled in optional.items() if not enabled)
-            start, _ = check_job(job, run, platform, required, skipped)
+            start, _ = check_job(job, run, platform, required, skipped, PLATFORM_ACTIONS)
             require(seed_end <= start, "Platform started before seed completed")
             archive_name = f"ci-release-{attempt}-{TARGETS[system]}"
             with artifact_archive(directory, artifacts, archive_name, run, job, platform) as archive:
