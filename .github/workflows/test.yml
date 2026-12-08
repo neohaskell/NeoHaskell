@@ -38,7 +38,7 @@ jobs:
       compiled: ${{ steps.detect.outputs.compiled }}
       run_expensive: ${{ steps.detect.outputs.run_expensive }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -70,7 +70,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - &nix-setup
         uses: DeterminateSystems/determinate-nix-action@v3.24.3
         with:
@@ -105,7 +105,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - *nix-setup
       - &download-cabal-build
         uses: actions/download-artifact@v8
@@ -139,7 +139,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - *nix-setup
       - *download-cabal-build
       - *extract-cabal-build
@@ -174,7 +174,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - *nix-setup
       - *download-cabal-build
       - *extract-cabal-build
@@ -186,7 +186,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - *nix-setup
       - *download-cabal-build
       - *extract-cabal-build
@@ -198,7 +198,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - *nix-setup
       - *download-cabal-build
       - *extract-cabal-build
@@ -241,7 +241,7 @@ jobs:
           --health-timeout 5s
           --health-retries 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - *nix-setup
       - *download-cabal-build
       - *extract-cabal-build
@@ -278,7 +278,7 @@ jobs:
     services:
       postgres: *postgres-service
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - *nix-setup
       - *download-cabal-build
       - *extract-cabal-build
