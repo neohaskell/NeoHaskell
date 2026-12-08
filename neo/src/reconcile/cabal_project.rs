@@ -8,7 +8,6 @@ pub fn generate<P: AsRef<Path>>(
     project_dir: P,
     env: &Environment,
     config: &ResolvedConfig,
-    has_basics: Option<bool>,
 ) -> miette::Result<()> {
     let template = env.get_template("cabal.project")
         .map_err(|e| NeoError::TemplateError { template: "cabal.project".to_string(), reason: e.to_string() })?;
@@ -31,8 +30,6 @@ pub fn generate<P: AsRef<Path>>(
     let rendered = template.render(context! {
         git_dependencies => git_dependencies,
         file_dependencies => file_dependencies,
-        has_basics => has_basics.unwrap_or(false),
-        known_package_layout => has_basics.is_some(),
         neo_sha => config.framework_source.pin(),
         neohaskell_git_url => config.framework_source.git_url(),
         neohaskell_commit => config.framework_source.pin(),
@@ -44,58 +41,6 @@ pub fn generate<P: AsRef<Path>>(
         .map_err(|e| NeoError::io_at("writing generated `cabal.project` at", &out_path, e))?;
 
     Ok(())
-}
-
-pub async fn has_basics(project_dir: &Path, source: &super::source::FrameworkSource) -> miette::Result<Option<bool>> {
-    use super::source::FrameworkOrigin;
-
-    const MANIFEST: &str = "foundation/basics/nhbasics.cabal";
-    let Some(origin) = source.origin() else {
-        return Ok(None);
-    };
-    if let FrameworkOrigin::LocalGit { root } = origin {
-        let output = std::process::Command::new("git")
-            .current_dir(root)
-            .args(["ls-tree", "--name-only", source.pin(), "--", MANIFEST])
-            .output()
-            .map_err(|error| NeoError::io_at("checking the framework package at", root, error))?;
-        if !output.status.success() {
-            return Err(miette::miette!(
-                "checking the framework package at {}: {}",
-                root.display(),
-                String::from_utf8_lossy(&output.stderr).trim(),
-            ));
-        }
-        return Ok(Some(!output.stdout.is_empty()));
-    }
-
-    if let Some(includes_basics) = crate::network::starter_includes_basics(source.pin()) {
-        return Ok(Some(includes_basics));
-    }
-
-    let marker = format!("-- Framework package layout at {}: ", source.pin());
-    if let Ok(project) = std::fs::read_to_string(project_dir.join("cabal.project")) {
-        match project.lines().find_map(|line| line.strip_prefix(&marker)) {
-            Some("with basics") => return Ok(Some(true)),
-            Some("without basics") => return Ok(Some(false)),
-            _ => {}
-        }
-    }
-    if std::env::var_os("NEO_SKIP_NETWORK").is_some() {
-        return Ok(None);
-    }
-
-    let url = format!("https://raw.githubusercontent.com/neohaskell/NeoHaskell/{}/{MANIFEST}", source.pin());
-    let response = reqwest::Client::new()
-        .head(&url)
-        .timeout(std::time::Duration::from_secs(30))
-        .send()
-        .await;
-    Ok(match response.map(|response| response.status()) {
-        Ok(reqwest::StatusCode::OK) => Some(true),
-        Ok(reqwest::StatusCode::NOT_FOUND) => Some(false),
-        _ => None,
-    })
 }
 
 #[cfg(test)]
@@ -140,7 +85,7 @@ mod tests {
                 rev: "v1".to_string(),
             },
         }]);
-        generate(dir.path(), &env, &config, None).unwrap();
+        generate(dir.path(), &env, &config).unwrap();
         let content = fs::read_to_string(dir.path().join("cabal.project")).unwrap();
         assert!(content.contains("source-repository-package"));
         assert!(content.contains("location: https://github.com/user/repo"));
@@ -155,7 +100,7 @@ mod tests {
             name: "f".to_string(),
             source: DependencySource::File("../sibling".to_string()),
         }]);
-        generate(dir.path(), &env, &config, None).unwrap();
+        generate(dir.path(), &env, &config).unwrap();
         let content = fs::read_to_string(dir.path().join("cabal.project")).unwrap();
         assert!(content.contains("packages: ../sibling"), "got: {}", content);
     }
@@ -173,7 +118,7 @@ mod tests {
                 rev: "abc123def".to_string(),
             },
         }]);
-        generate(dir.path(), &env, &config, None).unwrap();
+        generate(dir.path(), &env, &config).unwrap();
         let content = fs::read_to_string(dir.path().join("cabal.project")).unwrap();
         assert!(content.contains("location: https://github.com/NeoHaskell/neopkg.git"));
         assert!(content.contains("tag: abc123def"));
@@ -196,7 +141,7 @@ mod tests {
                 },
             },
         ]);
-        generate(dir.path(), &env, &config, None).unwrap();
+        generate(dir.path(), &env, &config).unwrap();
         let content = fs::read_to_string(dir.path().join("cabal.project")).unwrap();
         assert!(!content.contains("hackage-only"), "hackage dep leaked into cabal.project: {}", content);
         assert!(content.contains("location: u"));
@@ -220,7 +165,7 @@ mod tests {
                 source: DependencySource::Git { url: "url-c".to_string(), rev: "r-c".to_string() },
             },
         ]);
-        generate(dir.path(), &env, &config, None).unwrap();
+        generate(dir.path(), &env, &config).unwrap();
         let content = fs::read_to_string(dir.path().join("cabal.project")).unwrap();
         assert_eq!(content.matches("source-repository-package").count(), 3);
     }
@@ -230,7 +175,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let env = stanza_env();
         let config = rc(vec![]);
-        generate(dir.path(), &env, &config, None).unwrap();
+        generate(dir.path(), &env, &config).unwrap();
         let content = fs::read_to_string(dir.path().join("cabal.project")).unwrap();
         assert!(content.contains("sha: deadbeef"));
         assert!(!content.contains("source-repository-package"));
@@ -256,40 +201,12 @@ mod tests {
             },
         };
 
-        generate(dir.path(), &env, &config, None).unwrap();
+        generate(dir.path(), &env, &config).unwrap();
 
         let content = fs::read_to_string(dir.path().join("cabal.project")).unwrap();
         assert!(content.contains(&format!("sha: {sha}")));
         assert!(content.contains("location: file:///work/Neo%20Haskell"));
         assert!(content.contains(&format!("tag: {sha}")));
-    }
-
-    #[tokio::test]
-    async fn cabal_project_caches_basics_only_for_the_resolved_revision() {
-        use crate::reconcile::source::{FrameworkOrigin, FrameworkSource, FullSha};
-
-        let dir = tempdir().unwrap();
-        let mut env = Environment::new();
-        env.add_template("cabal.project", include_str!("../../assets/templates/cabal.project.j2"))
-            .unwrap();
-        let mut config = rc(vec![]);
-        let project_path = dir.path().join("cabal.project");
-
-        for (sha, includes_basics) in [("a".repeat(40), true), ("b".repeat(40), false)] {
-            config.framework_source = FrameworkSource::Commit {
-                sha: FullSha::parse(&sha).unwrap(),
-                origin: FrameworkOrigin::Upstream,
-            };
-            generate(dir.path(), &env, &config, Some(includes_basics)).unwrap();
-            let project = fs::read_to_string(&project_path).unwrap();
-            assert_eq!(project.contains("subdir: core foundation/basics"), includes_basics);
-            assert!(project.lines().filter(|line| line.starts_with("  tag: "))
-                .all(|line| line.trim_start() == format!("tag: {sha}")));
-            assert_eq!(
-                has_basics(dir.path(), &config.framework_source).await.unwrap(),
-                Some(includes_basics),
-            );
-        }
     }
 
     #[test]
@@ -300,7 +217,7 @@ mod tests {
         let env = stanza_env();
         let mut config = rc(vec![]);
         config.name = "my-app".to_string();
-        generate(dir.path(), &env, &config, None).unwrap();
+        generate(dir.path(), &env, &config).unwrap();
         let content = fs::read_to_string(dir.path().join("cabal.project")).unwrap();
         assert!(content.contains("package my-app"), "missing per-package stanza:\n{}", content);
         assert!(content.contains("tests: True"), "missing tests: True:\n{}", content);

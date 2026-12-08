@@ -2,8 +2,6 @@
 let
   starter = import ./hix.nix { inherit pkgs; };
   compiler = pkgs.haskell-nix.resolve-compiler-name starter.compiler-nix-name;
-  basicsSubdir = pkgs.lib.optionalString
-    (builtins.pathExists (frameworkSource + "/foundation/basics/nhbasics.cabal")) " foundation/basics";
   frameworkGitUrl = "https://github.com/neohaskell/neohaskell.git";
   ghc = pkgs.haskell-nix.compiler.${compiler};
   signDarwinBinaries = pkgs.darwin.autoSignDarwinBinariesHook;
@@ -72,7 +70,7 @@ let
         type: git
         location: ${frameworkGitUrl}
         tag: ${frameworkRevision}
-        subdir: core${basicsSubdir}
+        subdir: core
 
       source-repository-package
         type: git

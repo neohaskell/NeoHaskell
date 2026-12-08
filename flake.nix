@@ -50,7 +50,6 @@
           export HOME="$TMPDIR"
           export NEO_SKIP_NETWORK=1
           neo --ci generate
-          sed -i 's|^  subdir: core$|  subdir: core foundation/basics|' cabal.project
         '';
         neoctlSource = builtins.path {
           path = "${neoctlGenerated}";
