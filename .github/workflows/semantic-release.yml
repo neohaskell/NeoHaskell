@@ -40,7 +40,7 @@ jobs:
       installer_items: ${{ steps.plan.outputs.installer_items }}
       installer_matrix: ${{ steps.plan.outputs.installer_matrix }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -70,13 +70,13 @@ jobs:
     env:
       RELEASE_TOOLS: ${{ matrix.distribution_policy == 'installer-v1' && '.' || './.agents-state/release-tooling' }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         if: matrix.reuse != true
         with:
           ref: ${{ matrix.revision }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         if: matrix.distribution_policy != 'installer-v1'
         with:
           ref: ${{ needs.prepare.outputs.tooling_revision }}
@@ -108,13 +108,13 @@ jobs:
     env:
       RELEASE_TOOLS: ${{ matrix.distribution_policy == 'installer-v1' && '.' || './.agents-state/release-tooling' }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         if: matrix.reuse != true
         with:
           ref: ${{ matrix.revision }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         if: matrix.distribution_policy != 'installer-v1'
         with:
           ref: ${{ needs.prepare.outputs.tooling_revision }}
@@ -163,12 +163,12 @@ jobs:
     env:
       RELEASE_TOOLS: ${{ matrix.distribution_policy == 'installer-v1' && '.' || './.agents-state/release-tooling' }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         with:
           ref: ${{ matrix.revision }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         if: matrix.distribution_policy != 'installer-v1'
         with:
           ref: ${{ needs.prepare.outputs.tooling_revision }}
@@ -213,7 +213,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         with:
           ref: ${{ matrix.revision }}
           fetch-depth: 0
@@ -269,7 +269,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         with:
           ref: ${{ matrix.revision }}
           fetch-depth: 0
@@ -322,12 +322,12 @@ jobs:
     env:
       RELEASE_TOOLS: ${{ matrix.distribution_policy == 'installer-v1' && '.' || './.agents-state/release-tooling' }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         with:
           ref: ${{ matrix.revision }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         if: matrix.distribution_policy != 'installer-v1'
         with:
           ref: ${{ needs.prepare.outputs.tooling_revision }}
@@ -364,7 +364,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.ci_revision }}
           fetch-depth: 0
@@ -395,12 +395,12 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.tooling_revision }}
           path: .agents-state/release-tooling

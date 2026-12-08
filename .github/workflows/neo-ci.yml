@@ -25,7 +25,7 @@ jobs:
       package: ${{ steps.detect.outputs.package }}
       rust_deps: ${{ steps.detect.outputs.rust_deps }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -109,7 +109,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
         with:
           extra-conf: |
@@ -154,7 +154,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
         with:
           extra-conf: |
@@ -185,7 +185,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
         with:
           extra-conf: |
@@ -210,7 +210,7 @@ jobs:
     env:
       REHEARSAL_TARGET: x86_64-unknown-linux-gnu
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -359,7 +359,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
