@@ -246,7 +246,7 @@ jobs:
         run: |
           mkdir -p "$CABAL_DIR/store"
           find "$CABAL_DIR/store" -name '*.conf' -print | sort > "$RUNNER_TEMP/restored-cabal-units"
-      - uses: cachix/cachix-action@v17
+      - uses: cachix/cachix-action@v18
         if: >-
           github.event_name == 'push'
           && github.repository == 'neohaskell/NeoHaskell' && github.ref_protected
