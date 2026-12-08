@@ -82,7 +82,7 @@ jobs:
           ref: ${{ needs.prepare.outputs.tooling_revision }}
           path: .agents-state/release-tooling
           persist-credentials: false
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.4
         if: matrix.reuse != true
       - name: Freeze the starter at the merged release revision
         if: matrix.reuse != true
@@ -120,7 +120,7 @@ jobs:
           ref: ${{ needs.prepare.outputs.tooling_revision }}
           path: .agents-state/release-tooling
           persist-credentials: false
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.4
         if: matrix.reuse != true && matrix.target != 'x86_64-apple-darwin'
       # Nix 2.36 dropped Intel macOS support.
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
@@ -174,7 +174,7 @@ jobs:
           ref: ${{ needs.prepare.outputs.tooling_revision }}
           path: .agents-state/release-tooling
           persist-credentials: false
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.4
         if: matrix.reuse != true
         with:
           extra-conf: |
@@ -218,7 +218,7 @@ jobs:
           ref: ${{ matrix.revision }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+      - uses: DeterminateSystems/determinate-nix-action@v3.24.4
         with:
           extra-conf: |
             accept-flake-config = true
