@@ -12,6 +12,10 @@ Pull requests run the checks selected in [CI](../../.github/workflows/ci.yml). T
 
 ## Release verification
 
-Use the [release workflow](../../.github/workflows/release.yml) on main. Inspect the rehearsal artifacts before publishing. The native installer reads the candidate manifest, closures and build receipts. Its published registry digest must stay compatible with installed versions. The installer package owns those files and its fixture generator under `installer/release/`.
+For a read-only rehearsal, apply the `run-full-ci` label to a pull request in this repository targeting main. Wait for its CI gate to pass. Push that exact head to a branch under `release-rehearsal/`. The rehearsal checks the PR and CI source artifact, exercises the native platform matrix and uploads checksums.
+
+Dispatch the [release workflow](../../.github/workflows/release.yml) on main with the successful merge queue run ID. Inspect the rehearsal artifacts before publishing. The native installer reads the candidate manifest, closures and build receipts. Its published registry digest must stay compatible with installed versions. The installer package owns those files and its fixture generator under `installer/release/`.
+
+Before enabling the merge queue, configure the `ci-cache` environment for `gh-readonly-queue/main/*` branches and give it the `CI_CACHE_AUTH_TOKEN` environment secret with write access to the NeoHaskell cache. The queue checks signed substitution before its CI gate passes.
 
 Run `sh infra/cicd/pin-rotate.sh --dry-run VERSION` to preview retention. Review the oldest retained complete stable release and every proposed deletion. Run apply only after the operator approves the plan. A failed release retires no pins.

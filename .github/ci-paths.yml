@@ -1,3 +1,5 @@
+adr-index:
+  - 'docs/decisions/**'
 agent-tools:
   - '.agents/**'
 dialect:
@@ -27,6 +29,7 @@ package:
   - 'infra/cicd/smoke-consumer.sh'
 consumer:
   - '{core,integrations,neoctl}/**'
-  - 'neo/{starter/**,assets/templates/**}'
+  - 'neo/{Cargo.toml,Cargo.lock,build.rs,src/**,.cargo/**,flake.nix,flake.lock,lifecycle/**,starter/**,assets/templates/**,assets/ide/dist/**}'
+  - '.cargo/**'
   - 'flake.{nix,lock}'
   - 'infra/cicd/smoke-consumer.sh'

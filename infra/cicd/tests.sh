@@ -29,6 +29,7 @@ Applications can read the stored revision.
 NOTE
 commit compatible
 "$helpers/release-notes.sh" check neo-v0.20.3
+if RELEASE_PR_TITLE='feat!: change the loader' "$helpers/release-notes.sh" check neo-v0.20.3; then exit 1; fi
 cat > expected <<'MARKDOWN'
 ## 0.20.4
 
@@ -56,6 +57,7 @@ Update each loader to pass its revision and run the integration tests.
 ```
 NOTE
 commit breaking
+RELEASE_PR_BODY='BREAKING CHANGE: loaders require a revision' "$helpers/release-notes.sh" check neo-v0.20.3
 "$helpers/release-notes.sh" render neo-v0.20.3 > actual
 grep -qx '## 0.21.0' actual
 grep -qx '### Migration from 0.20.3' actual

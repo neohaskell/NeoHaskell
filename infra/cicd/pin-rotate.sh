@@ -2,7 +2,7 @@
 set -eu
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
-[ "$#" -ge 2 ] && [ "$#" -le 4 ] || fail "Usage: $0 --dry-run|--apply VERIFIED_VERSION|failed [PINS_JSON [RELEASES_JSON]]"
+case $# in 2|3|4) ;; *) fail "Usage: $0 --dry-run|--apply VERIFIED_VERSION|failed [PINS_JSON [RELEASES_JSON]]" ;; esac
 mode=$1
 current=$2
 case "$mode" in

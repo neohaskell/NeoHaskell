@@ -1,6 +1,8 @@
 name: Release
 
 on:
+  push:
+    branches: [release-rehearsal/**]
   workflow_dispatch:
     inputs:
       verified_run:
@@ -11,9 +13,6 @@ on:
         description: Publish publicly after the platform checks
         default: false
         type: boolean
-      rehearsal_version:
-        description: Optional version to test when no release fragment calls for publication
-        type: string
 
 permissions:
   contents: read
@@ -28,12 +27,16 @@ concurrency:
 
 jobs:
   prepare:
-    if: github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'neohaskell/NeoHaskell' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release-rehearsal/')))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
       source: ${{ steps.verified.outputs.source }}
       version: ${{ steps.notes.outputs.version }}
@@ -43,51 +46,84 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Check the merge queue run
+      - name: Select successful CI evidence
         id: queue
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.verified_run }}
         run: |
-          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
-            jq -er '
-              select(.path == ".github/workflows/ci.yml" and .event == "merge_group" and .conclusion == "success")
-              | .head_sha | select(test("^[0-9a-f]{40}$"))
-              | "source=" + .
-            ' >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            [[ "$GITHUB_REF" =~ ^refs/heads/release-rehearsal/[A-Za-z0-9._/-]+$ ]]
+            run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+              -f event=pull_request -f status=success -f head_sha="$GITHUB_SHA" -F per_page=20 |
+              jq -ec --arg sha "$GITHUB_SHA" --arg repository "$GITHUB_REPOSITORY" '
+                [.workflow_runs[] | select(.head_sha == $sha and .event == "pull_request" and .conclusion == "success"
+                   and (.head_repository.full_name | ascii_downcase) == ($repository | ascii_downcase))]
+                | max_by(.created_at) | select(. != null)')
+            jq -r '"id=" + (.id | tostring), "head_branch=" + .head_branch' <<< "$run" >> "$GITHUB_OUTPUT"
+          else
+            [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
+              jq -er '
+                select(.path == ".github/workflows/ci.yml" and .event == "merge_group" and .conclusion == "success")
+                | select(.head_sha | test("^[0-9a-f]{40}$"))
+                | "id=" + (.id | tostring), "queue_commit=" + .head_sha
+              ' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: verified-source
           path: verified-source
-          run-id: ${{ inputs.verified_run }}
+          run-id: ${{ steps.queue.outputs.id }}
           github-token: ${{ github.token }}
-      - name: Match the verified tree to the main commit
+      - name: Match the verified tree to the release checkout
         id: verified
         env:
-          SOURCE: ${{ steps.queue.outputs.source }}
+          GH_TOKEN: ${{ github.token }}
+          QUEUE_COMMIT: ${{ steps.queue.outputs.queue_commit }}
+          PR_HEAD_REF: ${{ steps.queue.outputs.head_branch }}
         run: |
-          test "$(cat verified-source/commit)" = "$SOURCE"
+          SOURCE=$(cat verified-source/commit)
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          test "$SOURCE" != "$GITHUB_SHA"
           test "$(cat verified-source/tree)" = "$(git rev-parse 'HEAD^{tree}')"
           test "$(git hash-object -t commit -w verified-source/commit-object)" = "$SOURCE"
           test "$(git rev-parse "${SOURCE}^{tree}")" = "$(cat verified-source/tree)"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$(cat verified-source/head)" = "$GITHUB_SHA"
+            pr=$(cat verified-source/pr-number)
+            [[ "$pr" =~ ^[0-9]+$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" |
+              jq -e --arg sha "$GITHUB_SHA" --arg repository "$GITHUB_REPOSITORY" --arg branch "$PR_HEAD_REF" '
+                .state == "open" and .base.ref == "main" and .head.ref == $branch and .head.sha == $sha
+                and (.head.repo.full_name | ascii_downcase) == ($repository | ascii_downcase)'
+            awk -v sha="$GITHUB_SHA" '
+              !NF {body=1} !body && $1=="parent" && $2==sha {found=1} END{exit !found}
+            ' verified-source/commit-object
+            printf 'Read-only rehearsal of PR #%s. CI tested merge commit %s with the same tree as the rehearsal checkout.\n' \
+              "$pr" "$SOURCE" >> "$GITHUB_STEP_SUMMARY"
+          else
+            test "$SOURCE" = "$QUEUE_COMMIT"
+          fi
           echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
       - name: Render release notes
         id: notes
-        env:
-          PUBLISH: ${{ inputs.publish }}
-          REHEARSAL_VERSION: ${{ inputs.rehearsal_version }}
         run: |
           sh infra/cicd/release-notes.sh render > release-notes.md
-          if [[ -n "$REHEARSAL_VERSION" ]]; then
-            [[ "$PUBLISH" == false && "$REHEARSAL_VERSION" =~ ^0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-            if [[ ! -s release-notes.md ]]; then
-              echo "version=$REHEARSAL_VERSION" >> "$GITHUB_OUTPUT"
-              printf '## %s\n\nRead-only release rehearsal.\n' "$REHEARSAL_VERSION" > release-notes.md
-            fi
+          if [[ "$GITHUB_EVENT_NAME" == push && ! -s release-notes.md ]]; then
+            base=$(git tag --merged HEAD --sort=-version:refname --list 'neo-v*' |
+              awk '/^neo-v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ && !found {print; found=1}')
+            [[ -n "$base" ]]
+            IFS=. read -r major minor patch <<< "${base#neo-v}"
+            version="$major.$minor.$((patch + 1))"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            printf '## %s\n\nRead-only release rehearsal.\n' "$version" > release-notes.md
           fi
       - uses: DeterminateSystems/determinate-nix-action@dc616ff0f765e3d16f5719801515cdfbddd37cd2 # v3.24.4
         if: steps.notes.outputs.version != ''
+      - name: Fetch the rehearsal revision through its branch
+        if: github.event_name == 'push' && steps.notes.outputs.version != ''
+        run: nix flake prefetch "git+https://github.com/neohaskell/neohaskell.git?ref=$GITHUB_REF&rev=$GITHUB_SHA"
       - name: Freeze the starter and release identity
         if: steps.notes.outputs.version != ''
         env:
@@ -149,6 +185,9 @@ jobs:
         with:
           name: neohaskell
           skipPush: true
+      - name: Fetch the rehearsal revision through its branch
+        if: github.event_name == 'push'
+        run: nix flake prefetch "git+https://github.com/neohaskell/neohaskell.git?ref=$GITHUB_REF&rev=$GITHUB_SHA"
       - name: Apply version and starter inputs to the build checkout
         run: python3 -B installer/release/assemble_candidate.py stage --inputs release-inputs
       - name: Build neo and neoctl as one Nix package pair
@@ -202,15 +241,20 @@ jobs:
       - name: Exercise the generated project
         env:
           NEO: ${{ steps.executable.outputs.path }}
-        run: sh infra/cicd/smoke-consumer.sh "$NEO" "$GITHUB_WORKSPACE" "$GITHUB_SHA"
+        run: |
+          EXPECTED_TOOLCHAIN=$(readlink "$RUNNER_TEMP/neo-pair/share/neohaskell/toolchain")
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            codesign --verify --strict "$EXPECTED_TOOLCHAIN/bin/haskell-language-server"
+          fi
+          EXPECTED_TOOLCHAIN="$EXPECTED_TOOLCHAIN" sh infra/cicd/smoke-consumer.sh "$NEO"
       - name: Select pinned OpenSSL for signed cache verification
-        if: inputs.publish
+        if: github.event_name == 'workflow_dispatch' && github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' && inputs.publish
         run: |
           openssl=$(nix build --accept-flake-config --no-link --print-out-paths ".#legacyPackages.$SYSTEM.openssl.bin")
           echo "RELEASE_OPENSSL=$openssl/bin/openssl" >> "$GITHUB_ENV"
       - name: Verify the installer and pair
         env:
-          CACHIX_AUTH_TOKEN: ${{ inputs.publish && secrets.CACHIX_AUTH_TOKEN || '' }}
+          CACHIX_AUTH_TOKEN: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' && inputs.publish && secrets.CACHIX_AUTH_TOKEN || '' }}
         run: |
           args=()
           if [[ -n "${RELEASE_OPENSSL:-}" ]]; then
@@ -232,7 +276,7 @@ jobs:
     timeout-minutes: 30
     env:
       SOURCE: ${{ needs.prepare.outputs.source }}
-      PUBLISH: ${{ inputs.publish }}
+      PUBLISH: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' && inputs.publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -280,7 +324,7 @@ jobs:
 
   publish:
     needs: [prepare, assemble]
-    if: inputs.publish
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' && inputs.publish
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

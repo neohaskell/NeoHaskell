@@ -27,6 +27,7 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
+      adr-index: ${{ steps.paths.outputs.adr-index }}
       agent-tools: ${{ steps.paths.outputs.agent-tools }}
       dialect: ${{ steps.paths.outputs.dialect }}
       framework: ${{ steps.select.outputs.full == 'true' && steps.paths.outputs.framework == 'true' }}
@@ -34,6 +35,7 @@ jobs:
       consumer: ${{ steps.paths.outputs.consumer }}
       publish-cache: ${{ steps.select.outputs.publish == 'true' && (steps.paths.outputs.framework == 'true' || steps.paths.outputs.package == 'true') }}
       trusted-queue: ${{ steps.select.outputs.publish }}
+      source-evidence: ${{ steps.select.outputs.evidence }}
       ide: ${{ steps.paths.outputs.ide }}
       installer: ${{ steps.paths.outputs.installer }}
       rust: ${{ steps.select.outputs.full == 'true' && steps.paths.outputs.rust == 'true' }}
@@ -52,8 +54,14 @@ jobs:
           TRUSTED_QUEUE: >-
             ${{ github.event_name == 'merge_group' && github.repository == 'neohaskell/NeoHaskell' &&
                 github.event.merge_group.base_ref == 'refs/heads/main' && startsWith(github.ref, 'refs/heads/gh-readonly-queue/main/') }}
+          REHEARSAL_PR: >-
+            ${{ github.event_name == 'pull_request' && github.repository == 'neohaskell/NeoHaskell' &&
+                github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' &&
+                contains(github.event.pull_request.labels.*.name, 'run-full-ci') }}
         run: |
-          printf 'full=%s\npublish=%s\n' "$FULL" "$TRUSTED_QUEUE" >> "$GITHUB_OUTPUT"
+          evidence=false
+          if [[ "$TRUSTED_QUEUE" == true || "$REHEARSAL_PR" == true ]]; then evidence=true; fi
+          printf 'full=%s\npublish=%s\nevidence=%s\n' "$FULL" "$TRUSTED_QUEUE" "$evidence" >> "$GITHUB_OUTPUT"
 
   secrets:
     runs-on: ubuntu-latest
@@ -80,7 +88,6 @@ jobs:
           GITLEAKS_ENABLE_COMMENTS: false
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
           GITLEAKS_ENABLE_SUMMARY: false
-          BASE_REF: ${{ github.event.pull_request.base.sha }}
       - name: Scan secrets with the pinned CLI
         if: steps.license.outputs.available != 'true'
         env:
@@ -92,9 +99,10 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts="$BASE_SHA..$GITHUB_SHA"
       - name: Scan the checked-out tree for secrets
-        if: steps.license.outputs.available != 'true'
         run: |
-          "$RUNNER_TEMP/gitleaks" dir . --redact --no-banner
+          scanner=gitleaks
+          if [[ -x "$RUNNER_TEMP/gitleaks" ]]; then scanner="$RUNNER_TEMP/gitleaks"; fi
+          "$scanner" dir . --redact --no-banner
 
   release-fragments:
     runs-on: ubuntu-latest
@@ -107,7 +115,10 @@ jobs:
       - name: Validate release fragments
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          RELEASE_PR_TITLE: ${{ github.event.pull_request.title }}
+          RELEASE_PR_BODY: ${{ github.event.pull_request.body }}
         run: sh infra/cicd/release-notes.sh check "$BASE_SHA"
+      - run: sh infra/cicd/tests.sh
 
   dialect:
     needs: changes
@@ -152,7 +163,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd 'pg_isready -h 127.0.0.1 -U neohaskell'
+          --health-cmd "pg_isready -h 127.0.0.1 -U neohaskell"
           --health-interval 2s
           --health-timeout 5s
           --health-retries 15
@@ -180,7 +191,7 @@ jobs:
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          nix develop .#ci --profile "$RUNNER_TEMP/ci-profile" --command true
+          nix develop .#ci --no-update-lock-file --profile "$RUNNER_TEMP/ci-profile" --command true
           ffmpeg=$(nix build --no-link --print-out-paths '.#.legacyPackages.x86_64-linux.ffmpeg-headless^bin')
           echo "$ffmpeg/bin" >> "$GITHUB_PATH"
           file_upload_db="nh_file_upload_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
@@ -297,21 +308,21 @@ jobs:
       - *cachix
       - name: Test the Rust workspace and generated project defaults
         run: |
-          nix develop ./neo --command cargo test --manifest-path neo/Cargo.toml --locked --workspace --lib --bins
-          nix develop ./neo --command cargo test --manifest-path neo/Cargo.toml --locked --test integration_tests generate_
+          nix develop ./neo --no-update-lock-file --command cargo test --manifest-path neo/Cargo.toml --locked --workspace --lib --bins
+          nix develop ./neo --no-update-lock-file --command cargo test --manifest-path neo/Cargo.toml --locked --test integration_tests generate_
       - name: Test installer behavior and native terminals
         run: |
           python3 neo/lifecycle/scripts/test_bootstraps.py
-          nix develop ./neo --command cargo test --manifest-path neo/Cargo.toml --locked -p neo-lifecycle --tests
-          nix develop ./neo --command cargo test --manifest-path neo/Cargo.toml --locked -p neo-lifecycle --tests \
+          nix develop ./neo --no-update-lock-file --command cargo test --manifest-path neo/Cargo.toml --locked -p neo-lifecycle --tests
+          nix develop ./neo --no-update-lock-file --command cargo test --manifest-path neo/Cargo.toml --locked -p neo-lifecycle --tests \
             --no-run --message-format=json > "$RUNNER_TEMP/installer-artifacts.jsonl"
           python3 neo/lifecycle/tests/test_native_terminal.py --cargo-artifacts "$RUNNER_TEMP/installer-artifacts.jsonl"
       - name: Check Rust formatting
         continue-on-error: true
-        run: nix develop ./neo --command cargo fmt --manifest-path neo/Cargo.toml --check
+        run: nix develop ./neo --no-update-lock-file --command cargo fmt --manifest-path neo/Cargo.toml --check
       - name: Check Rust lint
         continue-on-error: true
-        run: nix develop ./neo --command cargo clippy --manifest-path neo/Cargo.toml --locked
+        run: nix develop ./neo --no-update-lock-file --command cargo clippy --manifest-path neo/Cargo.toml --locked
 
   package:
     needs: changes
@@ -327,10 +338,10 @@ jobs:
       - *cachix
       - name: Build and verify the Nix CLI package
         run: |
-          nix build .#neo --out-link "$RUNNER_TEMP/neo" --print-build-logs
+          nix build .#neo --no-update-lock-file --out-link "$RUNNER_TEMP/neo" --print-build-logs
           "$RUNNER_TEMP/neo/bin/neo" --version
           "$RUNNER_TEMP/neo/bin/neo" --help
-          nix run .#neo -- --version
+          nix run .#neo --no-update-lock-file -- --version
       - name: Exercise a generated project at the tested revision
         if: needs.changes.outputs.consumer == 'true'
         run: |
@@ -345,7 +356,7 @@ jobs:
         if: needs.changes.outputs.trusted-queue == 'true'
         run: |
           nix path-info "$RUNNER_TEMP/neo" > "$RUNNER_TEMP/verified-roots"
-          nix build .#neo.rustDeps --no-link --print-out-paths >> "$RUNNER_TEMP/verified-roots"
+          nix build .#neo.rustDeps --no-update-lock-file --no-link --print-out-paths >> "$RUNNER_TEMP/verified-roots"
       - *stage-cache
       - *upload-cache
 
@@ -366,7 +377,9 @@ jobs:
           cache-dependency-path: neo/assets/ide/package-lock.json
       - name: Build and compare the embedded bundle
         run: |
-          npm ci && npm run build -- --outDir "$RUNNER_TEMP/ide-dist" && diff -ru dist "$RUNNER_TEMP/ide-dist"
+          npm ci && npm run build -- --outDir "$RUNNER_TEMP/ide-dist" &&
+            test -z "$(find dist "$RUNNER_TEMP/ide-dist" -type l -print -quit)" &&
+            diff -ru dist "$RUNNER_TEMP/ide-dist"
       - name: Run frontend tests
         continue-on-error: true
         run: ./node_modules/.bin/vitest run
@@ -382,6 +395,51 @@ jobs:
     steps:
       - *checkout
       - run: python3 installer/verification/verify.py self-test
+      - run: PYTHONPATH=installer/release python3 -B -m unittest discover -s installer/release/fixtures
+
+  adr-index:
+    needs: changes
+    if: needs.changes.outputs.adr-index == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - name: Validate decision links and statuses
+        working-directory: docs/decisions
+        run: |
+          awk -F '|' '
+            function fail(message) { print message > "/dev/stderr"; failed = 1 }
+            function status(text, count, words, i) {
+              count = split(tolower(text), words, /[^a-z]+/)
+              for (i = 1; i <= count; i++) {
+                if (words[i] ~ /^(implemented|done)$/) return "accepted"
+                if (words[i] ~ /^(accepted|proposed|deprecated|superseded|rejected|historical)$/) return words[i]
+              }
+              return ""
+            }
+            FILENAME == "README.md" {
+              if ($2 !~ /^[[:space:]]*\[[0-9][0-9][0-9][0-9]\]\(/) next
+              number = substr($2, index($2, "[") + 1, 4)
+              name = $2; sub(/.*\]\(/, "", name); sub(/\).*/, "", name)
+              if (number in index_links) fail("Duplicate index row for ADR " number)
+              index_links[number] = name; index_status[number] = status($(NF - 1)); next
+            }
+            FNR == 1 {
+              number = substr(FILENAME, 1, 4)
+              if (number in decisions) fail("Duplicate ADR number " number)
+              decisions[number] = FILENAME; in_status = 0
+            }
+            tolower($0) ~ /^[[:space:]]*#+[[:space:]]*status([[:space:]]|$)/ { in_status = 1; next }
+            in_status && NF > 0 && $0 !~ /^[[:space:]]*$/ { declared[number] = status($0); in_status = 0 }
+            END {
+              for (number in decisions) {
+                if (index_links[number] != decisions[number]) fail("Incorrect index link for " decisions[number])
+                if (!declared[number] || index_status[number] != declared[number]) fail("Incorrect index status for " decisions[number])
+              }
+              for (number in index_links) if (!(number in decisions)) fail("Missing file for ADR " number)
+              exit failed
+            }
+          ' README.md [0-9][0-9][0-9][0-9]-*.md
 
   agent-tools:
     needs: changes
@@ -396,7 +454,6 @@ jobs:
           package-manager-cache: false
       - run: python3 .agents/skills/validate-skills/scripts/check.py --repo .
       - run: python3 .agents/skills/worktree-cleanup/scripts/test_worktree_audit.py
-      - run: python3 .agents/skills/technical-writing/scripts/adr-index-check.py
       - run: node --test .agents/skills/multi-phase-plan/scripts/check-plan.test.mjs
       - name: Test the orchestrator
         working-directory: .agents/skills/orchestrate/scripts
@@ -454,7 +511,7 @@ jobs:
   verify:
     name: Verify selected jobs
     if: always()
-    needs: [changes, secrets, release-fragments, dialect, framework, rust, package, ide, installer, agent-tools]
+    needs: [changes, secrets, release-fragments, dialect, framework, rust, package, ide, installer, adr-index, agent-tools]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -493,19 +550,26 @@ jobs:
             *) echo "::error::Cache selected=$CACHE_SELECTED, result=$CACHE_PUBLICATION"; exit 1 ;;
           esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ github.event_name == 'merge_group' && github.repository == 'neohaskell/NeoHaskell' && github.event.merge_group.base_ref == 'refs/heads/main' }}
+        if: needs.changes.outputs.source-evidence == 'true'
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Record the verified commit and tree
-        if: ${{ github.event_name == 'merge_group' && github.repository == 'neohaskell/NeoHaskell' && github.event.merge_group.base_ref == 'refs/heads/main' }}
+        if: needs.changes.outputs.source-evidence == 'true'
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           mkdir -p "$RUNNER_TEMP/verified-source"
           git rev-parse HEAD > "$RUNNER_TEMP/verified-source/commit"
           git cat-file commit HEAD > "$RUNNER_TEMP/verified-source/commit-object"
           git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/verified-source/tree"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            printf '%s\n' "$PR_HEAD" > "$RUNNER_TEMP/verified-source/head"
+            printf '%s\n' "$PR_NUMBER" > "$RUNNER_TEMP/verified-source/pr-number"
+          fi
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        if: ${{ github.event_name == 'merge_group' && github.repository == 'neohaskell/NeoHaskell' && github.event.merge_group.base_ref == 'refs/heads/main' }}
+        if: needs.changes.outputs.source-evidence == 'true'
         with:
           name: verified-source
           path: ${{ runner.temp }}/verified-source/

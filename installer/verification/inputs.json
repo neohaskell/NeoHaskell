@@ -133,6 +133,17 @@
         "projected_dependencies": {
           "nix/hix.nix": "fabe9af2447fca16c221a18a6b389b04d0996726877167ce0393bcd8b9dae309"
         }
+      },
+      {
+        "projection_sha256": "1347d9843f073b7abe1ab43f421ef3b3c20cf7a536fe0d1aea254c311766a90d",
+        "dependencies": {
+          "nix/neo-package.nix": "f50491179280275a853b88e270551ecbbabcbf05a47d48c3b2e66199b5f55f20",
+          "flake.lock": "55a29b37c73143da7a3b23446737804360d9d177039dc4e7d813472e06d72fa0",
+          "neo/starter/nix/framework-package-source.nix": "e3a27d31736212b0da77bc10054ac0efe6f7ae5d421d284f8d425b91cc3c57c9"
+        },
+        "projected_dependencies": {
+          "nix/hix.nix": "fabe9af2447fca16c221a18a6b389b04d0996726877167ce0393bcd8b9dae309"
+        }
       }
     ]
   },
