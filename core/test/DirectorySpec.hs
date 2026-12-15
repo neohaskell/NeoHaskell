@@ -9,6 +9,7 @@ import Channel (Channel)
 import Channel qualified
 import Data.Bits qualified as Bits
 import Directory qualified
+import File qualified
 import Maybe (Maybe (..))
 import "nhcore" Path qualified
 import Prelude qualified as GhcPrelude
@@ -27,6 +28,94 @@ import Var qualified
 
 spec :: Spec Unit
 spec = do
+  describe "copy" do
+    it "copies nested files and omits empty directories" \_ -> do
+      Directory.withTemporaryFolder toText \folder -> do
+        let source = folder |> Path.append "source"
+        let destination = folder |> Path.append "new/destination"
+        Directory.createIfMissing (source |> Path.append "nested/deeper") |> Task.mapError toText
+        Directory.create (source |> Path.append "empty") |> Task.mapError toText
+        File.writeText (source |> Path.append "root.txt") "root" |> Task.mapError toText
+        File.writeText (source |> Path.append "nested/deeper/file.txt") "nested" |> Task.mapError toText
+
+        Directory.copy source destination |> Task.mapError toText
+
+        rootContents <- File.readText (destination |> Path.append "root.txt") |> Task.mapError toText
+        nestedContents <- File.readText (destination |> Path.append "nested/deeper/file.txt") |> Task.mapError toText
+        emptyCopied <- folderExists (destination |> Path.append "empty")
+        rootContents |> shouldBe "root"
+        nestedContents |> shouldBe "nested"
+        emptyCopied |> shouldBe False
+
+    it "copies the contents of file and directory symlink targets" \_ -> do
+      Directory.withTemporaryFolder toText \folder -> do
+        let source = folder |> Path.append "source"
+        let target = folder |> Path.append "target"
+        let destination = folder |> Path.append "destination"
+        Directory.create source |> Task.mapError toText
+        Directory.create target |> Task.mapError toText
+        File.writeText (target |> Path.append "file.txt") "target contents" |> Task.mapError toText
+        let fileLink = source |> Path.append "file-link" |> Path.toLinkedList
+        let directoryLink = source |> Path.append "directory-link" |> Path.toLinkedList
+        GhcDirectory.createFileLink "../target/file.txt" fileLink |> Task.fromIO
+        GhcDirectory.createDirectoryLink "../target" directoryLink |> Task.fromIO
+
+        Directory.copy source destination |> Task.mapError toText
+
+        let copiedFile = destination |> Path.append "file-link"
+        let copiedDirectory = destination |> Path.append "directory-link"
+        fileContents <- File.readText copiedFile |> Task.mapError toText
+        directoryContents <- File.readText (copiedDirectory |> Path.append "file.txt") |> Task.mapError toText
+        fileIsLink <- GhcDirectory.pathIsSymbolicLink (Path.toLinkedList copiedFile) |> Task.fromIO
+        directoryIsLink <- GhcDirectory.pathIsSymbolicLink (Path.toLinkedList copiedDirectory) |> Task.fromIO
+        fileContents |> shouldBe "target contents"
+        directoryContents |> shouldBe "target contents"
+        fileIsLink |> shouldBe False
+        directoryIsLink |> shouldBe False
+
+    it "replaces destination files and symlinks with private copies" \_ -> do
+      Directory.withTemporaryFolder toText \folder -> do
+        let source = folder |> Path.append "source"
+        let destination = folder |> Path.append "destination"
+        let readOnlySource = source |> Path.append "read-only"
+        let executableSource = source |> Path.append "executable"
+        let readOnlyCopy = destination |> Path.append "read-only"
+        let executableCopy = destination |> Path.append "executable"
+        let linkTarget = folder |> Path.append "keep"
+        Directory.create source |> Task.mapError toText
+        Directory.create destination |> Task.mapError toText
+        File.writeText readOnlySource "read only" |> Task.mapError toText
+        File.writeText executableSource "executable" |> Task.mapError toText
+        File.writeText readOnlyCopy "old" |> Task.mapError toText
+        File.writeText linkTarget "keep this content" |> Task.mapError toText
+        GhcDirectory.createFileLink "../keep" (Path.toLinkedList executableCopy) |> Task.fromIO
+        PosixFiles.setFileMode (Path.toLinkedList readOnlySource) 0o400 |> Task.fromIO
+        PosixFiles.setFileMode (Path.toLinkedList executableSource) 0o700 |> Task.fromIO
+
+        Directory.copy source destination |> Task.mapError toText
+
+        readOnlyContents <- File.readText readOnlyCopy |> Task.mapError toText
+        executableContents <- File.readText executableCopy |> Task.mapError toText
+        linkTargetContents <- File.readText linkTarget |> Task.mapError toText
+        destinationIsLink <- GhcDirectory.pathIsSymbolicLink (Path.toLinkedList executableCopy) |> Task.fromIO
+        readOnlyContents |> shouldBe "read only"
+        executableContents |> shouldBe "executable"
+        linkTargetContents |> shouldBe "keep this content"
+        destinationIsLink |> shouldBe False
+        assertPrivateFileMode readOnlyCopy
+        assertPrivateFileMode executableCopy
+
+    it "reports a missing source as NotWritable without creating the destination" \_ -> do
+      Directory.withTemporaryFolder toText \folder -> do
+        let source = folder |> Path.append "missing"
+        let destination = folder |> Path.append "destination"
+        outcome <- Directory.copy source destination |> Task.asResult
+        case outcome of
+          Err Directory.NotWritable -> Task.yield unit
+          Err err -> Test.fail [fmt|expected NotWritable, got #{toText err}|]
+          Ok _ -> Test.fail "expected a missing source error"
+        assertRemoved destination
+
   describe "withTemporaryFolder" do
     it "creates a private folder and removes it after success" \_ -> do
       folder <- Directory.withTemporaryFolder toText \folder -> do
@@ -106,6 +195,16 @@ spec = do
           secondExists <- folderExists second
           firstExists |> shouldBe True
           secondExists |> shouldBe True
+
+
+assertPrivateFileMode :: Path.Path -> Task Text Unit
+assertPrivateFileMode path = do
+  mode <-
+    PosixFiles.getFileStatus (Path.toLinkedList path)
+      |> GhcPrelude.fmap PosixFiles.fileMode
+      |> Task.fromIO
+  (mode Bits..&. 0o777) |> shouldBe 0o600
+
 
 folderExists :: Path.Path -> Task err Bool
 folderExists folder =

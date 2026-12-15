@@ -21,7 +21,6 @@ common common_cfg
     -threaded
 
   build-depends:
-    Cabal,
     QuickCheck,
     aeson,
     async,
@@ -51,7 +50,7 @@ common common_cfg
     stm,
     stm-containers,
     list-t,
-    hasql,
+    hasql < 1.10,
     hasql-notifications,
     hasql-pool >= 1.3 && < 1.4,
     hasql-th,
@@ -60,12 +59,11 @@ common common_cfg
     http-client-tls,
     http-conduit,
     http-types,
-    large-anon,
     monad-loops,
     network,
     network-uri,
     openapi3,
-    opt-env-conf >= 0.9.0.0 && < 0.14,
+    opt-env-conf >= 0.9.0.0 && < 0.11,
     optparse-applicative,
     path,
     pretty-simple,
@@ -129,6 +127,7 @@ library
   import: common_cfg
   build-depends:
     mtl,
+    primitive,
   exposed-modules:
     Accumulator
     Appendable
@@ -485,6 +484,7 @@ test-suite nhcore-test
     CryptoSpec
     ErasableSpec
     Command.FromSchemaSpec
+    Core.RecordSpec
     Integration.CommandSpec
     Integration.ContextSpec
     Integration.DispatcherSpec
@@ -544,6 +544,7 @@ test-suite nhcore-test
     Schema.JsonSchemaSpec
     SetSpec
     StreamSpec
+    SubprocessSpec
     TaskSpec
     Test.AppSpec.AppSpecSpec
     Test.AppSpec.VerifySpec
@@ -834,6 +835,7 @@ test-suite nhcore-test-core
     Config.RuntimeSafetySpec
     Config.SecretSpec
     Config.THSpec
+    Core.RecordSpec
     BytesSpec
     CryptoSpec
     ErasableSpec

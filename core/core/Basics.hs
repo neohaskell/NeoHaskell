@@ -114,6 +114,7 @@ module Basics (
   Prelude.pure,
 
   -- * Reexported for syntax utility
+  type (~),
   fromInteger,
   fromIntegral,
   (<*>),
@@ -145,6 +146,7 @@ import Data.String (IsString (..))
 import Data.String.Interpolate qualified as StringInterpolate
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Type.Equality (type (~))
 import Data.Void qualified (Void, absurd)
 import GHC.Base qualified as GHCBase
 import GHC.Generics qualified

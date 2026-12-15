@@ -14,8 +14,6 @@ import Array (Array)
 import Array qualified
 import Basics
 import Console qualified
-import Distribution.Simple.Utils qualified as Cabal
-import Distribution.Verbosity qualified as CabalVerbosity
 import Maybe qualified
 import Path (Path)
 import Path qualified
@@ -26,6 +24,7 @@ import System.FilePath qualified
 import System.IO.Error qualified as IOError
 import System.Posix.Directory qualified as PosixDirectory
 import System.Posix.Files qualified as PosixFiles
+import System.Posix.Temp qualified as PosixTemp
 import Task (Task)
 import Task qualified
 import Text (Text)
@@ -77,11 +76,7 @@ copy src dest = do
   let srcP = Path.toText src
   let destP = Path.toText dest
   log [fmt|[[Directory.copy] Attempting to copy #{srcP} to #{destP}|]
-  let copyFileAction =
-        dest
-          |> Path.toLinkedList
-          |> Cabal.copyDirectoryRecursive CabalVerbosity.silent (Path.toLinkedList src)
-  result <- copyFileAction |> Task.fromFailableIO @IOError.IOError |> Task.asResult
+  result <- copyContents (Path.toLinkedList src) (Path.toLinkedList dest) |> Task.asResult
   case result of
     Result.Err err -> do
       log [fmt|[Directory.copy] Failed to copy #{srcP} to #{destP}: #{show err}|]
@@ -89,6 +84,34 @@ copy src dest = do
     Result.Ok _ -> do
       log [fmt|[Directory.copy] Copied #{srcP} to #{destP}|]
       Task.yield unit
+
+
+copyContents :: System.FilePath.FilePath -> System.FilePath.FilePath -> Task IOError.IOError Unit
+copyContents source destination = do
+  entries <- System.Directory.listDirectory source |> Task.fromFailableIO @IOError.IOError
+  entries |> Array.fromLinkedList |> Task.forEach \entry -> do
+    let sourceEntry = System.FilePath.combine source entry
+    let destinationEntry = System.FilePath.combine destination entry
+    isDirectory <- System.Directory.doesDirectoryExist sourceEntry |> Task.fromFailableIO @IOError.IOError
+    if isDirectory
+      then copyContents sourceEntry destinationEntry
+      else copyFileContents sourceEntry destinationEntry
+
+
+copyFileContents :: System.FilePath.FilePath -> System.FilePath.FilePath -> Task IOError.IOError Unit
+copyFileContents source destination = do
+  let destinationFolder = System.FilePath.takeDirectory destination
+  System.Directory.createDirectoryIfMissing True destinationFolder |> Task.fromFailableIO @IOError.IOError
+  Task.withCancellationDeferred \restore -> do
+    let temporaryPrefix = System.FilePath.combine destinationFolder ".copy-"
+    temporaryFolder <- PosixTemp.mkdtemp temporaryPrefix |> Task.fromFailableIO @IOError.IOError
+    let cleanup = System.Directory.removePathForcibly temporaryFolder |> Task.fromFailableIO @IOError.IOError
+    Task.finally cleanup do
+      let temporaryFile = System.FilePath.combine temporaryFolder "file"
+      let fileMode = PosixFiles.unionFileModes PosixFiles.ownerReadMode PosixFiles.ownerWriteMode
+      restore (System.Directory.copyFile source temporaryFile |> Task.fromFailableIO @IOError.IOError)
+      PosixFiles.setFileMode temporaryFile fileMode |> Task.fromFailableIO @IOError.IOError
+      System.Directory.renameFile temporaryFile destination |> Task.fromFailableIO @IOError.IOError
 
 
 walk :: Path -> Task Error (Array Path)

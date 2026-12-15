@@ -121,7 +121,6 @@ import Language.Haskell.TH.Quote (QuasiQuoter (..))
 import Map qualified
 import Maybe (Maybe (..))
 import OptEnvConf (HasParser)
-import Record qualified
 import Result (Result (..))
 import Schema qualified
 import Service.Application (Application)
@@ -444,7 +443,7 @@ withQueryObjectStore config = Writer.tell [ModelConfiguration (Application.withQ
 
 withTransport ::
   forall transport transportName.
-  (Transport transport, transportName ~ NameOf transport, Record.KnownHash transportName, GHC.KnownSymbol transportName) =>
+  (Transport transport, transportName ~ NameOf transport, GHC.KnownSymbol transportName) =>
   transport -> EventModelAction
 withTransport transport = Writer.tell [ModelConfiguration (Application.withTransport transport)]
 

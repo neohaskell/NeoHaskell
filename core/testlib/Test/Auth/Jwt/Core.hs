@@ -328,7 +328,7 @@ buildBaseClaims sub iss iatTime expTime =
 -- Returns a Task error instead of crashing if signing fails.
 signWithES256 :: Jose.JWK -> JWT.ClaimsSet -> Task Text Text
 signWithES256 key claims = do
-  let header = Jose.newJWSHeader (JoseHeader.RequiredProtection, Jose.ES256)
+  let header = Jose.newJWSHeader (JoseHeader.getProtected, Jose.ES256)
   result <- Task.fromIO (JWT.runJOSE @JWT.JWTError (JWT.signClaims key header claims))
   case result of
     Prelude.Left err -> Task.throw [fmt|Failed to sign token: #{show err}|]
@@ -341,7 +341,7 @@ signWithES256 key claims = do
 -- Returns a Task error instead of crashing if signing fails.
 signWithRS256 :: Jose.JWK -> JWT.ClaimsSet -> Task Text Text
 signWithRS256 key claims = do
-  let header = Jose.newJWSHeader (JoseHeader.RequiredProtection, Jose.RS256)
+  let header = Jose.newJWSHeader (JoseHeader.getProtected, Jose.RS256)
   result <- Task.fromIO (JWT.runJOSE @JWT.JWTError (JWT.signClaims key header claims))
   case result of
     Prelude.Left err -> Task.throw [fmt|Failed to sign token: #{show err}|]
