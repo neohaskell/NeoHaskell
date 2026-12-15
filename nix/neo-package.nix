@@ -16,10 +16,8 @@
 #   tree is a committed part of the source (see `neo/assets/ide/.gitignore`).
 #   This derivation therefore compiles the frontend that ships in the binary
 #   from the committed `dist/`. To keep that from silently going stale, the
-#   committed bundle is proven against a from-lockfile rebuild by
-#   `./dev neo-dist-check` (run in `ci.yml` and locally) and the frontend is
-#   rebuilt + diffed on every IDE-touching PR. The Nix build stays offline; the
-#   freshness proof lives in the CI/`./dev` contract, not in an unverified blob.
+#   IDE job in `ci.yml` rebuilds it from the npm lockfile and compares every
+#   shipped file on IDE changes.
 #
 # Embedded starter (rust-embed) contract:
 #   `src/network.rs` embeds `neo/starter/` at compile time so `neo new` scaffolds

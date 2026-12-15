@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
 import re
+import sys
 
 
 NAME = r"(?:[A-Z][\w']*\.)*[A-Za-z_][\w']*"
@@ -22,6 +26,11 @@ PROVIDERS = {
 CONVERSIONS = {
     ("core/core/Text.hs", "Text", "fromLinkedList"),
     ("core/system/Path.hs", "Path", "fromLinkedList"),
+}
+MANDATORY_HINTS = {
+    "NeoHaskell: use Task.mapError",
+    "NeoHaskell: use Task.unless for yielded unit",
+    "NeoHaskell: use Task.when for yielded unit",
 }
 
 
@@ -206,8 +215,7 @@ def bad_input(tokens, names):
     return bad_input(parts[-1], names)
 
 
-def signature_violations(source, path):
-    names = SourceNames(code_source(source, path))
+def signature_violations(names, path):
     lines = names.masked.splitlines()
     declaration = r"(?:[a-z_][\w']*|\([!#$%&*+./<=>?@\\^|~:-]+\))"
     pattern = re.compile(r"^(" + declaration + r"(?:\s*,\s*" + declaration + r")*)\s*::([^\n]*)", re.MULTILINE)
@@ -228,7 +236,7 @@ def signature_violations(source, path):
 
 
 def candidate_rule(idea, names):
-    if idea["hint"] == "NeoHaskell candidate: Boolean case":
+    if idea["hint"] in {"NeoHaskell candidate: Boolean case", "Use if"}:
         arms = re.findall(r"(?m)^  (" + NAME + r")\s*->", idea["from"])
         if len(arms) == 2 and {arm.rsplit(".", 1)[-1] for arm in arms} == {"True", "False"}:
             if all(names.resolves(arm, arm.rsplit(".", 1)[-1]) for arm in arms):
@@ -240,3 +248,49 @@ def candidate_rule(idea, names):
             return "NeoHaskell: fmt already produces Text"
         return None
     return idea["hint"]
+
+
+def violations(scratch):
+    checked = scratch / "checked"
+    if not checked.exists():
+        return
+    sources = {}
+    for raw_path in checked.read_bytes().split(b"\0"):
+        if raw_path:
+            path = Path(os.fsdecode(raw_path))
+            sources[path] = SourceNames(code_source(path.read_text(encoding="utf-8"), path))
+
+    for profile in sorted(scratch.glob("profile-*")):
+        ideas = json.loads((profile / "ideas.json").read_text(encoding="utf-8"))
+        if not isinstance(ideas, list):
+            raise ValueError("HLint did not return a finding list.")
+        if not ideas and (profile / "status").read_text(encoding="utf-8").strip() == "1":
+            raise ValueError("HLint failed without findings.")
+        for idea in ideas:
+            path = Path(idea["file"])
+            if path.is_absolute():
+                path = path.relative_to(profile / "modules")
+            if idea["hint"].startswith("Parse error"):
+                raise ValueError(f"{path}:{idea['startLine']}:{idea['startColumn']}: {idea['hint']}\n{idea['from']}")
+            hint = candidate_rule(idea, sources[path])
+            if hint is None:
+                continue
+            ownership = any(note.startswith("NeoHaskell ownership.") for note in idea["note"])
+            mandatory = ownership or hint != idea["hint"] or hint in MANDATORY_HINTS
+            if idea["severity"] != "Ignore" or mandatory:
+                yield f"{path}:{idea['startLine']}:{idea['startColumn']}: {hint}\n{idea['from']}"
+
+    for path, names in sources.items():
+        for declaration, line, signature in signature_violations(names, path.as_posix()):
+            yield f"{path}:{line}: NeoHaskell: use Text parameters\n{declaration} :: {signature}"
+
+
+if __name__ == "__main__":
+    try:
+        findings = list(violations(Path(sys.argv[1])))
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"Cannot read HLint source policy input: {error}", file=sys.stderr)
+        sys.exit(2)
+    if findings:
+        print("\n".join(findings))
+        sys.exit(1)

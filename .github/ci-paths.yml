@@ -5,11 +5,15 @@ agent-tools:
 ci-implementation:
   - '.github/ci-paths.yml'
   - '.github/workflows/ci.yml'
+  - '.hlint/{cabal_extensions,source_rules}.py'
   - 'infra/cicd/lint-dialect.sh'
 dialect:
-  - '{core,integrations,testbed,neoctl,neo/starter}/**/*.{hs,lhs,cabal}'
+  - '*.{hs,lhs,cabal}'
+  - '!(.agents|.github)/**/*.{hs,lhs,cabal}'
+  - '{.agents,.github}[^/]*/**/*.{hs,lhs,cabal}'
   - 'neo/assets/templates/project.cabal.j2'
   - '.hlint.yaml'
+  - '.hlint/**'
   - 'infra/cicd/lint-dialect.sh'
 framework:
   - '{core,integrations,testbed}/**/!(*.md|*.mdx)'
@@ -33,6 +37,7 @@ package:
   - 'infra/cicd/smoke-consumer.sh'
 consumer:
   - '{core,integrations,neoctl}/**/!(*.md|*.mdx)'
+  - 'nix/neo-package.nix'
   - 'neo/{Cargo.toml,Cargo.lock,build.rs,src/**,.cargo/**,flake.nix,flake.lock,lifecycle/**,starter/**,assets/templates/**,assets/ide/dist/**}'
   - '.cargo/**'
   - 'flake.{nix,lock}'

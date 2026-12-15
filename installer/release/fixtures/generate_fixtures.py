@@ -47,9 +47,7 @@ class CandidateFixtureCorpus:
 
 
 def temporary_corpus_directory(prefix="candidate-corpus-"):
-    state = ROOT / ".agents-state/neohaskell-release"
-    state.mkdir(parents=True, exist_ok=True)
-    return tempfile.TemporaryDirectory(prefix=prefix, dir=state)
+    return tempfile.TemporaryDirectory(prefix=prefix, dir=Path(tempfile.gettempdir()).resolve())
 
 
 def _sri(data):

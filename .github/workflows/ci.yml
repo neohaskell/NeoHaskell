@@ -106,6 +106,16 @@ jobs:
           scanner=gitleaks
           if [[ -x "$RUNNER_TEMP/gitleaks" ]]; then scanner="$RUNNER_TEMP/gitleaks"; fi
           "$scanner" dir . --redact --no-banner
+      - name: Reject agent workspace paths in source
+        run: |
+          status=0
+          git grep -nF '.agents-state' -- '*.hs' '*.lhs' '*.py' '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs' \
+            '*.sh' '*.bash' '*.c' '*.h' '*.rs' '*.go' ':(top,exclude).agents' ':(top,exclude).github' || status=$?
+          if [[ "$status" == 0 ]]; then
+            echo "::error::Tracked source references an agent workspace."
+            exit 1
+          fi
+          [[ "$status" == 1 ]] || exit "$status"
 
   release-fragments:
     runs-on: ubuntu-latest
@@ -141,6 +151,7 @@ jobs:
           tar -xzf hlint.tar.gz
           echo "$RUNNER_TEMP/hlint-3.10" >> "$GITHUB_PATH"
       - run: sh infra/cicd/lint-dialect.sh
+      - run: python3 -B .hlint/tests.py
 
   framework:
     needs: changes
