@@ -2,7 +2,7 @@
 group: platform
 component: Framework
 impact: compatible
-category: Changed
+category: Improved
 ---
 
 ## Summary
