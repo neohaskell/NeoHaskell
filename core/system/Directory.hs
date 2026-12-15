@@ -14,6 +14,13 @@ import Array (Array)
 import Array qualified
 import Basics
 import Console qualified
+import Control.Exception qualified as Exception
+import Control.Monad qualified as Monad
+import Data.ByteString qualified as ByteString
+import IO (IO)
+import IO qualified
+import LinkedList (LinkedList)
+import LinkedList qualified
 import Maybe qualified
 import Path (Path)
 import Path qualified
@@ -21,10 +28,10 @@ import Result qualified
 import System.Directory qualified
 import System.Directory.Recursive qualified as RecursiveDir
 import System.FilePath qualified
+import System.IO qualified as SystemIO
 import System.IO.Error qualified as IOError
 import System.Posix.Directory qualified as PosixDirectory
 import System.Posix.Files qualified as PosixFiles
-import System.Posix.Temp qualified as PosixTemp
 import Task (Task)
 import Task qualified
 import Text (Text)
@@ -45,6 +52,12 @@ data CreateOptions = CreateOptions
   { path :: Path
   }
   deriving (Show)
+
+
+data CopyFolder = CopyFolder
+  { relativePath :: System.FilePath.FilePath,
+    files :: LinkedList System.FilePath.FilePath
+  }
 
 
 create :: Path -> Task Error Unit
@@ -88,30 +101,68 @@ copy src dest = do
 
 copyContents :: System.FilePath.FilePath -> System.FilePath.FilePath -> Task IOError.IOError Unit
 copyContents source destination = do
-  entries <- System.Directory.listDirectory source |> Task.fromFailableIO @IOError.IOError
-  entries |> Array.fromLinkedList |> Task.forEach \entry -> do
-    let sourceEntry = System.FilePath.combine source entry
-    let destinationEntry = System.FilePath.combine destination entry
-    isDirectory <- System.Directory.doesDirectoryExist sourceEntry |> Task.fromFailableIO @IOError.IOError
-    if isDirectory
-      then copyContents sourceEntry destinationEntry
-      else copyFileContents sourceEntry destinationEntry
+  folders <- discoverCopyFolders source
+  Monad.forM_ folders \folder -> do
+    System.FilePath.combine destination folder.relativePath
+      |> System.FilePath.normalise
+      |> System.Directory.createDirectoryIfMissing True
+      |> Task.fromFailableIO @IOError.IOError
+  Monad.forM_ folders \folder -> do
+    let sourceFolder = System.FilePath.combine source folder.relativePath
+    let destinationFolder = System.FilePath.combine destination folder.relativePath
+    Monad.forM_ folder.files \file -> do
+      let sourceFile = System.FilePath.combine sourceFolder file
+      let destinationFile = System.FilePath.combine destinationFolder file
+      copyFileContents sourceFile destinationFile
+
+
+discoverCopyFolders :: System.FilePath.FilePath -> Task IOError.IOError (LinkedList CopyFolder)
+discoverCopyFolders source = do
+  let visitFolders pendingFolders discoveredFolders =
+        case pendingFolders of
+          [] -> Task.yield (LinkedList.reverse discoveredFolders)
+          folder : remainingFolders -> do
+            let sourceFolder = System.FilePath.combine source folder
+            entries <- System.Directory.listDirectory sourceFolder |> Task.fromFailableIO @IOError.IOError
+            let classifyEntry (foundFiles, foundFolders) entry = do
+                  let sourcePath = System.FilePath.combine sourceFolder entry
+                  isDirectory <- System.Directory.doesDirectoryExist sourcePath |> Task.fromFailableIO @IOError.IOError
+                  if isDirectory
+                    then Task.yield (foundFiles, System.FilePath.combine folder entry : foundFolders)
+                    else Task.yield (entry : foundFiles, foundFolders)
+            (files, subfolders) <- Monad.foldM classifyEntry ([], []) entries
+            let nextFolders = LinkedList.append (LinkedList.reverse subfolders) remainingFolders
+            let nextDiscovered =
+                  if LinkedList.isEmpty files
+                    then discoveredFolders
+                    else CopyFolder folder (LinkedList.reverse files) : discoveredFolders
+            visitFolders nextFolders nextDiscovered
+  visitFolders [""] []
 
 
 copyFileContents :: System.FilePath.FilePath -> System.FilePath.FilePath -> Task IOError.IOError Unit
 copyFileContents source destination = do
   let destinationFolder = System.FilePath.takeDirectory destination
-  System.Directory.createDirectoryIfMissing True destinationFolder |> Task.fromFailableIO @IOError.IOError
-  Task.withCancellationDeferred \restore -> do
-    let temporaryPrefix = System.FilePath.combine destinationFolder ".copy-"
-    temporaryFolder <- PosixTemp.mkdtemp temporaryPrefix |> Task.fromFailableIO @IOError.IOError
-    let cleanup = System.Directory.removePathForcibly temporaryFolder |> Task.fromFailableIO @IOError.IOError
-    Task.finally cleanup do
-      let temporaryFile = System.FilePath.combine temporaryFolder "file"
-      let fileMode = PosixFiles.unionFileModes PosixFiles.ownerReadMode PosixFiles.ownerWriteMode
-      restore (System.Directory.copyFile source temporaryFile |> Task.fromFailableIO @IOError.IOError)
-      PosixFiles.setFileMode temporaryFile fileMode |> Task.fromFailableIO @IOError.IOError
-      System.Directory.renameFile temporaryFile destination |> Task.fromFailableIO @IOError.IOError
+  let replaceFile = SystemIO.withBinaryFile source SystemIO.ReadMode \input ->
+        Exception.mask \restore -> do
+          (temporaryFile, target) <- SystemIO.openBinaryTempFile destinationFolder ".copy-"
+          let cleanup = IO.try (IO.finally (SystemIO.hClose target) (System.Directory.removeFile temporaryFile))
+          let writeReplacement = do
+                restore (copyFileChunks input target)
+                SystemIO.hClose target
+                System.Directory.renameFile temporaryFile destination
+          IO.onException writeReplacement cleanup
+  replaceFile |> Task.fromFailableIO @IOError.IOError
+
+
+copyFileChunks :: SystemIO.Handle -> SystemIO.Handle -> IO Unit
+copyFileChunks source target = do
+  chunk <- ByteString.hGetSome source 32768
+  if ByteString.null chunk
+    then IO.yield unit
+    else do
+      ByteString.hPut target chunk
+      copyFileChunks source target
 
 
 walk :: Path -> Task Error (Array Path)
