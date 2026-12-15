@@ -238,12 +238,17 @@ jobs:
             if [[ "$RUNNER_OS" == Linux ]]; then
               headers=$(readelf --program-headers --dynamic "$file")
               linkage=$(ldd "$file")
-              [[ "$headers" != *"/nix/store/"* ]]
-              [[ "$linkage" != *"not found"* ]]
+              if [[ "$headers" == *"/nix/store/"* || "$linkage" == *"not found"* ]]; then
+                printf 'Unresolved or Nix-specific ELF dependency in %s\n' "$file" >&2
+                exit 1
+              fi
             else
               linkage=$(otool -l "$file")
             fi
-            [[ "$linkage" != *"/nix/store/"* ]]
+            if [[ "$linkage" == *"/nix/store/"* ]]; then
+              printf 'Native binary references the Nix store: %s\n' "$file" >&2
+              exit 1
+            fi
           done
           test "$("$executable" --version)" = "neo $VERSION"
           echo "path=$executable" >> "$GITHUB_OUTPUT"
