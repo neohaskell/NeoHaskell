@@ -39,7 +39,7 @@ EVIDENCE_RUNNERS = {
     "hurl": "testbed/scripts/run-tests.sh",
     "service-spec": "core/test-service/Main.hs",
     "auth-spec": "core/test-auth/Main.hs",
-    "consumer-contract": ".agents/skills/neohaskell-consumer-verification/scripts/neo-consumer-contract",
+    "consumer-contract": "infra/cicd/smoke-consumer.sh",
 }
 REQUIRED_CHECKS = {
     "project-and-cli": {("consumer-contract", EVIDENCE_RUNNERS["consumer-contract"])},
@@ -428,7 +428,7 @@ def verify_evidence(root: Path, evidence: dict[str, set[str]]) -> None:
     if evidence["hurl"]:
         commands.append([str(root / EVIDENCE_RUNNERS["hurl"])])
     if evidence["consumer-contract"]:
-        commands.append([str(root / EVIDENCE_RUNNERS["consumer-contract"])])
+        commands.append(["sh", "-ec", 'package=$(nix build .#neo --no-link --print-out-paths); exec sh "$1" "$package/bin/neo" "$PWD" "$(git rev-parse HEAD)"', "sh", str(root / EVIDENCE_RUNNERS["consumer-contract"])])
     for command in commands:
         result = subprocess.run(command, cwd=root, text=True, capture_output=True, timeout=10800)
         if result.returncode:

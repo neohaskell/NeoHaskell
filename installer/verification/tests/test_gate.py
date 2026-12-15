@@ -363,11 +363,14 @@ class GateTests(unittest.TestCase):
         language = f.commit("installer language")
         self.assertEqual(f.classify(source, language), ["installer-rust"])
 
-    def test_candidate_registry_changes_require_release_evidence(self):
+    def test_release_workflow_and_installer_contract_changes_require_release_evidence(self):
         f = self.fixture()
-        f.write(".agents/skills/neohaskell-release/references/installer-contract.json", '{"schema_version":2}\n')
+        f.write(".github/workflows/release.yml", "name: Release\n")
+        workflow = f.commit("release workflow")
+        self.assertEqual(f.classify(f.base, workflow), ["release-and-cache"])
+        f.write("installer/release/registry.json", '{"schema_version":2}\n')
         registry = f.commit("candidate registry")
-        self.assertEqual(f.classify(f.base, registry), ["release-and-cache"])
+        self.assertEqual(f.classify(workflow, registry), ["installer-product"])
 
     def test_haskell_package_graph_and_compiler_inputs(self):
         f = self.fixture()

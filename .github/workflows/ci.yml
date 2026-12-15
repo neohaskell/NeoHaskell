@@ -1,0 +1,514 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited, labeled]
+  merge_group:
+    types: [checks_requested]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      agent-tools: ${{ steps.paths.outputs.agent-tools }}
+      dialect: ${{ steps.paths.outputs.dialect }}
+      framework: ${{ steps.select.outputs.full == 'true' && steps.paths.outputs.framework == 'true' }}
+      package: ${{ steps.select.outputs.full == 'true' && steps.paths.outputs.package == 'true' }}
+      consumer: ${{ steps.paths.outputs.consumer }}
+      publish-cache: ${{ steps.select.outputs.publish == 'true' && (steps.paths.outputs.framework == 'true' || steps.paths.outputs.package == 'true') }}
+      trusted-queue: ${{ steps.select.outputs.publish }}
+      ide: ${{ steps.paths.outputs.ide }}
+      installer: ${{ steps.paths.outputs.installer }}
+      rust: ${{ steps.select.outputs.full == 'true' && steps.paths.outputs.rust == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '1' }}
+          persist-credentials: false
+      - id: paths
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: .github/ci-paths.yml
+      - id: select
+        env:
+          FULL: ${{ github.event_name == 'merge_group' || contains(github.event.pull_request.labels.*.name, 'run-full-ci') }}
+          TRUSTED_QUEUE: >-
+            ${{ github.event_name == 'merge_group' && github.repository == 'neohaskell/NeoHaskell' &&
+                github.event.merge_group.base_ref == 'refs/heads/main' && startsWith(github.ref, 'refs/heads/gh-readonly-queue/main/') }}
+        run: |
+          printf 'full=%s\npublish=%s\n' "$FULL" "$TRUSTED_QUEUE" >> "$GITHUB_OUTPUT"
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: license
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+        run: printf 'available=%s\n' "$(test -n "$GITLEAKS_LICENSE" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        if: steps.license.outputs.available == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_ENABLE_COMMENTS: false
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
+          GITLEAKS_ENABLE_SUMMARY: false
+          BASE_REF: ${{ github.event.pull_request.base.sha }}
+      - name: Scan secrets with the pinned CLI
+        if: steps.license.outputs.available != 'true'
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -fsSL -o "$archive" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          printf '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  %s\n' "$archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts="$BASE_SHA..$GITHUB_SHA"
+      - name: Scan the checked-out tree for secrets
+        if: steps.license.outputs.available != 'true'
+        run: |
+          "$RUNNER_TEMP/gitleaks" dir . --redact --no-banner
+
+  release-fragments:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate release fragments
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+        run: sh infra/cicd/release-notes.sh check "$BASE_SHA"
+
+  dialect:
+    needs: changes
+    if: needs.changes.outputs.dialect == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install HLint 3.10
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL -o hlint.tar.gz https://github.com/ndmitchell/hlint/releases/download/v3.10/hlint-3.10-x86_64-linux.tar.gz
+          echo 'ccabc8802a58154699a3583b8dddc5ea2e6d65753a62c45c0e80088ebb16b42b  hlint.tar.gz' | sha256sum -c -
+          tar -xzf hlint.tar.gz
+          echo "$RUNNER_TEMP/hlint-3.10" >> "$GITHUB_PATH"
+      - run: sh infra/cicd/lint-dialect.sh
+
+  framework:
+    needs: changes
+    if: needs.changes.outputs.framework == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PASSWORD: neohaskell
+      LOG_LEVEL: Warn
+      POSTGRES_AVAILABLE: 'true'
+      CRYPTOERASURE_FAULT_TESTS: '1'
+      TESTBED_FAULT_HTTP_PORT: '19153'
+      TESTBED_FAULT_FIXTURE_PORT: '19154'
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: neohaskell
+          POSTGRES_PASSWORD: neohaskell
+          POSTGRES_DB: neohaskell
+          POSTGRES_INITDB_ARGS: --set=max_connections=200
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd 'pg_isready -h 127.0.0.1 -U neohaskell'
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - *checkout
+      - &nix
+        uses: DeterminateSystems/determinate-nix-action@dc616ff0f765e3d16f5719801515cdfbddd37cd2 # v3.24.4
+        with:
+          extra-conf: |
+            accept-flake-config = true
+            http2 = false
+            extra-substituters = https://neohaskell.cachix.org?priority=30 https://cache.iog.io
+            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
+      - &cachix
+        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18
+        with:
+          name: neohaskell
+          skipPush: true
+      - run: echo "CABAL_DIR=$RUNNER_TEMP/framework-cabal" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CABAL_DIR }}/store
+          key: framework-cabal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock', 'flake.nix', 'nix/*.nix', 'cabal.project*', '**/*.cabal') }}
+      - name: Prepare the CI shell and test databases
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          nix develop .#ci --profile "$RUNNER_TEMP/ci-profile" --command true
+          ffmpeg=$(nix build --no-link --print-out-paths '.#.legacyPackages.x86_64-linux.ffmpeg-headless^bin')
+          echo "$ffmpeg/bin" >> "$GITHUB_PATH"
+          file_upload_db="nh_file_upload_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          cryptoerasure_db="nh_cryptoerasure_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          docker exec "$POSTGRES_CONTAINER" createdb -U neohaskell "$file_upload_db"
+          docker exec "$POSTGRES_CONTAINER" createdb -U neohaskell "$cryptoerasure_db"
+          {
+            echo "FILE_UPLOAD_TEST_DB=$file_upload_db"
+            echo "CRYPTOERASURE_TEST_DB=$cryptoerasure_db"
+          } >> "$GITHUB_ENV"
+      - name: Build once and test every Cabal suite
+        run: |
+          nix develop "$RUNNER_TEMP/ci-profile" --command cabal configure --enable-tests --disable-documentation
+          nix develop "$RUNNER_TEMP/ci-profile" --command cabal build all
+          nix develop "$RUNNER_TEMP/ci-profile" --command cabal test all \
+            --test-show-details=direct | tee "$RUNNER_TEMP/cabal-tests.log"
+          grep -Fx 'Integration.Video.ExtractAudio' "$RUNNER_TEMP/cabal-tests.log"
+          nix develop "$RUNNER_TEMP/ci-profile" --command cabal test nhcore-test-service \
+            --test-show-details=direct --test-option=--no-color --test-option=--match \
+            --test-option='Erasable key store' | tee "$RUNNER_TEMP/erasable-service.log"
+          grep -Ex '12 examples, 0 failures' "$RUNNER_TEMP/erasable-service.log"
+      - name: Run doctest examples from the compiled package plan
+        run: |
+          nix develop "$RUNNER_TEMP/ci-profile" --command bash -euo pipefail <<'DOCTEST'
+          plan=dist-newstyle/cache/plan.json
+          compiler=$(jq -er '."compiler-id"' "$plan")
+          libdir=$(ghc --print-libdir)
+          for cabal_file in core/nhcore.cabal integrations/nhintegrations.cabal testbed/nhtestbed.cabal; do
+            package=$(basename "$cabal_file" .cabal)
+            package_dir=$(dirname "$cabal_file")
+            flags=("-package-db=$libdir/package.conf.d")
+            installed_packages="$CABAL_DIR/store/$compiler/package.db"
+            if [[ -d "$installed_packages" ]]; then flags+=("-package-db=$installed_packages"); fi
+            flags+=("-package-db=dist-newstyle/packagedb/$compiler" -hide-all-packages -package base -w -XGHC2021)
+            extensions=$(awk '/^  default-extensions:/ { active=1; next } active && /^    [[:alnum:]]+[[:space:]]*$/ { print $1; next } active { exit }' "$cabal_file")
+            for extension in $extensions; do flags+=("-X$extension"); done
+            dependencies=$(jq -er --arg package "$package" '."install-plan"[] | select(."pkg-name" == $package and ."component-name" == "lib" and .style == "local") | .depends[]' "$plan")
+            for dependency in $dependencies; do flags+=(-package-id "$dependency"); done
+            source_dirs=$(awk '/^library$/ { library=1; next } library && /^  hs-source-dirs:/ { sub(/^  hs-source-dirs:[[:space:]]*/, ""); print; active=1; next } active && /^    / { print; next } active { exit }' "$cabal_file")
+            for directory in $source_dirs; do flags+=("-i$package_dir/$directory"); done
+            mapfile -d '' -t examples < <(git grep -lz '>>>' -- "$package_dir/**/*.hs" | grep -zvE '/(test|test-[^/]+|launcher|spec-demo)/')
+            test "${#examples[@]}" -gt 0
+            doctest "${flags[@]}" "${examples[@]}" 2>&1 | tee "$RUNNER_TEMP/$package-doctest.log"
+            grep -Eq '^Examples: [1-9][0-9]* +Tried: [1-9][0-9]* +Errors: 0 +Failures: 0$' "$RUNNER_TEMP/$package-doctest.log"
+          done
+          DOCTEST
+      - name: Check compiler diagnostics and HTTP transport evidence
+        run: |
+          for fixture in core/test/Service/{OutboundIntegration,EventModel,Event}/check_compiler_rejections.py; do
+            nix develop "$RUNNER_TEMP/ci-profile" --command python3 "$fixture"
+          done
+          python3 -B -m unittest discover -s core/test/Http -p 'test_transport_fixture.py' -v
+          mkdir -p "$RUNNER_TEMP/transport-evidence"
+          for mode in tls proxy body secure-internal-body public-trust public-body; do
+            evidence="$RUNNER_TEMP/transport-evidence/$mode"
+            nix develop "$RUNNER_TEMP/ci-profile" --command core/test/Http/transport_fixture.py "$mode" \
+              --evidence-dir "$evidence" | tee "$evidence.report"
+            test "$(grep -cFx "PASS script:core/test/Http/transport_fixture.py#$mode" "$evidence.report")" -eq 1
+            test "$(grep -c '^PASS script:' "$evidence.report")" -eq 1
+            grep -qFx 'fixture: Http.Client.syntheticTransport' "$evidence.report"
+          done
+      - name: Run the maintained testbed and readiness checks
+        run: |
+          nix develop "$RUNNER_TEMP/ci-profile" --command bash testbed/scripts/run-tests.sh
+          nix develop "$RUNNER_TEMP/ci-profile" --command bash testbed/scripts/cold-start-readiness.sh
+      - name: Record the tested framework profile
+        if: needs.changes.outputs.trusted-queue == 'true'
+        run: nix path-info "$RUNNER_TEMP/ci-profile" > "$RUNNER_TEMP/verified-roots"
+      - &stage-cache
+        name: Stage tested outputs for the cache publisher
+        if: needs.changes.outputs.trusted-queue == 'true'
+        run: |
+          stage="$RUNNER_TEMP/verified-store"
+          mkdir -p "$stage"
+          while IFS= read -r root; do
+            nix-store --query --hash "$root" >> "$stage/hashes"
+            if ! nix-store --store https://neohaskell.cachix.org --query --hash "$root" >/dev/null 2>&1; then
+              nix copy --to "file://$stage/store?compression=zstd" "$root"
+            fi
+          done < "$RUNNER_TEMP/verified-roots"
+          cp "$RUNNER_TEMP/verified-roots" "$stage/roots"
+      - &upload-cache
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: needs.changes.outputs.trusted-queue == 'true'
+        with:
+          name: verified-store-${{ github.job }}
+          path: ${{ runner.temp }}/verified-store/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+      - name: Upload framework evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: framework-reports
+          path: |
+            ${{ runner.temp }}/*-doctest.log
+            ${{ runner.temp }}/cabal-tests.log
+            ${{ runner.temp }}/erasable-service.log
+            ${{ runner.temp }}/transport-evidence/
+          if-no-files-found: ignore
+
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      RUST_TEST_THREADS: '1'
+    steps:
+      - *checkout
+      - *nix
+      - *cachix
+      - name: Test the Rust workspace and generated project defaults
+        run: |
+          nix develop ./neo --command cargo test --manifest-path neo/Cargo.toml --locked --workspace --lib --bins
+          nix develop ./neo --command cargo test --manifest-path neo/Cargo.toml --locked --test integration_tests generate_
+      - name: Test installer behavior and native terminals
+        run: |
+          python3 neo/lifecycle/scripts/test_bootstraps.py
+          nix develop ./neo --command cargo test --manifest-path neo/Cargo.toml --locked -p neo-lifecycle --tests
+          nix develop ./neo --command cargo test --manifest-path neo/Cargo.toml --locked -p neo-lifecycle --tests \
+            --no-run --message-format=json > "$RUNNER_TEMP/installer-artifacts.jsonl"
+          python3 neo/lifecycle/tests/test_native_terminal.py --cargo-artifacts "$RUNNER_TEMP/installer-artifacts.jsonl"
+      - name: Check Rust formatting
+        continue-on-error: true
+        run: nix develop ./neo --command cargo fmt --manifest-path neo/Cargo.toml --check
+      - name: Check Rust lint
+        continue-on-error: true
+        run: nix develop ./neo --command cargo clippy --manifest-path neo/Cargo.toml --locked
+
+  package:
+    needs: changes
+    if: needs.changes.outputs.package == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - *nix
+      - *cachix
+      - name: Build and verify the Nix CLI package
+        run: |
+          nix build .#neo --out-link "$RUNNER_TEMP/neo" --print-build-logs
+          "$RUNNER_TEMP/neo/bin/neo" --version
+          "$RUNNER_TEMP/neo/bin/neo" --help
+          nix run .#neo -- --version
+      - name: Exercise a generated project at the tested revision
+        if: needs.changes.outputs.consumer == 'true'
+        run: |
+          export CABAL_DIR="$RUNNER_TEMP/consumer-cabal"
+          sh infra/cicd/smoke-consumer.sh "$RUNNER_TEMP/neo/bin/neo" "$GITHUB_WORKSPACE" "$GITHUB_SHA"
+          cd neoctl
+          export NEO_NEOHASKELL_SOURCE="$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/neo/bin/neo" generate --ci
+          cp ../neo/starter/flake.lock flake.lock
+          "$RUNNER_TEMP/neo/bin/neo" test --ci
+      - name: Record the tested package and its reusable Rust dependencies
+        if: needs.changes.outputs.trusted-queue == 'true'
+        run: |
+          nix path-info "$RUNNER_TEMP/neo" > "$RUNNER_TEMP/verified-roots"
+          nix build .#neo.rustDeps --no-link --print-out-paths >> "$RUNNER_TEMP/verified-roots"
+      - *stage-cache
+      - *upload-cache
+
+  ide:
+    needs: changes
+    if: needs.changes.outputs.ide == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: neo/assets/ide
+    steps:
+      - *checkout
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: neo/assets/ide/package-lock.json
+      - name: Build and compare the embedded bundle
+        run: |
+          npm ci && npm run build -- --outDir "$RUNNER_TEMP/ide-dist" && diff -ru dist "$RUNNER_TEMP/ide-dist"
+      - name: Run frontend tests
+        continue-on-error: true
+        run: ./node_modules/.bin/vitest run
+      - name: Run frontend lint
+        continue-on-error: true
+        run: npm run lint
+
+  installer:
+    needs: changes
+    if: needs.changes.outputs.installer == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - run: python3 installer/verification/verify.py self-test
+
+  agent-tools:
+    needs: changes
+    if: needs.changes.outputs.agent-tools == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '>=24.2.0 <25'
+          package-manager-cache: false
+      - run: python3 .agents/skills/validate-skills/scripts/check.py --repo .
+      - run: python3 .agents/skills/worktree-cleanup/scripts/test_worktree_audit.py
+      - run: python3 .agents/skills/technical-writing/scripts/adr-index-check.py
+      - run: node --test .agents/skills/multi-phase-plan/scripts/check-plan.test.mjs
+      - name: Test the orchestrator
+        working-directory: .agents/skills/orchestrate/scripts
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --no-package-lock
+          npm test
+          npm run typecheck
+
+  publish-cache:
+    name: Publish tested Nix outputs
+    needs: [changes, verify]
+    if: needs.changes.outputs.publish-cache == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ci-cache
+    steps:
+      - *nix
+      - *cachix
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          pattern: verified-store-*
+          path: ${{ runner.temp }}/verified-stores
+      - name: Import tested outputs without executing them
+        run: |
+          isolated="local?root=$(mktemp -d "$RUNNER_TEMP/ci-store.XXXXXX")"
+          echo "ISOLATED_STORE=$isolated" >> "$GITHUB_ENV"
+          for stage in "$RUNNER_TEMP"/verified-stores/verified-store-*; do
+            paste "$stage/roots" "$stage/hashes" | while IFS=$'\t' read -r root expected_hash; do
+              [[ "$root" =~ ^/nix/store/[0123456789abcdfghijklmnpqrsvwxyz]{32}-[A-Za-z0-9._+?=-]+$ ]]
+              if [[ -d "$stage/store" ]] && nix-store --store "file://$stage/store" --query --hash "$root" >/dev/null 2>&1; then
+                nix copy --from "file://$stage/store" --no-check-sigs "$root"
+                test "$(nix-store --query --hash "$root")" = "$expected_hash"
+                printf '%s\n' "$root" >> "$RUNNER_TEMP/cache-misses"
+              fi
+            done
+          done
+      - name: Publish the tested store paths
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CI_CACHE_AUTH_TOKEN }}
+        run: |
+          if [[ -s "$RUNNER_TEMP/cache-misses" ]]; then
+            : "${CACHIX_AUTH_TOKEN:?The ci-cache environment requires a Cachix write token}"
+            cachix push neohaskell < "$RUNNER_TEMP/cache-misses"
+          fi
+      - name: Verify the signed outputs in an empty store
+        run: |
+          for stage in "$RUNNER_TEMP"/verified-stores/verified-store-*; do
+            paste "$stage/roots" "$stage/hashes" | while IFS=$'\t' read -r root expected_hash; do
+              nix-store --store "$ISOLATED_STORE" --option builders '' --option max-jobs 0 \
+                --option require-sigs true --option narinfo-cache-negative-ttl 0 --realise "$root"
+              test "$(nix-store --store "$ISOLATED_STORE" -q --hash "$root")" = "$expected_hash"
+            done
+          done
+
+  verify:
+    name: Verify selected jobs
+    if: always()
+    needs: [changes, secrets, release-fragments, dialect, framework, rust, package, ide, installer, agent-tools]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require each selected job to pass
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          jq -er '
+            .changes as $changes
+            | to_entries[]
+            | .key as $job
+            | ($changes.outputs[$job] // "true") as $selected
+            | if ($selected == "true" and .value.result == "success") or
+                 ($selected == "false" and .value.result == "skipped")
+              then "\($job): \(.value.result)"
+              else error("\($job): expected selected=\($selected), got \(.value.result)")
+              end
+          ' <<< "$JOBS"
+
+  ci-gate:
+    name: CI gate
+    if: always()
+    needs: [changes, verify, publish-cache]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require verification and any selected cache publication
+        env:
+          VERIFICATION: ${{ needs.verify.result }}
+          CACHE_SELECTED: ${{ needs.changes.outputs.publish-cache }}
+          CACHE_PUBLICATION: ${{ needs.publish-cache.result }}
+        run: |
+          test "$VERIFICATION" = success
+          case "$CACHE_SELECTED:$CACHE_PUBLICATION" in
+            true:success|false:skipped) ;;
+            *) echo "::error::Cache selected=$CACHE_SELECTED, result=$CACHE_PUBLICATION"; exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ github.event_name == 'merge_group' && github.repository == 'neohaskell/NeoHaskell' && github.event.merge_group.base_ref == 'refs/heads/main' }}
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Record the verified commit and tree
+        if: ${{ github.event_name == 'merge_group' && github.repository == 'neohaskell/NeoHaskell' && github.event.merge_group.base_ref == 'refs/heads/main' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/verified-source"
+          git rev-parse HEAD > "$RUNNER_TEMP/verified-source/commit"
+          git cat-file commit HEAD > "$RUNNER_TEMP/verified-source/commit-object"
+          git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/verified-source/tree"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: ${{ github.event_name == 'merge_group' && github.repository == 'neohaskell/NeoHaskell' && github.event.merge_group.base_ref == 'refs/heads/main' }}
+        with:
+          name: verified-source
+          path: ${{ runner.temp }}/verified-source/
+          retention-days: 90
+          if-no-files-found: error
+          overwrite: true

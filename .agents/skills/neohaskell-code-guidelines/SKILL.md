@@ -26,7 +26,7 @@ For every new Haskell module, follow [module documentation](../neohaskell-module
 
 Read [Name for the reader](../principle-name-for-the-reader/SKILL.md) before choosing module, type, or operation names. For service orchestration, exception boundaries, outcome types, serialization, or test resources, read [service design](../neohaskell-best-practices/references/readable-services.md).
 
-Run the [static checks](references/static-checks.md) after changing Haskell or tracked application and test code. These checks own the executable subset of the rules. Review the remaining design decisions against their owning skills.
+Run `nix develop --command sh infra/cicd/lint-dialect.sh` as described in the [static checks](references/static-checks.md) after changing Haskell or tracked application and test code. These checks own the executable subset of the rules. Review the remaining design decisions against their owning skills.
 
 ## Application examples
 

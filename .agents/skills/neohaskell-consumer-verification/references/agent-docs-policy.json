@@ -8,7 +8,7 @@
       "evidence": [
         {
           "kind": "consumer-contract",
-          "path": ".agents/skills/neohaskell-consumer-verification/scripts/neo-consumer-contract"
+          "path": "infra/cicd/smoke-consumer.sh"
         }
       ]
     },
@@ -111,7 +111,7 @@
       "evidence": [
         {
           "kind": "consumer-contract",
-          "path": ".agents/skills/neohaskell-consumer-verification/scripts/neo-consumer-contract"
+          "path": "infra/cicd/smoke-consumer.sh"
         }
       ]
     },

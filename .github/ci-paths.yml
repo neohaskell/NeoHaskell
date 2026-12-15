@@ -1,0 +1,32 @@
+agent-tools:
+  - '.agents/**'
+dialect:
+  - '{core,integrations,testbed,neoctl,neo/starter}/**/*.{hs,lhs,cabal}'
+  - 'neo/assets/templates/project.cabal.j2'
+  - '.hlint.yaml'
+  - 'infra/cicd/lint-dialect.sh'
+framework:
+  - '{core,integrations,testbed}/**'
+  - 'cabal.project*'
+  - 'flake.{nix,lock}'
+  - 'nix/{hix,act}.nix'
+ide:
+  - 'neo/assets/ide/**'
+installer:
+  - 'installer/**'
+  - 'neo/lifecycle/**'
+rust:
+  - 'neo/{Cargo.toml,Cargo.lock,build.rs,src/**,tests/**,.cargo/**,flake.nix,flake.lock,lifecycle/**,starter/**,assets/templates/**,assets/ide/dist/**}'
+  - '.cargo/**'
+package:
+  - 'neo/**'
+  - 'nix/neo-package.nix'
+  - 'flake.{nix,lock}'
+  - 'installer/**'
+  - '{core,integrations,neoctl}/**'
+  - 'infra/cicd/smoke-consumer.sh'
+consumer:
+  - '{core,integrations,neoctl}/**'
+  - 'neo/{starter/**,assets/templates/**}'
+  - 'flake.{nix,lock}'
+  - 'infra/cicd/smoke-consumer.sh'

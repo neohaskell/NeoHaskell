@@ -78,17 +78,12 @@
     {
       "family": "release-and-cache",
       "paths": [
-        ".github/workflows/semantic-release.yml",
-        ".github/workflows/neo-release.yml",
-        ".github/workflows/cachix-push.yml",
-        ".github/workflows/cachix-rust-deps.yml",
-        ".agents/skills/neohaskell-release/references/config.json",
-        ".agents/skills/neohaskell-release/references/installer-contract.json",
-        ".agents/skills/neohaskell-release/references/required-checks.json",
-        ".agents/skills/neohaskell-release/scripts/neo-release",
-        ".agents/skills/neohaskell-release/scripts/semantic-release",
-        ".agents/skills/neohaskell-release/scripts/cache-prime",
-        ".agents/skills/neohaskell-release/scripts/releases/**"
+        ".github/workflows/ci.yml",
+        ".github/workflows/release.yml",
+        ".github/workflows/ops.yml",
+        "infra/cicd/pin-rotate.sh",
+        "infra/cicd/release-notes.sh",
+        "infra/cicd/smoke-consumer.sh"
       ]
     }
   ],
