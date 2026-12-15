@@ -363,12 +363,12 @@ class GateTests(unittest.TestCase):
         language = f.commit("installer language")
         self.assertEqual(f.classify(source, language), ["installer-rust"])
 
-    def test_release_workflow_and_installer_contract_changes_require_release_evidence(self):
+    def test_release_workflow_and_installer_metadata_select_their_evidence_families(self):
         f = self.fixture()
         f.write(".github/workflows/release.yml", "name: Release\n")
         workflow = f.commit("release workflow")
         self.assertEqual(f.classify(f.base, workflow), ["release-and-cache"])
-        f.write("installer/release/registry.json", '{"schema_version":2}\n')
+        f.write("installer/release/config.json", '{"schema_version":2}\n')
         registry = f.commit("candidate registry")
         self.assertEqual(f.classify(workflow, registry), ["installer-product"])
 
@@ -612,7 +612,7 @@ class RootFlakeProjectionTests(unittest.TestCase):
         self.assertNotEqual(VERIFY.flake_projection(flake, policy, root_dependencies, hix_guard),
                             VERIFY.flake_projection(flake.replace('doctest = "latest";', 'doctest = "candidate";'), policy, root_dependencies, hix_guard))
 
-    def test_current_tooling_edit_is_independent_but_package_edit_is_not(self):
+    def test_reviewed_recipe_exempts_tooling_edits_but_not_package_edits(self):
         root = POLICY.parents[1]
         policy = json.loads((POLICY / "inputs.json").read_text())
         guards = {
@@ -620,11 +620,11 @@ class RootFlakeProjectionTests(unittest.TestCase):
             "nix/hix.nix": VERIFY.digest_bytes(VERIFY.proposed_hix_projection((root / "nix/hix.nix").read_text())),
         }
         source = (root / "flake.nix").read_text()
-        dependencies = {
-            "nix/neo-package.nix": VERIFY.digest_bytes((root / "nix/neo-package.nix").read_bytes()),
-            "flake.lock": VERIFY.digest_bytes((root / "flake.lock").read_bytes()),
-            FRAMEWORK_PACKAGE_SOURCE: VERIFY.digest_bytes((root / FRAMEWORK_PACKAGE_SOURCE).read_bytes()),
-        }
+        dependencies = next(
+            shape["dependencies"] for shape in policy["flake_projection"]["independent_shapes"]
+            if shape["projection_sha256"] == guards["flake.nix"]
+            and shape["projected_dependencies"]["nix/hix.nix"] == guards["nix/hix.nix"]
+        )
         baseline = VERIFY.flake_projection(source, policy, dependencies, guards)
         tooling = source.replace('doctest = "latest";', 'doctest = "candidate";')
         self.assertNotEqual(source, tooling)

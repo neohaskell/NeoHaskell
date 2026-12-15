@@ -112,7 +112,7 @@ jobs:
           sh infra/cicd/release-notes.sh render > release-notes.md
           if [[ "$GITHUB_EVENT_NAME" == push && ! -s release-notes.md ]]; then
             base=$(git tag --merged HEAD --sort=-version:refname --list 'neo-v*' |
-              awk '/^neo-v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ && !found {print; found=1}')
+              awk '/^neo-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ && !found {print; found=1}')
             [[ -n "$base" ]]
             IFS=. read -r major minor patch <<< "${base#neo-v}"
             version="$major.$minor.$((patch + 1))"

@@ -29,16 +29,16 @@ jobs:
     outputs:
       adr-index: ${{ steps.paths.outputs.adr-index }}
       agent-tools: ${{ steps.paths.outputs.agent-tools }}
-      dialect: ${{ steps.paths.outputs.dialect }}
-      framework: ${{ steps.select.outputs.full == 'true' && steps.paths.outputs.framework == 'true' }}
-      package: ${{ steps.select.outputs.full == 'true' && steps.paths.outputs.package == 'true' }}
-      consumer: ${{ steps.paths.outputs.consumer }}
+      dialect: ${{ steps.select.outputs.rehearse == 'true' || steps.paths.outputs.dialect == 'true' }}
+      framework: ${{ steps.select.outputs.rehearse == 'true' || (steps.select.outputs.full == 'true' && steps.paths.outputs.framework == 'true') }}
+      package: ${{ steps.select.outputs.rehearse == 'true' || (steps.select.outputs.full == 'true' && steps.paths.outputs.package == 'true') }}
+      consumer: ${{ steps.select.outputs.rehearse == 'true' || steps.paths.outputs.consumer == 'true' }}
       publish-cache: ${{ steps.select.outputs.publish == 'true' && (steps.paths.outputs.framework == 'true' || steps.paths.outputs.package == 'true') }}
       trusted-queue: ${{ steps.select.outputs.publish }}
       source-evidence: ${{ steps.select.outputs.evidence }}
-      ide: ${{ steps.paths.outputs.ide }}
-      installer: ${{ steps.paths.outputs.installer }}
-      rust: ${{ steps.select.outputs.full == 'true' && steps.paths.outputs.rust == 'true' }}
+      ide: ${{ steps.select.outputs.rehearse == 'true' || steps.paths.outputs.ide == 'true' }}
+      installer: ${{ steps.select.outputs.rehearse == 'true' || steps.paths.outputs.installer == 'true' }}
+      rust: ${{ steps.select.outputs.rehearse == 'true' || (steps.select.outputs.full == 'true' && steps.paths.outputs.rust == 'true') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +54,7 @@ jobs:
           TRUSTED_QUEUE: >-
             ${{ github.event_name == 'merge_group' && github.repository == 'neohaskell/NeoHaskell' &&
                 github.event.merge_group.base_ref == 'refs/heads/main' && startsWith(github.ref, 'refs/heads/gh-readonly-queue/main/') }}
+          CI_IMPLEMENTATION: ${{ steps.paths.outputs.ci-implementation }}
           REHEARSAL_PR: >-
             ${{ github.event_name == 'pull_request' && github.repository == 'neohaskell/NeoHaskell' &&
                 github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' &&
@@ -61,7 +62,9 @@ jobs:
         run: |
           evidence=false
           if [[ "$TRUSTED_QUEUE" == true || "$REHEARSAL_PR" == true ]]; then evidence=true; fi
-          printf 'full=%s\npublish=%s\nevidence=%s\n' "$FULL" "$TRUSTED_QUEUE" "$evidence" >> "$GITHUB_OUTPUT"
+          rehearse=false
+          if [[ "$REHEARSAL_PR" == true && "$CI_IMPLEMENTATION" == true ]]; then rehearse=true; fi
+          printf 'full=%s\npublish=%s\nevidence=%s\nrehearse=%s\n' "$FULL" "$TRUSTED_QUEUE" "$evidence" "$rehearse" >> "$GITHUB_OUTPUT"
 
   secrets:
     runs-on: ubuntu-latest

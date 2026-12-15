@@ -10,12 +10,14 @@ case "$mode:$#" in
   *) fail "Usage: $0 check BASE | render [neo-vVERSION]" ;;
 esac
 base_commit=$(git merge-base "$(git rev-parse --verify --end-of-options "$base^{commit}")" HEAD)
-changes=$(git diff --name-status --no-renames "$base_commit" HEAD -- .changes/); used=
-if [ -n "$published" ] && [ -n "$changes" ]; then used=$(git log --format= --name-only --no-renames "$published" -- .changes/); fi
-fragments=$(printf '%s\n' "$changes" | USED="$used" awk '
-  BEGIN{FS="\t"; split(ENVIRON["USED"],paths,"\n"); for(i in paths) published[paths[i]]=1}
+changes=$(git diff --name-status --no-renames "$base_commit" HEAD -- .changes/)
+fragments=$({
+  if [ -n "$published" ] && [ -n "$changes" ]; then git log --format= --name-only --no-renames "$published" -- .changes/ || exit 1; fi
+  printf '\t\n%s\n' "$changes"
+} | awk 'BEGIN{FS="\t"} $0=="\t" {scanning_diff=1; next} !scanning_diff {published[$0]=1; next}
   $2 in published && NF {print "Published .changes/ fragment paths are immutable" | "cat >&2"; exit 1}
-  $1 ~ /^[AMT]$/ && NF==2 {if($2 !~ /^\.changes\/[a-z0-9][a-z0-9-]*\.md$/) exit 2; print $2}')
+  $1 ~ /^[AMT]$/ && NF==2 {if($2 !~ /^\.changes\/[a-z0-9][a-z0-9-]*\.md$/) exit 2; print $2}
+  END {if(!scanning_diff) exit 1}')
 if [ "$mode" = check ]; then
   commits=$(git log --no-merges --format='%x1e%B' "$base_commit..HEAD")
   needs=$(printf '\036%s\n%s\n%s\n' "${RELEASE_PR_TITLE-}" "${RELEASE_PR_BODY-}" "$commits" | awk 'BEGIN{RS=sprintf("%c",30); FS="\n"}
@@ -24,7 +26,7 @@ if [ "$mode" = check ]; then
     END {print breaking ? "breaking" : feature ? "compatible" : compatible ? "deps" : "none"}')
 fi
 if [ "$mode" = check ] && [ -z "$fragments" ]; then
-  product=$(git diff --name-only "$base_commit" HEAD -- core integrations telemetry testbed neo neoctl nix installer flake.nix flake.lock cabal.project ':(exclude,glob)**/*.md')
+  product=$(git diff --name-only "$base_commit" HEAD -- core integrations telemetry testbed neo neoctl nix installer flake.nix flake.lock cabal.project ':(exclude,glob)**/*.md' ':(exclude,glob)**/*.mdx')
   delta=$(git diff --name-status --no-renames "$base_commit" HEAD)
   if { [ "$needs" = none ] || [ "$needs" = deps ]; } &&
      printf '%s\n' "$delta" | awk 'BEGIN{FS="\t"} NF {seen=1; if($1!="M" || $2 !~ /^neo\/assets\/ide\/package(-lock)?\.json$/) bad=1} END{exit (!seen || bad)}'; then
@@ -39,11 +41,8 @@ if [ "$mode" = check ] && [ -z "$fragments" ]; then
   [ "$needs" = none ] && [ -z "$product" ] || fail "Product or release changes require a .changes/ fragment"
 fi
 [ -n "$fragments" ] || exit 0
-set -f
-# shellcheck disable=SC2086
-set -- $fragments
-for file do [ -s "$file" ] && [ ! -L "$file" ] && [ ! -L .changes ] || fail "Expected a non-empty regular fragment at $file"; done
-awk -v mode="$mode" -v base="${base#neo-v}" -v output="${GITHUB_OUTPUT-}" -v needs="${needs-none}" '
+printf '%s\n' "$fragments" | while IFS= read -r file; do [ -s "$file" ] && [ ! -L "$file" ] && [ ! -L .changes ] || fail "Expected a non-empty regular fragment at $file"; done
+printf '%s\n' "$fragments" | awk -v mode="$mode" -v base="${base#neo-v}" -v output="${GITHUB_OUTPUT-}" -v needs="${needs-none}" '
 function invalid(reason) { print file ": " reason | "cat >&2"; bad=1; exit 1 }
 function meaningful(text) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", text); return length(text) >= 20 && tolower(text) !~ /(^|[^a-z])(todo|tbd|placeholder)([^a-z]|$)/ }
 function collect() {
@@ -57,7 +56,7 @@ function collect() {
   notes[category]=notes[category] "\n- **" component "**: " summary
   if (impact == "breaking") migrations=migrations "\n#### " component "\n" migration "\n<details>\n<summary>Copy this prompt to your coding agent</summary>\n\n" prompt "\n</details>\n"
 }
-BEGIN { count=split("Breaking changes|Added|Improved|Fixed|Deprecated|Removed", order, "|"); for(i=1;i<=count;i++) categories[order[i]]=i; tick=sprintf("%c",96) }
+BEGIN { while ((status=("cat" | getline pathname))>0) ARGV[ARGC++]=pathname; if(status<0 || close("cat")!=0) invalid("Cannot read fragment paths"); count=split("Breaking changes|Added|Improved|Fixed|Deprecated|Removed", order, "|"); for(i=1;i<=count;i++) categories[order[i]]=i; tick=sprintf("%c",96) }
 FNR == 1 { collect(); file=FILENAME; meta=fence=prompt_closed=verifying=0; section=summary=migration=verify=prompt=prompt_body=""; for(key in seen) delete seen[key]; for(key in fields) delete fields[key]; if ($0 != "---") invalid("Expected frontmatter"); next }
 meta < 2 { if ($0 == "---") {meta=2; next}
   if ($0 !~ /^(group|component|impact|category): .+$/ || $1 in fields) invalid("Invalid or duplicate metadata")
@@ -76,4 +75,4 @@ END { if(bad) exit 1; collect()
   for(i=1;i<=count;i++) if(order[i] in notes) print "\n### " order[i] "\n" notes[order[i]]
   if(migrations) print "\n### Migration from " base "\n" migrations
   if(output) print "version=" version >> output
-}' "$@"
+}'

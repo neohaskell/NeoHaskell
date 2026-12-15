@@ -2,13 +2,17 @@ adr-index:
   - 'docs/decisions/**'
 agent-tools:
   - '.agents/**'
+ci-implementation:
+  - '.github/ci-paths.yml'
+  - '.github/workflows/ci.yml'
+  - 'infra/cicd/lint-dialect.sh'
 dialect:
   - '{core,integrations,testbed,neoctl,neo/starter}/**/*.{hs,lhs,cabal}'
   - 'neo/assets/templates/project.cabal.j2'
   - '.hlint.yaml'
   - 'infra/cicd/lint-dialect.sh'
 framework:
-  - '{core,integrations,testbed}/**'
+  - '{core,integrations,testbed}/**/!(*.md|*.mdx)'
   - 'cabal.project*'
   - 'flake.{nix,lock}'
   - 'nix/{hix,act}.nix'
@@ -25,10 +29,10 @@ package:
   - 'nix/neo-package.nix'
   - 'flake.{nix,lock}'
   - 'installer/**'
-  - '{core,integrations,neoctl}/**'
+  - '{core,integrations,neoctl}/**/!(*.md|*.mdx)'
   - 'infra/cicd/smoke-consumer.sh'
 consumer:
-  - '{core,integrations,neoctl}/**'
+  - '{core,integrations,neoctl}/**/!(*.md|*.mdx)'
   - 'neo/{Cargo.toml,Cargo.lock,build.rs,src/**,.cargo/**,flake.nix,flake.lock,lifecycle/**,starter/**,assets/templates/**,assets/ide/dist/**}'
   - '.cargo/**'
   - 'flake.{nix,lock}'
