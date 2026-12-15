@@ -2298,6 +2298,52 @@
       "source_sha": "c85e724f1f314e665c63eb6c5d234916b0b920c0",
       "target_policy": "native-v2",
       "version": "0.20.3"
+    },
+    {
+      "base_sha": "c0621f99b90760e8c7733284312b0fa814a06a3e",
+      "base_tag": "neo-v0.20.3",
+      "base_version": "0.20.3",
+      "bootstrap": false,
+      "contract_registry_sha256": "993db493d248ac754cf1c6631d03aa63f3be766e489d927a6c72d10d28cbb961",
+      "date": "2026-12-15",
+      "distribution_policy": "installer-v1",
+      "group": "platform",
+      "id": "87f147eab1e191172f4a0a7121020bcfca4a3f3977393ad5185c8cf8a16cb5d2",
+      "impact": "breaking",
+      "kind": "release",
+      "notes": [
+        {
+          "category": "Fixed",
+          "commit": "5b7ef973fbde6a1c3173688439a7e3b6b8264f37",
+          "component": "Framework",
+          "group": "platform",
+          "hash": "41ad4f658e84a073573acd4ca1a0f05e4020e9d592ac62166a069938a5f96047",
+          "impact": "none",
+          "path": ".changes/release-timing-action-refs.md",
+          "sections": {
+            "Summary": "The release timing verifier accepts supported refs for the exact Actions it measures and checks matching setup and cleanup refs. Release validation accepts dependency-only updates from major-only Action tags such as `v5` to dotted tags such as `v7.0.1`. These changes update internal release checks only. Framework APIs and published package contents do not change."
+          },
+          "text": "---\ngroup: platform\ncomponent: Framework\nimpact: none\ncategory: Fixed\n---\n\n## Summary\n\nThe release timing verifier accepts supported refs for the exact Actions it measures and checks matching setup and cleanup refs. Release validation accepts dependency-only updates from major-only Action tags such as `v5` to dotted tags such as `v7.0.1`. These changes update internal release checks only. Framework APIs and published package contents do not change.\n"
+        },
+        {
+          "category": "Breaking changes",
+          "commit": "d4130ca9c17c63347986b8c5306ebcedec47ca08",
+          "component": "Framework",
+          "group": "platform",
+          "hash": "ec524cf9cb53633b88a46109542e2032f2bc0edd4288226c7e21b8b0ea4d54f3",
+          "impact": "breaking",
+          "path": ".changes/ghc-910-records.md",
+          "sections": {
+            "Agent prompt": "```text\nMigrate this application to the framework's unique service command names. Find duplicate Service.command registrations in the same service. Keep one registration for repeated uses of the same type. If different types share a name, identify affected clients before renaming the command. Check direct Record imports for removed large-anon operations. Preserve command behavior and run neo build, neo test --ci, and the affected dispatch scenarios. Report the registrations, client changes, and results.\n```",
+            "Migration": "If the compiler reports `Duplicate record field \"AddItem\"`, find the service that registers `Service.command @AddItem` twice. Keep one registration. When two different command types use the same name, give each a distinct name and update clients that send the renamed command.\n\nApplications that import low-level functions such as `Record.merge` or `Record.set` directly also need changes. For a service, build the command list with `Service.command`. For an independent record that needs updates or merges, use a record library that provides those operations.\n\n`Directory.copy` now respects the process umask when it creates destination directories. If another account needs to traverse the copied tree, create the destination directories with the required permissions before copying.\n\n### Verify\n\nRun `neo build` and `neo test --ci` in the application. Exercise each affected command through its existing transport and check the resulting event or state.",
+            "Summary": "The framework supports GHC 9.10.3. If a service registers the same command name twice, the compiler now reports the duplicate. Previously the later registration could hide the earlier one."
+          },
+          "text": "---\ngroup: platform\ncomponent: Framework\nimpact: breaking\ncategory: Breaking changes\n---\n\n## Summary\n\nThe framework supports GHC 9.10.3. If a service registers the same command name twice, the compiler now reports the duplicate. Previously the later registration could hide the earlier one.\n\n## Migration\n\nIf the compiler reports `Duplicate record field \"AddItem\"`, find the service that registers `Service.command @AddItem` twice. Keep one registration. When two different command types use the same name, give each a distinct name and update clients that send the renamed command.\n\nApplications that import low-level functions such as `Record.merge` or `Record.set` directly also need changes. For a service, build the command list with `Service.command`. For an independent record that needs updates or merges, use a record library that provides those operations.\n\n`Directory.copy` now respects the process umask when it creates destination directories. If another account needs to traverse the copied tree, create the destination directories with the required permissions before copying.\n\n### Verify\n\nRun `neo build` and `neo test --ci` in the application. Exercise each affected command through its existing transport and check the resulting event or state.\n\n## Agent prompt\n\n```text\nMigrate this application to the framework's unique service command names. Find duplicate Service.command registrations in the same service. Keep one registration for repeated uses of the same type. If different types share a name, identify affected clients before renaming the command. Check direct Record imports for removed large-anon operations. Preserve command behavior and run neo build, neo test --ci, and the affected dispatch scenarios. Report the registrations, client changes, and results.\n```\n"
+        }
+      ],
+      "source_sha": "d4130ca9c17c63347986b8c5306ebcedec47ca08",
+      "target_policy": "native-v2",
+      "version": "0.21.0"
     }
   ],
   "recoveries": [
