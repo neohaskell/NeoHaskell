@@ -223,6 +223,15 @@ jobs:
               patchelf=$(nix build --accept-flake-config --no-link --print-out-paths ".#legacyPackages.$SYSTEM.patchelf")
               chmod u+w "$executable"
               "$patchelf/bin/patchelf" --set-interpreter /lib64/ld-linux-x86-64.so.2 --remove-rpath "$executable"
+            elif [[ "$RUNNER_OS" == macOS ]]; then
+              chmod u+w "$executable"
+              libiconv=$(otool -L "$executable" |
+                awk '$1 ~ "^/nix/store/[^/]+-libiconv-[^/]+/lib/libiconv[.]2[.]dylib$" {print $1}')
+              if [[ -n "$libiconv" ]]; then
+                install_name_tool -change "$libiconv" /usr/lib/libiconv.2.dylib "$executable"
+              fi
+              codesign --force --sign - --timestamp=none --options runtime,library --identifier org.neohaskell.neo "$executable"
+              codesign --verify --strict "$executable"
             fi
           fi
           for file in "${files[@]}"; do
