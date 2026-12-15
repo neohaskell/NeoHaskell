@@ -32,6 +32,7 @@ CASES = (
     ("ValidRuleForms.hs", None),
     ("UndeclaredApplicationConfiguration.hs", r"not in scope.*withApplicationConfiguration|does not export.*withApplicationConfiguration"),
     ("TwoCommands.hs", r"No instance for.*Monad.*CommandRoot|Couldn't match.*CommandRoot"),
+    ("DuplicateCommandName.hs", r'Duplicate record field "AddItem"'),
     ("InboundEvent.hs", r"EventPart.*InboundPart"),
     ("WrongCommandTarget.hs", r"Couldn't match type.*StockEntity.*CartEntity"),
     ("WrongInboundTarget.hs", r"Couldn't match type.*CartEntity.*StockEntity"),

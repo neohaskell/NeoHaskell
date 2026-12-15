@@ -8,6 +8,7 @@ import ArraySpec qualified
 import BytesSpec qualified
 import Command.FromSchemaSpec qualified
 import ConcurrentMapSpec qualified
+import Core.RecordSpec qualified
 import CryptoSpec qualified
 import ErasableSpec qualified
 import DateTimeSpec qualified
@@ -63,6 +64,7 @@ main = Hspec.hspec do
   Hspec.describe "Bytes" BytesSpec.spec
   Hspec.describe "Command.FromSchema" Command.FromSchemaSpec.spec
   Hspec.describe "ConcurrentMap" ConcurrentMapSpec.spec
+  Hspec.describe "Record" Core.RecordSpec.spec
   Hspec.describe "Crypto" CryptoSpec.spec
   Hspec.describe "Erasable" ErasableSpec.spec
   Hspec.describe "DateTime" DateTimeSpec.spec

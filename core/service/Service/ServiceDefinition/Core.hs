@@ -325,7 +325,6 @@ buildCommandResponseHandler ::
   ( Command cmd,
     name ~ NameOf cmd,
     Record.KnownSymbol name,
-    Record.KnownHash name,
     Entity entity,
     Event event,
     event ~ EventOf entity,
@@ -396,8 +395,7 @@ instance
     Record.KnownSymbol entityName,
     Json.FromJSON event,
     Json.ToJSON event,
-    KnownMultiTenant (IsMultiTenant cmd),
-    Record.KnownHash name
+    KnownMultiTenant (IsMultiTenant cmd)
   ) =>
   CommandInspect (CommandDefinition name transports cmd transportNames event entity entityName entityIdType)
   where
@@ -493,7 +491,7 @@ command ::
     entityName ~ NameOf entity,
     Record.KnownSymbol commandName,
     Record.KnownSymbol entityName,
-    Record.KnownHash commandName,
+    Record.UniqueField commandName originalCommands,
     entity ~ EntityOf cmd,
     event ~ EventOf entity,
     Json.FromJSON event,
@@ -621,7 +619,6 @@ instance
     AllKnownSymbols (NamesOf (PublicTransports (TransportsOf command))),
     KnownMultiTenant (IsMultiTenant command),
     Record.KnownSymbol (NameOf command),
-    Record.KnownHash (NameOf command),
     Record.KnownSymbol (NameOf (EntityOf command))
   ) =>
   RunnableCommand command
