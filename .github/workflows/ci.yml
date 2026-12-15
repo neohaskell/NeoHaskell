@@ -146,11 +146,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.framework == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     env:
       DB_HOST: 127.0.0.1
       DB_PASSWORD: neohaskell
-      LOG_LEVEL: Warn
       POSTGRES_AVAILABLE: 'true'
       CRYPTOERASURE_FAULT_TESTS: '1'
       TESTBED_FAULT_HTTP_PORT: '19153'
@@ -206,10 +205,12 @@ jobs:
             echo "CRYPTOERASURE_TEST_DB=$cryptoerasure_db"
           } >> "$GITHUB_ENV"
       - name: Build once and test every Cabal suite
+        env:
+          LOG_LEVEL: Warn
         run: |
           nix develop "$RUNNER_TEMP/ci-profile" --command cabal configure --enable-tests --disable-documentation
           nix develop "$RUNNER_TEMP/ci-profile" --command cabal build all
-          nix develop "$RUNNER_TEMP/ci-profile" --command cabal test all \
+          nix develop "$RUNNER_TEMP/ci-profile" --command cabal test all --jobs=1 \
             --test-show-details=direct | tee "$RUNNER_TEMP/cabal-tests.log"
           grep -Fx 'Integration.Video.ExtractAudio' "$RUNNER_TEMP/cabal-tests.log"
           nix develop "$RUNNER_TEMP/ci-profile" --command cabal test nhcore-test-service \
@@ -241,12 +242,15 @@ jobs:
             grep -Eq '^Examples: [1-9][0-9]* +Tried: [1-9][0-9]* +Errors: 0 +Failures: 0$' "$RUNNER_TEMP/$package-doctest.log"
           done
           DOCTEST
-      - name: Check compiler diagnostics and HTTP transport evidence
+      - name: Check compiler diagnostics
         run: |
           for fixture in core/test/Service/{OutboundIntegration,EventModel,Event}/check_compiler_rejections.py; do
             nix develop "$RUNNER_TEMP/ci-profile" --command python3 "$fixture"
           done
-          python3 -B -m unittest discover -s core/test/Http -p 'test_transport_fixture.py' -v
+      - name: Test the HTTP transport fixtures
+        run: nix develop "$RUNNER_TEMP/ci-profile" --command python3 -B -m unittest discover -s core/test/Http -p 'test_transport_fixture.py' -v
+      - name: Run byte transport fixtures
+        run: |
           mkdir -p "$RUNNER_TEMP/transport-evidence"
           for mode in tls proxy body secure-internal-body public-trust public-body; do
             evidence="$RUNNER_TEMP/transport-evidence/$mode"
@@ -258,7 +262,10 @@ jobs:
           done
       - name: Run the maintained testbed and readiness checks
         run: |
-          nix develop "$RUNNER_TEMP/ci-profile" --command bash testbed/scripts/run-tests.sh
+          nix develop "$RUNNER_TEMP/ci-profile" --command bash testbed/scripts/run-tests.sh 2>&1 | tee "$RUNNER_TEMP/hurl.log"
+          diff -u \
+            <(git ls-files 'testbed/tests/*.hurl' | sed 's@^testbed/tests/@@' | LC_ALL=C sort) \
+            <(sed -nE 's@^Success .*/([^/]+/[^/]+\.hurl) \(.*@\1@p' "$RUNNER_TEMP/hurl.log" | LC_ALL=C sort)
           nix develop "$RUNNER_TEMP/ci-profile" --command bash testbed/scripts/cold-start-readiness.sh
       - name: Record the tested framework profile
         if: needs.changes.outputs.trusted-queue == 'true'

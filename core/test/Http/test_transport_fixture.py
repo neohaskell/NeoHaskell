@@ -1,8 +1,8 @@
 import gzip
 import http.client
+import json
 import os
 from pathlib import Path
-import re
 import signal
 import socket
 import ssl
@@ -12,6 +12,8 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
+
+import yaml
 
 import transport_fixture as transport
 
@@ -145,12 +147,20 @@ class FixtureTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        workflow = (transport.ROOT / ".github/workflows/ci.yml").read_text()
+        cls.jobs = yaml.safe_load(workflow)["jobs"]
+
+    def run_step(self, script, *, cwd=None, **env):
+        return subprocess.run(
+            ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
+            cwd=cwd, env=dict(os.environ, **env), capture_output=True, text=True,
+        )
+
     def test_each_mode_requires_its_own_execution_receipt(self):
-        workflow = (transport.ROOT / ".github/workflows/test.yml").read_text()
-        step = workflow.split("      - name: Run byte transport fixtures\n", 1)[1]
-        step = step.split("\n      - uses:", 1)[0]
-        script = "\n".join(line[10:] for line in step.split("        run: |\n", 1)[1].splitlines())
-        script = script.replace("python3 -B -m unittest discover -s core/test/Http -p 'test_transport_fixture.py' -v", "true")
+        script = next(step["run"] for step in self.jobs["framework"]["steps"]
+                      if step.get("name") == "Run byte transport fixtures")
         probe = """
 nix() {
   if [ "${1-}" = develop ]; then
@@ -168,6 +178,7 @@ nix() {
 
 probe() {
   local mode="$1" control=success
+  printf '%s\\n' "$mode" >> "$RUNNER_TEMP/executed-modes"
   if [ "$mode" = public-body ]; then control="$CONTROL"; fi
   if [ "$control" != missing-marker ]; then echo 'fixture: Http.Client.syntheticTransport'; fi
   case "$control" in
@@ -181,23 +192,35 @@ probe() {
 """
         for control in ("success", "missing-marker", "missing-receipt", "wrong-receipt", "duplicate-receipt", "unavailable"):
             with self.subTest(control=control), tempfile.TemporaryDirectory() as directory:
-                result = subprocess.run(["bash", "-c", probe + script], cwd=directory,
-                                        env=dict(os.environ, CONTROL=control), capture_output=True, text=True)
+                result = self.run_step(probe + script, cwd=directory, CONTROL=control, RUNNER_TEMP=directory)
                 self.assertEqual(result.returncode == 0, control == "success", result.stdout + result.stderr)
+                if control == "success":
+                    self.assertCountEqual((Path(directory) / "executed-modes").read_text().splitlines(), (
+                        "tls", "proxy", "body", "secure-internal-body", "public-trust", "public-body",
+                    ))
 
     def test_aggregate_requires_transport_success(self):
-        workflow = (transport.ROOT / ".github/workflows/test.yml").read_text()
-        gate = workflow.split("  ci-gate:\n", 1)[1]
-        self.assertRegex(gate, r"needs: \[[^\n]*test-transport[^\n]*\]")
-        script = gate.split("        run: |\n", 1)[1]
-        script = "\n".join(line[10:] for line in script.splitlines())
-        env = dict(os.environ, RUN_EXPENSIVE="true", COMPILED="true", CHANGES_RESULT="success")
-        for status in ("success", "failure", "cancelled", "skipped", ""):
-            with self.subTest(status=status):
-                rendered = re.sub(r"\$\{\{ needs\.([\w-]+)\.result \}\}",
-                                  lambda match: status if match[1] == "test-transport" else "success", script)
-                result = subprocess.run(["bash", "-c", rendered], env=env, capture_output=True, text=True)
-                self.assertEqual(result.returncode == 0, status == "success", result.stdout + result.stderr)
+        verify = self.jobs["verify"]
+        gate = self.jobs["ci-gate"]
+        self.assertIn("framework", verify["needs"])
+        self.assertIn("verify", gate["needs"])
+        for job in (verify, gate):
+            self.assertIn(job.get("if"), ("always()", "${{ always() }}"))
+        for selected, status, expected in (
+            ("true", "success", True), ("true", "failure", False), ("true", "cancelled", False),
+            ("true", "skipped", False), ("true", "", False), ("false", "skipped", True),
+            ("false", "success", False),
+        ):
+            with self.subTest(selected=selected, status=status):
+                needs = {job: {"result": "success"} for job in verify["needs"]}
+                needs["changes"]["outputs"] = {"framework": selected}
+                needs["framework"]["result"] = status
+                verification = self.run_step(verify["steps"][0]["run"], JOBS=json.dumps(needs))
+                verdict = "success" if verification.returncode == 0 else "failure"
+                result = self.run_step(gate["steps"][0]["run"], VERIFICATION=verdict,
+                                       CACHE_SELECTED="false", CACHE_PUBLICATION="skipped")
+                self.assertEqual(result.returncode == 0, expected,
+                                 verification.stdout + verification.stderr + result.stdout + result.stderr)
 
 
 class CancellationTests(unittest.TestCase):
@@ -205,16 +228,18 @@ class CancellationTests(unittest.TestCase):
         for cancellation in (signal.SIGINT, signal.SIGTERM):
             with self.subTest(signal=cancellation), tempfile.TemporaryDirectory() as temp:
                 directory = Path(temp)
-                wrapper = directory / ".agents/skills/neohaskell-best-practices/scripts/with-toolchain"
-                wrapper.parent.mkdir(parents=True)
-                wrapper.write_text(f"#!{sys.executable}\nimport os, pathlib, sys, time\n"
-                                   "print('child stdout', flush=True)\nprint('child stderr', file=sys.stderr, flush=True)\n"
-                                   "pathlib.Path('child.tmp').write_text(str(os.getpid()))\n"
-                                   "pathlib.Path('child.tmp').rename('child.pid')\ntime.sleep(60)\n")
-                wrapper.chmod(0o755)
+                cabal = directory / "bin/cabal"
+                cabal.parent.mkdir()
+                cabal.write_text(f"#!{sys.executable}\nimport os, pathlib, sys, time\n"
+                                 "print('child stdout', flush=True)\nprint('child stderr', file=sys.stderr, flush=True)\n"
+                                 "pathlib.Path('child.tmp').write_text(str(os.getpid()))\n"
+                                 "pathlib.Path('child.tmp').rename('child.pid')\ntime.sleep(60)\n")
+                cabal.chmod(0o755)
                 runner = "import signal, sys; signal.signal(signal.SIGINT, signal.default_int_handler); from pathlib import Path; import transport_fixture as t; t.ROOT=Path(sys.argv[1]); sys.argv=['fixture','body','--evidence-dir',sys.argv[1]]; t.main()"
+                path = os.pathsep.join((str(cabal.parent), os.environ.get("PATH", os.defpath)))
                 process = subprocess.Popen([sys.executable, "-c", runner, temp],
                                            cwd=Path(transport.__file__).parent,
+                                           env=dict(os.environ, PATH=path),
                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 child = None
                 try:

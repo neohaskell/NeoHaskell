@@ -544,6 +544,7 @@ test-suite nhcore-test
     Schema.JsonSchemaSpec
     SetSpec
     StreamSpec
+    SubprocessSpec
     TaskSpec
     Test.AppSpec.AppSpecSpec
     Test.AppSpec.VerifySpec
