@@ -1,0 +1,46 @@
+adr-index:
+  - 'docs/decisions/**'
+agent-tools:
+  - '.agents/**'
+ci-implementation:
+  - '.github/ci-paths.yml'
+  - '.github/workflows/ci.yml'
+  - '.hlint/{cabal_extensions,source_rules}.py'
+  - 'infra/cicd/lint-dialect.sh'
+dialect:
+  - '*.{hs,lhs,cabal}'
+  - '!(.agents|.github)/**/*.{hs,lhs,cabal}'
+  - '{.agents,.github}[^/]*/**/*.{hs,lhs,cabal}'
+  - 'neo/assets/templates/project.cabal.j2'
+  - '.hlint.yaml'
+  - '.hlint/**'
+  - 'infra/cicd/lint-dialect.sh'
+framework:
+  - '{core,integrations,testbed}/**/!(*.md|*.mdx)'
+  - 'cabal.project*'
+  - 'flake.{nix,lock}'
+  - 'nix/{hix,act}.nix'
+ide:
+  - 'neo/assets/ide/**'
+installer:
+  - '.github/workflows/{release,ops}.yml'
+  - 'infra/cicd/check-install.sh'
+  - 'installer/**'
+  - 'neo/lifecycle/**'
+rust:
+  - 'neo/{Cargo.toml,Cargo.lock,build.rs,src/**,tests/**,.cargo/**,flake.nix,flake.lock,lifecycle/**,starter/**,assets/templates/**,assets/ide/dist/**}'
+  - '.cargo/**'
+package:
+  - 'neo/**'
+  - 'nix/neo-package.nix'
+  - 'flake.{nix,lock}'
+  - 'installer/**'
+  - '{core,integrations,neoctl}/**/!(*.md|*.mdx)'
+  - 'infra/cicd/smoke-consumer.sh'
+consumer:
+  - '{core,integrations,neoctl}/**/!(*.md|*.mdx)'
+  - 'nix/neo-package.nix'
+  - 'neo/{Cargo.toml,Cargo.lock,build.rs,src/**,.cargo/**,flake.nix,flake.lock,lifecycle/**,starter/**,assets/templates/**,assets/ide/dist/**}'
+  - '.cargo/**'
+  - 'flake.{nix,lock}'
+  - 'infra/cicd/smoke-consumer.sh'

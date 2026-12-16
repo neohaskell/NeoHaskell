@@ -21,7 +21,7 @@ pub(crate) fn current_candidate() -> &'static CandidateFixture {
         let root = temporary.path().join("corpus");
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let generator = source.join(
-            ".agents/skills/neohaskell-release/scripts/releases/candidate_contract_tests/generate_fixtures.py",
+            "installer/release/fixtures/generate_fixtures.py",
         );
         let output = Command::new("python3")
             .arg("-B")

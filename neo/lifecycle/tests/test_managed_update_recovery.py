@@ -50,7 +50,7 @@ def nix(*arguments):
 def fixture_module():
     import sys
 
-    sys.path.insert(0, str(ROOT / ".agents/skills/neohaskell-release/scripts/releases/candidate_contract_tests"))
+    sys.path.insert(0, str(ROOT / "installer/release/fixtures"))
     import generate_fixtures
     return generate_fixtures
 

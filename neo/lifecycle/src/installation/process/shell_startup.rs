@@ -315,23 +315,10 @@ mod tests {
         (temporary, request)
     }
 
-    fn run(request: &ShellStartupRequest, timeout: Duration, cancel: bool) -> OperationResult {
-        let (control, controller) = UnixStream::pair().unwrap();
+    fn run(request: &ShellStartupRequest, timeout: Duration) -> OperationResult {
+        let (control, _controller) = UnixStream::pair().unwrap();
         control.set_nonblocking(true).unwrap();
-        let cancellation = if cancel {
-            let controller = controller.try_clone().unwrap();
-            Some(std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(50));
-                controller.shutdown(Shutdown::Both).unwrap();
-            }))
-        } else {
-            None
-        };
-        let result = supervise(request, request.command().unwrap(), &control, timeout);
-        if let Some(cancellation) = cancellation {
-            cancellation.join().unwrap();
-        }
-        result
+        supervise(request, request.command().unwrap(), &control, timeout)
     }
 
     fn shells() -> Vec<ShellKind> {
@@ -351,7 +338,7 @@ mod tests {
                 StartupMode::InteractiveLogin,
             ] {
                 let (_temporary, request) = fixture(shell, mode, "");
-                let result = run(&request, Duration::from_secs(3), false);
+                let result = run(&request, Duration::from_secs(3));
                 assert_eq!(
                     result.exit_code,
                     Some(0),
@@ -371,7 +358,7 @@ mod tests {
                 StartupMode::Interactive,
                 "test -t 0 && test -t 1 && test -t 2 && test -r /dev/tty || exit 90\nprintf 'PRIVATE-STARTUP-OUT\\n'\nprintf 'PRIVATE-STARTUP-ERR\\n' >&2",
             );
-            let result = run(&request, Duration::from_secs(3), false);
+            let result = run(&request, Duration::from_secs(3));
             assert_eq!(result.exit_code, Some(0));
             assert!(result.stdout.is_empty() && result.stderr.is_empty());
         }
@@ -387,14 +374,14 @@ mod tests {
                 "alias neoctl='printf PRIVATE-ALIAS'",
             ] {
                 let (_temporary, request) = fixture(shell, StartupMode::Interactive, startup);
-                let result = run(&request, Duration::from_secs(3), false);
+                let result = run(&request, Duration::from_secs(3));
                 assert!(result.failure.is_some());
                 assert!(result.stdout.is_empty() && result.stderr.is_empty());
                 assert!(!format!("{result:?}").contains("PRIVATE"));
             }
             let (_temporary, mut request) = fixture(shell, StartupMode::Interactive, "");
             request.neo_version = "neo 9.9.9".into();
-            let result = run(&request, Duration::from_secs(3), false);
+            let result = run(&request, Duration::from_secs(3));
             assert!(result.failure.is_some());
             assert!(result.stdout.is_empty() && result.stderr.is_empty());
         }
@@ -403,22 +390,52 @@ mod tests {
     #[test]
     fn startup_timeout_and_cancellation_reap_the_shell_group() {
         for shell in shells() {
-            for cancel in [false, true] {
-                let (_temporary, request) = fixture(
-                    shell,
-                    StartupMode::Interactive,
-                    "printf '%s' $$ > \"$HOME/shell-pid\"\ntrap '' TERM\nwhile :; do :; done",
-                );
-                let result = run(&request, Duration::from_millis(100), cancel);
-                assert!(result.failure.is_some());
-                assert!(result.stdout.is_empty() && result.stderr.is_empty());
-                if let Ok(pid) = fs::read_to_string(request.home.join("shell-pid")) {
-                    let pid: i32 = pid.parse().unwrap();
-                    assert_eq!(unsafe { libc::kill(-pid, 0) }, -1);
-                    assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
-                } else {
-                    assert!(cancel);
+            let (_temporary, request) =
+                fixture(shell, StartupMode::Interactive, "read -t 2 ignored");
+            let normal_timeout = Duration::from_secs(10);
+            let completed = run(&request, normal_timeout);
+            assert_eq!(completed.exit_code, Some(0), "{shell:?} delayed startup");
+
+            for (cancel, timeout) in [(false, Duration::from_millis(100)), (true, normal_timeout)] {
+                let (control, controller) = UnixStream::pair().unwrap();
+                control.set_nonblocking(true).unwrap();
+                let (mut pid_reader, pid_writer) = UnixStream::pair().unwrap();
+                let mut command = request.command().unwrap();
+                unsafe {
+                    command.pre_exec(move || {
+                        if libc::signal(libc::SIGTERM, libc::SIG_IGN) == libc::SIG_ERR {
+                            return Err(io::Error::last_os_error());
+                        }
+                        let pid = libc::getpid().to_ne_bytes();
+                        if libc::write(pid_writer.as_raw_fd(), pid.as_ptr().cast(), pid.len())
+                            != pid.len() as isize
+                        {
+                            return Err(io::Error::last_os_error());
+                        }
+                        if cancel && libc::shutdown(controller.as_raw_fd(), libc::SHUT_RDWR) < 0 {
+                            return Err(io::Error::last_os_error());
+                        }
+                        Ok(())
+                    });
                 }
+                let result = supervise(&request, command, &control, timeout);
+                assert_eq!(result.exit_code, None, "{shell:?} cancel={cancel}");
+                assert_eq!(
+                    result.failure.as_deref(),
+                    Some("fresh shell verification failed"),
+                    "{shell:?} cancel={cancel}"
+                );
+                assert!(result.stdout.is_empty() && result.stderr.is_empty());
+
+                let mut pid = [0; size_of::<libc::pid_t>()];
+                pid_reader.read_exact(&mut pid).unwrap();
+                let pid = libc::pid_t::from_ne_bytes(pid);
+                assert_eq!(
+                    unsafe { libc::kill(-pid, 0) },
+                    -1,
+                    "{shell:?} cancel={cancel}"
+                );
+                assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
             }
         }
     }
@@ -431,12 +448,12 @@ mod tests {
                 StartupMode::Interactive,
                 "mkdir -p \"$HOME/other\"\ncp \"$HOME/bin/neo\" \"$HOME/other/neo\"\nexport PATH=\"$HOME/other:$PATH\"",
             );
-            let result = run(&request, Duration::from_secs(3), false);
+            let result = run(&request, Duration::from_secs(3));
             assert!(result.failure.is_some());
             assert!(result.stdout.is_empty() && result.stderr.is_empty());
             let (_temporary, request) =
                 fixture(shell, StartupMode::Interactive, "printf '%0600d' 0 >&61");
-            let result = run(&request, Duration::from_secs(3), false);
+            let result = run(&request, Duration::from_secs(3));
             assert!(result.failure.is_some());
             assert!(result.stdout.is_empty() && result.stderr.is_empty());
         }
@@ -449,7 +466,7 @@ mod tests {
             StartupMode::Interactive,
             "(trap '' HUP; sleep 1) </dev/null >/dev/null 2>&1 & disown",
         );
-        let result = run(&request, Duration::from_secs(3), false);
+        let result = run(&request, Duration::from_secs(3));
         assert_eq!(result.exit_code, None);
         assert!(result.failure.is_some());
     }

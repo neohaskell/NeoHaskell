@@ -66,18 +66,20 @@ secure reader over a plaintext loopback socket to isolate read/close behavior;
 it cannot stand in for public secure request success. All three body modes observe
 peer closure and require it before the source EOF latch/deadline.
 
-The script uses Python stdlib loopback fixtures and invokes
-`.agents/skills/neohaskell-best-practices/scripts/with-toolchain cabal repl`
-for the actual Haskell request path. It checks clean compilation and
-explicit output markers rather than trusting GHCi exit0. Temporary synthetic
-keys are deleted and listeners close in `finally`; no system trust is changed.
+Run a mode from the repository root in the pinned shell.
 
-Linux CI runs all six modes in `test-transport` and requires that job in
-`ci-gate`. Current main removed `./dev`, `scripts/spec-check`,
-`scripts/workflow-check` and `codemap/`. Their removal is preserved. C4 now
-executes the current aggregate gate with successful, failed, cancelled,
-skipped and missing transport results. The obsolete combined criteria-report
-consumer is not restored. Core and service jobs remain required independently.
+```sh
+nix develop .#ci --command core/test/Http/transport_fixture.py body
+```
+
+The script uses Python loopback fixtures and runs `cabal repl` in that shell
+to send Haskell requests. It checks compilation and required output markers.
+The script deletes temporary keys and closes fixture listeners.
+
+Linux CI runs the core and service suites and all six transport modes in
+`framework`. The `verify` job checks the framework result, and `CI gate`
+requires verification to pass. C4 exercises the gate with successful, failed,
+cancelled, skipped and missing framework results.
 Each successful transport mode emits one exact
 `PASS script:core/test/Http/transport_fixture.py#<mode>` receipt and the printed
 `Http.Client.syntheticTransport` fixture marker. Nonzero exit (including 77),

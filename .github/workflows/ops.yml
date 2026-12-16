@@ -1,0 +1,94 @@
+name: Operations
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - website/**
+      - .github/workflows/ops.yml
+  pull_request:
+    paths:
+      - website/**
+      - .github/workflows/ops.yml
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      check:
+        description: Operation to run
+        type: choice
+        options: [installer, website]
+        default: installer
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ops-${{ github.event_name == 'schedule' && 'installer' || inputs.check || 'website' }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  website:
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.check == 'website'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci
+      - run: npm run check:translations
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: website/dist
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main'
+    needs: website
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+
+  installer:
+    if: github.event_name == 'schedule' || inputs.check == 'installer'
+    name: Install and run starter (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-24.04
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          install_url: https://releases.nixos.org/nix/nix-2.35.6/install
+          install_sha256: 6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e
+          set_as_trusted_user: false
+          extra_nix_config: accept-flake-config = true
+      - name: Install the public release and exercise a starter
+        run: sh infra/cicd/check-install.sh

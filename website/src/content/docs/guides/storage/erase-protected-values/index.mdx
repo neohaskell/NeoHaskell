@@ -35,7 +35,7 @@ Follow the [complete owned-record example](https://github.com/neohaskell/NeoHask
 From a fresh checkout of [the framework at this revision](https://github.com/neohaskell/NeoHaskell/tree/414602b9510a92dfac647bc68d6afadfb594502c), run the example against a disposable local PostgreSQL server. The test role `neohaskell` needs permission to create databases. The example uses its own test credentials and a local provider. From the repository root, with the three application ports free, run:
 
 ```sh
-DB_HOST=127.0.0.1 TESTBED_HTTP_PORT=19150 TESTBED_OAUTH_PORT=19151 TESTBED_FIXTURE_PORT=19152 nix develop --command .agents/skills/neohaskell-test/scripts/run-testbed --strict
+DB_HOST=127.0.0.1 TESTBED_HTTP_PORT=19150 TESTBED_OAUTH_PORT=19151 TESTBED_FIXTURE_PORT=19152 nix develop --command bash testbed/scripts/run-tests.sh
 ```
 
 Open the [HTTP scenario](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/testbed/tests/integrations/cryptoerasure-m2.hurl) alongside the run. Look at the owner’s two protected values before and after the request. Only the targeted value should become `Erased`. The [restart checks](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/testbed/scripts/verify-cryptoerasure-restart.py) exercise a pending request and an explicit retry. Keep the fixture’s failure-injection switches out of the public commands in your application.

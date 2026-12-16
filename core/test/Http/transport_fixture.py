@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Synthetic loopback transport regressions. Invoke from the repository root.
+"""Synthetic loopback transport regressions.
 
-Uses the repository toolchain and process-private Linux trust bundles.
+Run from the repository root with `nix develop .#ci --command`.
+The fixture uses the caller's Cabal and process-private Linux trust bundles.
 No external provider or globally installed fixture CA is used.
 """
 import argparse
@@ -148,8 +149,7 @@ def clean_env():
 def repl(fixture, directory, name, expressions, env):
     source = directory / (name + ".ghci")
     source.write_text(COMMON + expressions + "\n:quit\n")
-    command = [str(ROOT / ".agents/skills/neohaskell-best-practices/scripts/with-toolchain"),
-               "cabal", "repl", "lib:nhcore",
+    command = ["cabal", "repl", "lib:nhcore",
                "--project-file=cabal.project.dev", "--offline", "-j1", "-v0",
                "--repl-options=-package crypton-x509-store"]
     with source.open() as stream:

@@ -47,7 +47,7 @@ nix develop --command hurl --test testbed/tests/scenarios/meter-reading.hurl tes
 Stop the manually started application with Ctrl+C. Give the PostgreSQL user permission to create databases, then run the complete maintained testbed with fresh databases:
 
 ```sh
-nix develop --command .agents/skills/neohaskell-test/scripts/run-testbed --strict
+nix develop --command bash testbed/scripts/run-tests.sh
 ```
 
 ### Generate and download an owned PDF
@@ -59,7 +59,7 @@ The maintained `testbed/tests/integrations/generated-pdf.hurl` scenario requests
 From the repository root, start PostgreSQL on port 5432 with a `neohaskell` user and password. The user must be able to create databases. Run the maintained suite with three free loopback ports:
 
 ```sh
-DB_HOST=127.0.0.1 TESTBED_HTTP_PORT=19150 TESTBED_OAUTH_PORT=19151 TESTBED_FIXTURE_PORT=19152 nix develop --command .agents/skills/neohaskell-test/scripts/run-testbed --strict
+DB_HOST=127.0.0.1 TESTBED_HTTP_PORT=19150 TESTBED_OAUTH_PORT=19151 TESTBED_FIXTURE_PORT=19152 nix develop --command bash testbed/scripts/run-tests.sh
 ```
 
 The runner creates fresh private databases for both testbed applications and rewrites the scenario ports. The scenario requires a fresh database because it checks the first and second completion counts.
@@ -103,7 +103,7 @@ The fixture declarations live in `testbed/spec-demo/SpecDemo.hs`. `Service.Event
 From the repository root, start PostgreSQL with a test user that can create databases. Run the maintained testbed against private ports, then create another fresh database for the service fixture:
 
 ```bash
-DB_HOST=127.0.0.1 TESTBED_HTTP_PORT=19150 TESTBED_OAUTH_PORT=19151 TESTBED_FIXTURE_PORT=19152 nix develop --command .agents/skills/neohaskell-test/scripts/run-testbed --strict
+DB_HOST=127.0.0.1 TESTBED_HTTP_PORT=19150 TESTBED_OAUTH_PORT=19151 TESTBED_FIXTURE_PORT=19152 nix develop --command bash testbed/scripts/run-tests.sh
 ```
 
 ```bash
@@ -156,14 +156,14 @@ nix develop --command .agents/skills/tdd/scripts/test-match 'redacts nested opti
 Run the maintained suite from the repository root with PostgreSQL running and ports 8080, 8081, and 8181 free:
 
 ```sh
-nix develop --command .agents/skills/neohaskell-test/scripts/run-testbed --strict
+nix develop --command bash testbed/scripts/run-tests.sh
 ```
 
 To use private loopback ports, set all three testbed ports before the same command. The runner passes them to both applications, the OAuth fixture, and its Hurl requests. Unset variables keep the default ports above.
 The fixture's signed JWT retains its fixed `http://127.0.0.1:8181/oidc` issuer claim; the discovery and key requests use the selected fixture port.
 
 ```sh
-TESTBED_HTTP_PORT=18880 TESTBED_OAUTH_PORT=18881 TESTBED_FIXTURE_PORT=8181 TESTBED_OAUTH_LOG_DIR=.agents-state/testbed nix develop --command .agents/skills/neohaskell-test/scripts/run-testbed --strict
+TESTBED_HTTP_PORT=18880 TESTBED_OAUTH_PORT=18881 TESTBED_FIXTURE_PORT=8181 TESTBED_OAUTH_LOG_DIR=.agents-state/testbed nix develop --command bash testbed/scripts/run-tests.sh
 ```
 
 The runner creates private databases, runs `testbed/tests/integrations/cryptoerasure-m2.hurl`, and restarts the OAuth testbed for `testbed/scripts/verify-cryptoerasure-restart.py`. One check rejects the result command after key deletion. A separate check pauses after the key transaction commits and before the result callback runs, stops the owned OAuth process, and restarts it. Both checks read the pending application state after restart, retry explicitly, and require `AlreadyErased` completion. The crash check restarts once more and reads back the completed event through the authorized query. A further check stops the process before the key action, verifies that the key remains active and the request remains pending after restart, then requires an explicit retry to record `ErasedNow`. The application must retain and retry pending requests; the framework does not promise automatic replay after a crash. The OAuth-enabled and disabled application setups both register the outbound handler; the authenticated scenario uses port 8081.
@@ -176,7 +176,7 @@ To run this reconstruction check with a private PostgreSQL server already listen
 
 ```sh
 mkdir -p .agents-state/nh140-cell10
-DB_HOST=127.0.0.1 DB_PORT=19540 DB_USER=neohaskell DB_PASSWORD=neohaskell PGPASSWORD=neohaskell TESTBED_HTTP_PORT=19550 TESTBED_OAUTH_PORT=19551 TESTBED_FIXTURE_PORT=19552 TESTBED_OAUTH_LOG_DIR=.agents-state/nh140-cell10 TESTBED_CABAL_BUILDDIR=.agents-state/nh140-cell10/testbed-build CABAL_BUILD_JOBS=1 nix develop --command .agents/skills/neohaskell-test/scripts/run-testbed --strict --timeout 1200 --transcript .agents-state/nh140-cell10/reconstruction.log
+DB_HOST=127.0.0.1 DB_PORT=19540 DB_USER=neohaskell DB_PASSWORD=neohaskell PGPASSWORD=neohaskell TESTBED_HTTP_PORT=19550 TESTBED_OAUTH_PORT=19551 TESTBED_FIXTURE_PORT=19552 TESTBED_OAUTH_LOG_DIR=.agents-state/nh140-cell10 TESTBED_CABAL_BUILDDIR=.agents-state/nh140-cell10/testbed-build CABAL_BUILD_JOBS=1 nix develop --command bash testbed/scripts/run-tests.sh --timeout 1200 --transcript .agents-state/nh140-cell10/reconstruction.log
 ```
 
 The strict runner also issues a signed token for a second user. That user cannot read or erase the owner's case even when it submits the known reference. The runner checks the owner response and active PostgreSQL key after denial. The private PostgreSQL command in the callback-death section below runs this assertion. A passing run prints `A valid other user could neither read nor erase the owner's protected case`.
@@ -186,7 +186,7 @@ The same strict command checks that a rejected result command records a callback
 The strict runner also kills its owned OAuth application while PostgreSQL is inserting the result callback's `ErasureCompleted` event. A private trigger pauses that insert after the key deletion commits. The runner checks that the key is tombstoned and the application request is still pending, kills the application, clears the trigger, and restarts it. The completed event must be absent after the crash. An explicit retry then records `AlreadyErased` without restoring the key. The private trigger is scoped to one case in the runner's fresh database and is removed before retry. To run this cell against a PostgreSQL instance already listening on private port 19440, use:
 
 ```sh
-DB_HOST=127.0.0.1 DB_PORT=19440 DB_USER=neohaskell DB_PASSWORD=neohaskell TESTBED_HTTP_PORT=19450 TESTBED_OAUTH_PORT=19451 TESTBED_FIXTURE_PORT=19452 TESTBED_OAUTH_LOG_DIR=.agents-state/nh140-matrix TESTBED_CABAL_BUILDDIR=.agents-state/nh140-matrix/testbed-build CABAL_BUILD_JOBS=1 nix develop --command .agents/skills/neohaskell-test/scripts/run-testbed --strict --timeout 1200 --transcript .agents-state/nh140-matrix/callback-death-green.log
+DB_HOST=127.0.0.1 DB_PORT=19440 DB_USER=neohaskell DB_PASSWORD=neohaskell TESTBED_HTTP_PORT=19450 TESTBED_OAUTH_PORT=19451 TESTBED_FIXTURE_PORT=19452 TESTBED_OAUTH_LOG_DIR=.agents-state/nh140-matrix TESTBED_CABAL_BUILDDIR=.agents-state/nh140-matrix/testbed-build CABAL_BUILD_JOBS=1 nix develop --command bash testbed/scripts/run-tests.sh --timeout 1200 --transcript .agents-state/nh140-matrix/callback-death-green.log
 ```
 
 The strict runner also injects a typed failure into the selected erasure action before key deletion. It requires a `RunnerProcessingFailure` record, an owner-visible pending request, and one active key in PostgreSQL. It restarts the application, retries the request, and checks that the key is tombstoned and the completion event persists. A passing run prints `A typed action failure left the key active, then explicit retry erased it`. Use the same strict command above with a private PostgreSQL instance and private testbed ports.
@@ -203,7 +203,7 @@ The first focused run reports one example and zero failures. The second checks a
 To run the persisted fault cases with the maintained testbed, reserve two more private ports and set `CRYPTOERASURE_FAULT_TESTS=1`:
 
 ```sh
-DB_HOST=127.0.0.1 DB_PASSWORD=neohaskell TESTBED_HTTP_PORT=19150 TESTBED_OAUTH_PORT=19151 TESTBED_FIXTURE_PORT=19152 TESTBED_FAULT_HTTP_PORT=19153 TESTBED_FAULT_FIXTURE_PORT=19154 CRYPTOERASURE_FAULT_TESTS=1 CRYPTOERASURE_FAULT_REPORT_DIR=.agents-state/cryptoerasure-faults CRYPTOERASURE_REPLAY_REPORT_DIR=.agents-state/cryptoerasure-replay nix develop --command .agents/skills/neohaskell-test/scripts/run-testbed --strict
+DB_HOST=127.0.0.1 DB_PASSWORD=neohaskell TESTBED_HTTP_PORT=19150 TESTBED_OAUTH_PORT=19151 TESTBED_FIXTURE_PORT=19152 TESTBED_FAULT_HTTP_PORT=19153 TESTBED_FAULT_FIXTURE_PORT=19154 CRYPTOERASURE_FAULT_TESTS=1 CRYPTOERASURE_FAULT_REPORT_DIR=.agents-state/cryptoerasure-faults CRYPTOERASURE_REPLAY_REPORT_DIR=.agents-state/cryptoerasure-replay nix develop --command bash testbed/scripts/run-tests.sh
 ```
 
 The fault checks create a fresh `nh_cryptoerasure_fault_` database for each case. They require an authorized `Available` read, then inject a missing key, malformed envelope, unavailable key table, a swap of two stored protected envelopes, or a copy of the second field's storage context to the first. All nine faults make the owner query return HTTP 500 without the protected value. An absent envelope or copied storage context makes replay report `failed` through `/ready` with HTTP 503.
@@ -239,7 +239,7 @@ Ports 8080 and 8081 must be free.
 
 ```bash
 # From the repository root, with PostgreSQL running locally.
-nix develop --command .agents/skills/neohaskell-test/scripts/run-testbed --strict
+nix develop --command bash testbed/scripts/run-tests.sh
 ```
 
 The Meter feature exercises the starter's event, entity, command and query declarations against the real Web and PostgreSQL services. The command uses the sole registered public adapter. The query uses the recorded event's meter ID to select the destination row. The scenario checks the submitted reading through a keyed query after asynchronous projection. Run it against the running testbed with `nix develop --command hurl --test testbed/tests/scenarios/meter-reading.hurl`, or run the full suite below.
@@ -275,7 +275,7 @@ TESTBED_HTTP_HOST=127.0.0.1 TESTBED_HTTP_PORT=18880 nix develop --command cabal 
 The maintained runner also sets `TESTBED_HTTP_HOST` (default `"127.0.0.1"`) and `TESTBED_HTTP_PORT`, verifies that `/health` responds on loopback while non-loopback IPv4 interfaces keep that port free, and runs the full Hurl suite:
 
 ```sh
-TESTBED_HTTP_HOST=127.0.0.1 TESTBED_HTTP_PORT=18880 TESTBED_OAUTH_PORT=18881 TESTBED_FIXTURE_PORT=8181 nix develop --command .agents/skills/neohaskell-test/scripts/run-testbed --strict
+TESTBED_HTTP_HOST=127.0.0.1 TESTBED_HTTP_PORT=18880 TESTBED_OAUTH_PORT=18881 TESTBED_FIXTURE_PORT=8181 nix develop --command bash testbed/scripts/run-tests.sh
 ```
 
 The Owned Feature declares `MapErasedSecret` and its `ErasedCopyRecorded` event. The strict restart check observes the rebuilt query after a fresh process starts.
@@ -301,7 +301,7 @@ The maintained Hurl testbed exercises the declared cart and stock commands, quer
 `cart-stock-activity.hurl` checks the shared `CartStockActivity` projection. It observes cart creation and stock initialization in one row, then waits for the cart addition and stock reservation before checking that their undeclared payloads left the shared row unchanged. Run the maintained suite below, or run `nix develop --command hurl --test testbed/tests/scenarios/cart-stock-activity.hurl` while the testbed is running on the default HTTP port.
 
 ```sh
-TESTBED_HTTP_PORT=18880 TESTBED_OAUTH_PORT=18881 TESTBED_FIXTURE_PORT=8181 nix develop --command .agents/skills/neohaskell-test/scripts/run-testbed --strict
+TESTBED_HTTP_PORT=18880 TESTBED_OAUTH_PORT=18881 TESTBED_FIXTURE_PORT=8181 nix develop --command bash testbed/scripts/run-tests.sh
 ```
 
 ### Run the public matcher example
@@ -335,7 +335,7 @@ nix develop --command hurl --test testbed/tests/commands/save-iban.hurl
 The maintained runner executes both the default local upload scenarios and the S3 upload scenario automatically:
 
 ```bash
-nix develop --command .agents/skills/neohaskell-test/scripts/run-testbed --strict
+nix develop --command bash testbed/scripts/run-tests.sh
 ```
 
 The runner starts the S3-configured testbed on a separate fresh database and prints the database name. The local file scenarios upload the same PNG bytes for the anonymous owner. In a shared database, deduplication returns that earlier file reference and its `fixtures/crlf-test.png` filename, and the S3 scenario fails.

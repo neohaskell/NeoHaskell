@@ -56,87 +56,14 @@ checks run and any unavailable coverage. A skipped required check is incomplete.
 
 ## Generated project contract
 
-Run from the repository root on the host, or set `NEOHASKELL_ROOT` to the
-checked-out repository. The full script invokes Nix for its build and generated
-project phases. Follow the [verification environment decision](../nix-haskell-tools/SKILL.md#choose-the-verification-environment).
+Build the packaged CLI and test a fresh project at the committed source revision. Run these commands from the repository root.
 
 ```sh
-./.agents/skills/neohaskell-consumer-verification/scripts/neo-consumer-contract --self-test
-./.agents/skills/neohaskell-consumer-verification/scripts/neo-consumer-contract
+neo_path=$(nix build .#neo --no-link --print-out-paths)
+sh infra/cicd/smoke-consumer.sh "$neo_path/bin/neo" "$PWD" "$(git rev-parse HEAD)"
 ```
 
-The self-test exercises bounded child execution, process cleanup, quoting,
-failure propagation and readiness polling. It does not build a Neo binary or
-prove a generated project works. It uses only local fixture commands and a
-loopback readiness server when the environment permits binding one.
-
-The full contract builds the packaged `neo` binary unless `NEO_BIN` points to an
-existing executable. It then generates a project with `neo new` in offline mode
-from the embedded starter and checks the expected project files and absence of
-internal provenance. It verifies that the starter compatibility record agrees
-with the starter lock and that generated Flake and Cabal pins agree.
-
-The build, test and runtime phases must all pass for a full result:
-
-- `neo build` compiles the generated app against an isolated Git snapshot of the
-  exact checked-out NeoHaskell revision. The contract sets
-  `NEO_NEOHASKELL_SOURCE` only for this exact-checkout proof and verifies the
-  regenerated Flake and Cabal inputs point to that revision.
-- `neo test --ci` completes the generated project's Haskell unit, property and
-  integration tests plus its Hurl scenarios.
-- `neo run` stays alive in a dedicated process session, answers HTTP `200` from
-  `/health` with the expected body, and passes the starter smoke command.
-  Teardown terminates the whole process group.
-
-Each long-running child has a wall-clock bound. On failure, the scratch project
-and bounded phase logs remain under
-`.agents-state/neohaskell-consumer-verification/` for diagnosis. The full
-contract requires Nix, Git, curl, Python and a working Haskell build environment.
-Offline `neo new` generation does not make the build, test or runtime phases
-offline.
-
-`neo-consumer-contract` tests the current checkout. PR verification uses that
-revision for the CLI, starter and framework. Release preparation freezes the
-starter pins to its candidate framework revision before packaging the CLI.
-Cache population must use the corresponding tested source and binary.
-Run the full contract after committing the PR source, because its isolated Git
-snapshot reads `HEAD`. Record that revision and the result. Run it on a capable
-host or a Linux Actions runner at the same PR head if local capacity is
-insufficient. A script self-test or a 4 GiB Docker out-of-memory termination
-does not establish the generated-project result or waive the required gate.
-
-
-## Sealed Rust dependencies
-
-Run `./.agents/skills/neohaskell-consumer-verification/scripts/check-neo-rust-deps`
-with Python 3.11 or later from a committed checkout on a supported native host.
-The script checks donor and final derivation identities, compares the locked
-Cargo graphs, and checks the sealed build logs, negative lock fixture and
-installed output. Use `--identity-only` to compare derivations without building.
-The native check needs logs from a local build of both Nix packages.
-
-## Embedded IDE bundle
-
-Run the fixture self-test or the full lockfile rebuild:
-
-```sh
-./.agents/skills/neohaskell-consumer-verification/scripts/neo-dist-check --self-test
-./.agents/skills/neohaskell-consumer-verification/scripts/neo-dist-check
-```
-
-The self-test checks exact file sets and bytes and rejects missing, extra,
-changed or symlink entries. It is offline and does not run the frontend build.
-The full check uses the pinned Neo development shell, runs `npm ci`, compiles
-TypeScript and builds Vite output into temporary owner-scoped storage. It then
-compares every relative file path and byte sequence against
-`neo/assets/ide/dist`. Extra files are detected even when Git would not report
-them because they are untracked. A full pass proves the committed bundle matches
-that rebuild; it does not replace frontend behavior tests.
-
-The CI workflow runs both owner self-tests and the applicable full check. Every
-PR runs the generated-project contract, including drafts and documentation
-changes. The aggregate gate requires its success. Component-specific draft and
-path selection does not permit skipping the generated-project contract.
+Record the tested revision and the result of generation, build, tests and HTTP startup. Follow the [CI/CD commands](../../../infra/cicd/README.md) for release and public installer checks. The [CI workflow](../../../.github/workflows/ci.yml) owns IDE bundle freshness. Rebuild the lockfile install in `neo/assets/ide` and compare the temporary build output with its committed `dist` directory.
 
 ## Source-owned agent guidance
 

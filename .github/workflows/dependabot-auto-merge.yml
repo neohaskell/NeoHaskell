@@ -26,10 +26,8 @@ concurrency:
 
 jobs:
   triage:
-    # Both guards matter: the login check (not `github.actor`, which is the
-    # actor of the *event* — a human re-open would spoof it) and the repo check,
-    # so a fork running this workflow cannot merge anything.
     if: >-
+      github.actor == 'dependabot[bot]' &&
       github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.repository == 'neohaskell/NeoHaskell'
     runs-on: ubuntu-latest

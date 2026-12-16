@@ -64,14 +64,17 @@
           && (project.args.ghc or null) == null
           && pkgs.lib.all (tool: (project.args.shell.tools.${tool} or null)
             == toolchain.toolVersions.${tool}) (builtins.attrNames toolchain.toolVersions);
-        shellProject = if usesSharedTools then project.appendModule {
-          modules = toolchain.packageModules;
+        projectWithSigning =
+          if system == "aarch64-darwin" && builtins.pathExists toolchainFile
+          then project.appendModule { modules = toolchain.packageModules or [ ]; }
+          else project;
+        shellProject = if usesSharedTools then projectWithSigning.appendModule {
           shell.withHoogle = pkgs.lib.mkDefault false;
           shell.tools = pkgs.lib.mkForce (builtins.removeAttrs project.args.shell.tools
             (builtins.attrNames toolchain.toolVersions));
           shell.nativeBuildInputs = builtins.attrValues toolchain.tools
             ++ [ toolchain.editorTools toolchain.hoogle ];
-        } else project;
+        } else projectWithSigning;
         flake = shellProject.flake { };
       in flake // {
         legacyPackages = pkgs;
