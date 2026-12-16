@@ -486,7 +486,10 @@ jobs:
   publish-cache:
     name: Publish tested Nix outputs
     needs: [changes, verify]
-    if: needs.changes.outputs.publish-cache == 'true'
+    # Optional jobs skipped upstream must not suppress a successful verification.
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      needs.verify.result == 'success' && needs.changes.outputs.publish-cache == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: ci-cache
