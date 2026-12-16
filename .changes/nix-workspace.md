@@ -1,10 +1,10 @@
 ---
 group: platform
-component: Framework
-impact: none
-category: Improved
+component: CLI
+impact: compatible
+category: Fixed
 ---
 
 ## Summary
 
-Contributors can use `nix develop .#ci` for framework checks, `nix develop .#dev` for editor tools and `nix develop .#neo` for the CLI. All three shells use the repository's root lock file.
+On Apple silicon, the Nix installer now loads the system character conversion library at launch. You can run `neo-installer --version` without a library validation error. Existing projects need no changes.
