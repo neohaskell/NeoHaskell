@@ -78,8 +78,6 @@ jobs:
             runner: ubuntu-24.04
           - system: aarch64-linux
             runner: ubuntu-24.04-arm
-          - system: aarch64-darwin
-            runner: macos-15
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
@@ -92,17 +90,5 @@ jobs:
           install_sha256: 6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e
           set_as_trusted_user: false
           extra_nix_config: accept-flake-config = true
-      - name: Install the public stable tool pair
-        run: |
-          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 https://neohaskell.org/install -o "$RUNNER_TEMP/neo-install"
-          sh "$RUNNER_TEMP/neo-install" --yes
-      - name: Generate, build, test and run with installed neo
-        run: |
-          "$SHELL" -ls -- "$GITHUB_WORKSPACE/infra/cicd/smoke-consumer.sh" <<'SH'
-          set -eu
-          neo_version=$(neo --version)
-          neoctl_version=$(neoctl --version)
-          printf '%s\n' "$neo_version" "$neoctl_version"
-          test "$neo_version" = "neo ${neoctl_version#neoctl }"
-          exec sh "$1" "$(command -v neo)"
-          SH
+      - name: Install the public release and exercise a starter
+        run: sh infra/cicd/check-install.sh

@@ -27,19 +27,20 @@ if [ "${4--}" = - ]; then
 else
   releases=$(cat "$4")
 fi
-plan=$(printf '%s\n' "$pins" | jq -e --arg current "$current" --argjson releases "$releases" '
+plan=$(printf '%s\n%s\n' "$pins" "$releases" | jq -es --arg current "$current" '
   def version: split(".") | map(tonumber);
   def inventory:
     if type != "array" or any(.[]; (.name | type) != "string") or (map(.name) | length != (unique | length))
     then error("Invalid Cachix inventory") else . end;
-  def published:
+  def published($releases):
     $releases | if type != "array" then error("Invalid GitHub release inventory") else .[] end |
     select(.draft == false and .prerelease == false and any(.assets[]?; .name == "candidate.json" and .state == "uploaded")) |
     .tag_name | select(test("^neo-v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")) | ltrimstr("neo-v");
-  inventory | [ .[] | . + (.name |
+  if length != 2 then error("Expected two inventories") else . end |
+  .[1] as $releases | .[0] | inventory | [ .[] | . + (.name |
     capture("^neo-(?<version>(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*))-(?<system>x86_64-linux|aarch64-linux|aarch64-darwin)$")) ] |
   group_by(.version) | sort_by(.[0].version | version) as $groups |
-  [published] as $versions |
+  [published($releases)] as $versions |
   [$groups[] | .[0].version as $name | select(length == 3 and ($versions | index($name))) |
     select(all(.[]; .lastRevision.orphaned == false and
       (.version as $v | .lastRevision.storePath | test("^/nix/store/[0123456789abcdfghijklmnpqrsvwxyz]{32}-neo-pair-" + ($v | gsub("\\."; "\\.")) + "$")))) |

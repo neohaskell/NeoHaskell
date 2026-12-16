@@ -23,6 +23,8 @@ framework:
 ide:
   - 'neo/assets/ide/**'
 installer:
+  - '.github/workflows/{release,ops}.yml'
+  - 'infra/cicd/check-install.sh'
   - 'installer/**'
   - 'neo/lifecycle/**'
 rust:

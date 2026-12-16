@@ -64,7 +64,7 @@ grep -qx '### Migration from 0.20.3' actual
 jq -n '[range(10) as $i | ["aarch64-darwin","x86_64-linux","aarch64-linux"][] as $sys |
   select($i != 0 or $sys != "x86_64-linux") | "0.20.\($i)" as $v |
   {name:("neo-"+$v+"-"+$sys),lastRevision:{orphaned:false,storePath:("/nix/store/"+("0"*32)+"-neo-pair-"+$v)}}]' > pins.json
-jq -n '[range(10) | {tag_name:("neo-v0.20."+tostring),draft:false,prerelease:false,assets:[{name:"candidate.json",state:"uploaded"}]}]' > releases.json
+jq -n '[range(10) | {tag_name:("neo-v0.20."+tostring),draft:false,prerelease:false,body:("a"*150000),assets:[{name:"candidate.json",state:"uploaded"}]}]' > releases.json
 "$helpers/pin-rotate.sh" --dry-run 0.20.9 pins.json releases.json > plan
 jq -e '.keep == ["0.20.8","0.20.9"] and (.retire|length == 23) and all(.retire[]; test("^neo-0\\.20\\.[0-7]-"))' plan >/dev/null
 "$helpers/pin-rotate.sh" --dry-run failed pins.json releases.json | jq -e '.retire == []' >/dev/null

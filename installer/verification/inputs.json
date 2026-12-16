@@ -81,6 +81,7 @@
         ".github/workflows/ci.yml",
         ".github/workflows/release.yml",
         ".github/workflows/ops.yml",
+        "infra/cicd/check-install.sh",
         "infra/cicd/pin-rotate.sh",
         "infra/cicd/release-notes.sh",
         "infra/cicd/smoke-consumer.sh"

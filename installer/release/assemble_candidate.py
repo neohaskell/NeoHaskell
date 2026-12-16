@@ -296,6 +296,8 @@ if __name__ == "__main__":
     seed_args.add_argument("--inputs", type=Path, required=True)
     stage_args = commands.add_parser("stage")
     stage_args.add_argument("--inputs", type=Path, required=True)
+    validate_args = commands.add_parser("validate")
+    validate_args.add_argument("--inputs", type=Path, required=True)
     assemble_args = commands.add_parser("assemble")
     assemble_args.add_argument("--inputs", type=Path, required=True)
     assemble_args.add_argument("--artifacts", type=Path, required=True)
@@ -306,7 +308,11 @@ if __name__ == "__main__":
         seed(root, release_plan(root, args.source, args.revision, args.version), args.inputs)
     else:
         plan = json.loads((args.inputs / "plan.json").read_bytes())
-        if args.command == "stage":
+        if args.command == "validate":
+            if plan != release_plan(root, plan["change_source"], plan["build_revision"], plan["version"]):
+                raise ValueError("Release inputs differ from the verified source plan")
+            release_inputs(root, plan, plan["build_revision"], args.inputs, candidate._registry()[1])
+        elif args.command == "stage":
             stage(root, plan, args.inputs)
         else:
             assemble(root, plan, args.inputs, args.artifacts, args.platforms)
