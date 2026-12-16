@@ -27,6 +27,7 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
+      filters: ${{ steps.paths.outputs.changes }}
       adr-index: ${{ steps.paths.outputs.adr-index }}
       agent-tools: ${{ steps.paths.outputs.agent-tools }}
       dialect: ${{ steps.select.outputs.rehearse == 'true' || steps.paths.outputs.dialect == 'true' }}
@@ -48,6 +49,14 @@ jobs:
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: .github/ci-paths.yml
+      - name: Lint CI workflow changes
+        if: steps.paths.outputs.ci-implementation == 'true'
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -shellcheck= .github/workflows/ci.yml
       - id: select
         env:
           FULL: ${{ github.event_name == 'merge_group' || contains(github.event.pull_request.labels.*.name, 'run-full-ci') }}
@@ -539,6 +548,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Check PR and queue job selection
+        env:
+          OUTPUTS: ${{ toJSON(needs.changes.outputs) }}
+          FULL_PR: ${{ contains(github.event.pull_request.labels.*.name, 'run-full-ci') }}
+        run: |
+          jq -e --arg event "$GITHUB_EVENT_NAME" --arg full "$FULL_PR" '
+            (.filters | fromjson) as $paths
+            | ($event == "merge_group") as $queue
+            | ($full == "true" and ($paths | index("ci-implementation") != null)
+               and .["source-evidence"] == "true") as $rehearsal
+            | . as $out
+            | all("framework", "package", "rust";
+                . as $job | $out[$job] == (($rehearsal or
+                  (($queue or $full == "true") and ($paths | index($job) != null))) | tostring))
+            and (.["publish-cache"] == (($queue and
+              ($paths | any(. == "framework" or . == "package"))) | tostring))
+          ' <<< "$OUTPUTS"
       - name: Require each selected job to pass
         env:
           JOBS: ${{ toJSON(needs) }}
