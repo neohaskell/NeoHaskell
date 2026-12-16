@@ -2,6 +2,7 @@
   lib,
   mkDerivation,
   src,
+  stdenv,
   version,
   QuickCheck,
   aeson,
@@ -42,6 +43,10 @@ mkDerivation {
   ];
   testToolDepends = [ hspec-discover ];
 
+  # Cabal's executable and module directories share a name on case-insensitive filesystems.
+  preBuild = lib.optionalString stdenv.buildPlatform.isDarwin ''
+    mkdir -p dist/build/neoctl
+  '';
   doHaddock = false;
   license = lib.licenses.mit;
   mainProgram = "neoctl";
