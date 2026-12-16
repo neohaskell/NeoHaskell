@@ -8,13 +8,12 @@ command -v lsof >/dev/null || fail "lsof is required to identify the health serv
 port=${PORT:-8080}
 unset NEO_NEOHASKELL_SOURCE NEO_SKIP_NETWORK PORT
 work=$(mktemp -d "${TMPDIR:-/tmp}/neo-consumer.XXXXXXXX")
-launch() { python3 -c 'import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' "$neo" --ci "$@" & }
-run() { launch "$@"; wait "$!"; completed=$!; }
+start_neo_session() { python3 -c 'import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' "$neo" --ci "$@" & }
+run() { start_neo_session "$@"; wait "$!"; completed=$!; }
 cleanup() {
     result=$1; trap - EXIT; trap '' INT TERM
     set +u
     if [ -n "$!" ] && [ "$!" != "$completed" ]; then
-        # neo test starts its server in a separate process group within the same session.
         python3 -c '
 import os, signal, subprocess, sys, time
 from contextlib import suppress
@@ -65,7 +64,7 @@ free_port() { if curl --noproxy '*' -s --max-time 1 -o /dev/null "http://127.0.0
 free_port 8080
 run test
 free_port "$port"
-PORT="$port" launch run >"$work/run.log" 2>&1
+PORT="$port" start_neo_session run >"$work/run.log" 2>&1
 deadline=$(($(date +%s) + 240))
 while [ "$(date +%s)" -lt "$deadline" ] && kill -0 "$!" 2>/dev/null; do
     response=$(curl --noproxy '*' -s --max-time 2 -w '%{http_code}' "http://127.0.0.1:$port/health") || response=
