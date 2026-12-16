@@ -39,7 +39,7 @@
        message: "Use Core `Array`. Use the owning core API. Add missing operations in a core prerequisite PR."}
     # Core IO/Console/File
     - {name: [System.IO],
-       within: [Auth.OAuth2.Client, Auth.UrlValidation, Http.Client, Http.Client.Internal, Main, Service.Application, Service.ApplicationSpec, Service.Transport.Mcp],
+       within: [Auth.OAuth2.Client, Auth.UrlValidation, Directory, Http.Client, Http.Client.Internal, Main, Service.Application, Service.ApplicationSpec, Service.Transport.Mcp],
        message: "Use Core `IO`/`Console`/`File`. Use the owning core API. Add missing operations in a core prerequisite PR."}
     # Environment
     - {name: [System.Environment],
@@ -61,7 +61,8 @@
        message: "Use the owning Core or Basics API. Add missing operations in a core prerequisite PR."}
 
 - modules:
-    - {name: [Control.Exception, Control.Exception.Base], within: [Task, AsyncTask, IO], message: "NeoHaskell ownership. Exception mechanisms belong in Task, AsyncTask, or IO."}
+    - {name: [Control.Exception], within: [Task, AsyncTask, IO, Directory], message: "NeoHaskell ownership. Exception mechanisms belong in Task, AsyncTask, or IO. Directory masks its atomic file replacement."}
+    - {name: [Control.Exception.Base], within: [Task, AsyncTask, IO], message: "NeoHaskell ownership. Exception mechanisms belong in Task, AsyncTask, or IO."}
     - {name: [Data.IORef], within: [Var], message: "NeoHaskell ownership. Use Var or an atomic concurrency API according to the invariant."}
     - {name: [GHC.Conc, GHC.Conc.Sync], within: [AsyncTask], message: "NeoHaskell ownership. Thread inspection belongs in the owning concurrency API."}
     - {name: [Control.Concurrent.Async], within: [AsyncTask, Subprocess], message: "NeoHaskell ownership. Use AsyncTask for task concurrency. Raw Async belongs to AsyncTask or subprocess IO coordination."}
@@ -74,6 +75,9 @@
 - functions:
     - name:
         - Control.Exception.mask
+      within: [Task, AsyncTask, IO, Directory]
+      message: "NeoHaskell ownership. Exception mechanisms belong in Task, AsyncTask, or IO. Directory masks its atomic file replacement."
+    - name:
         - Control.Exception.mask_
         - Control.Exception.uninterruptibleMask
         - Control.Exception.uninterruptibleMask_

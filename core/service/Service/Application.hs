@@ -694,7 +694,6 @@ withTransport ::
   forall transport transportName.
   ( Transport transport,
     transportName ~ NameOf transport,
-    Record.KnownHash transportName,
     GHC.KnownSymbol transportName
   ) =>
   transport ->
