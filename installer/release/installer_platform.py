@@ -456,7 +456,10 @@ def verify_platform(plan, target, out, pair, inputs, publish, openssl):
         smoke_neoctl(pair / "bin" / "neoctl", workspace)
         if not publish:
             return
-        caches = candidate._registry()[1]["trusted_cache_keys"]
+        caches = candidate.active_build_caches(
+            candidate._read_worktree_file(product.ROOT, "flake.nix", 2 * 1024 * 1024),
+            candidate._registry()[1],
+        )
         paths = publish_closure(roots, toolchain, system, caches, cache_environment, openssl, workspace)
     report = {
         "attempt": plan["id"], "revision": revision, "version": version, "target": target,

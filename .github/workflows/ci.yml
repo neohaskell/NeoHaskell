@@ -197,8 +197,8 @@ jobs:
           extra-conf: |
             accept-flake-config = true
             http2 = false
-            extra-substituters = https://neohaskell.cachix.org?priority=30 https://cache.iog.io
-            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
+            extra-substituters = https://neohaskell.cachix.org?priority=30
+            extra-trusted-public-keys = neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
       - &cachix
         uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18
         with:
@@ -214,8 +214,6 @@ jobs:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           nix develop .#ci --no-update-lock-file --profile "$RUNNER_TEMP/ci-profile" --command true
-          ffmpeg=$(nix build --no-link --print-out-paths '.#.legacyPackages.x86_64-linux.ffmpeg-headless^bin')
-          echo "$ffmpeg/bin" >> "$GITHUB_PATH"
           file_upload_db="nh_file_upload_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
           cryptoerasure_db="nh_cryptoerasure_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
           docker exec "$POSTGRES_CONTAINER" createdb -U neohaskell "$file_upload_db"
@@ -240,6 +238,7 @@ jobs:
       - name: Run doctest examples from the compiled package plan
         run: |
           nix develop "$RUNNER_TEMP/ci-profile" --command bash -euo pipefail <<'DOCTEST'
+          doctest=$(nix build --no-link --print-out-paths .#legacyPackages.x86_64-linux.haskellPackages.doctest)
           plan=dist-newstyle/cache/plan.json
           compiler=$(jq -er '."compiler-id"' "$plan")
           libdir=$(ghc --print-libdir)
@@ -258,7 +257,7 @@ jobs:
             for directory in $source_dirs; do flags+=("-i$package_dir/$directory"); done
             mapfile -d '' -t examples < <(git grep -lz '>>>' -- "$package_dir/**/*.hs" | grep -zvE '/(test|test-[^/]+|launcher|spec-demo)/')
             test "${#examples[@]}" -gt 0
-            doctest "${flags[@]}" "${examples[@]}" 2>&1 | tee "$RUNNER_TEMP/$package-doctest.log"
+            "$doctest/bin/doctest" "${flags[@]}" "${examples[@]}" 2>&1 | tee "$RUNNER_TEMP/$package-doctest.log"
             grep -Eq '^Examples: [1-9][0-9]* +Tried: [1-9][0-9]* +Errors: 0 +Failures: 0$' "$RUNNER_TEMP/$package-doctest.log"
           done
           DOCTEST
@@ -338,21 +337,21 @@ jobs:
       - *cachix
       - name: Test the Rust workspace and generated project defaults
         run: |
-          nix develop ./neo --no-update-lock-file --command cargo test --manifest-path neo/Cargo.toml --locked --workspace --lib --bins
-          nix develop ./neo --no-update-lock-file --command cargo test --manifest-path neo/Cargo.toml --locked --test integration_tests generate_
+          nix develop .#neo --no-update-lock-file --command cargo test --manifest-path neo/Cargo.toml --locked --workspace --lib --bins
+          nix develop .#neo --no-update-lock-file --command cargo test --manifest-path neo/Cargo.toml --locked --test integration_tests generate_
       - name: Test installer behavior and native terminals
         run: |
           python3 neo/lifecycle/scripts/test_bootstraps.py
-          nix develop ./neo --no-update-lock-file --command cargo test --manifest-path neo/Cargo.toml --locked -p neo-lifecycle --tests
-          nix develop ./neo --no-update-lock-file --command cargo test --manifest-path neo/Cargo.toml --locked -p neo-lifecycle --tests \
+          nix develop .#neo --no-update-lock-file --command cargo test --manifest-path neo/Cargo.toml --locked -p neo-lifecycle --tests
+          nix develop .#neo --no-update-lock-file --command cargo test --manifest-path neo/Cargo.toml --locked -p neo-lifecycle --tests \
             --no-run --message-format=json > "$RUNNER_TEMP/installer-artifacts.jsonl"
           python3 neo/lifecycle/tests/test_native_terminal.py --cargo-artifacts "$RUNNER_TEMP/installer-artifacts.jsonl"
       - name: Check Rust formatting
         continue-on-error: true
-        run: nix develop ./neo --no-update-lock-file --command cargo fmt --manifest-path neo/Cargo.toml --check
+        run: nix develop .#neo --no-update-lock-file --command cargo fmt --manifest-path neo/Cargo.toml --check
       - name: Check Rust lint
         continue-on-error: true
-        run: nix develop ./neo --no-update-lock-file --command cargo clippy --manifest-path neo/Cargo.toml --locked
+        run: nix develop .#neo --no-update-lock-file --command cargo clippy --manifest-path neo/Cargo.toml --locked
 
   package:
     needs: changes

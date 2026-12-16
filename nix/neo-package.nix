@@ -220,15 +220,9 @@ let
     '';
   donorEnvelope = lockEnvelope dummyLock;
   releaseEnvelope = lockEnvelope ../neo/Cargo.lock;
-  cargoLane = old: {
-    preConfigure = "";
-    NIX_RUSTFLAGS = lib.concatStringsSep " " (lib.filter (flag: flag != "") [
-      (old.NIX_RUSTFLAGS or "") "--remap-path-prefix=${vendor}=/cargo-vendor"
-    ]);
-  };
   withArtifactReuse = package:
     let
-      rustDeps = package.overrideAttrs (old: cargoLane old // {
+      rustDeps = package.overrideAttrs (old: {
         pname = "neo-rust-deps";
         version = "1";
         src = dummySource;
@@ -241,13 +235,13 @@ let
           runHook postInstall
         '';
         postInstall = "";
+        disallowedReferences = [ ];
         doInstallCargoArtifacts = true;
       });
-    in package.overrideAttrs (old: cargoLane old // {
-      cargoDeps = releaseEnvelope;
+    in package.overrideAttrs (old: {
       cargoArtifacts = rustDeps;
       nativeBuildInputs = old.nativeBuildInputs ++ [ cargoArtifactHooks.inheritCargoArtifactsHook zstd ];
-      disallowedReferences = [ vendor rustDeps releaseEnvelope donorEnvelope dummySource ];
+      disallowedReferences = old.disallowedReferences ++ [ rustDeps donorEnvelope dummySource ];
       passthru = (old.passthru or { }) // { inherit rustDeps; };
     });
 in
@@ -259,26 +253,11 @@ assert builtins.elem command [ "neo" "neo-installer" ];
   version = cargoToml.package.version;
   inherit src;
 
-  cargoLock = {
-    lockFile = ../neo/Cargo.lock;
+  cargoDeps = releaseEnvelope;
+  NIX_RUSTFLAGS = "--remap-path-prefix=${vendor}=/cargo-vendor";
+  disallowedReferences = [ vendor releaseEnvelope ];
 
-    # nixpkgs' pinned importCargoLock still defaults to crates.io's API download
-    # endpoint, which can reject unauthenticated fixed-output fetches with 403.
-    # Override that registry's download base with crates.io's canonical static
-    # host; importCargoLock keeps verifying every tarball against Cargo.lock.
-    inherit extraRegistries;
-  };
-
-  # importCargoLock emits an extra Cargo source stanza for every override. Since
-  # this override replaces crates-io itself, that stanza aliases the built-in
-  # source and Cargo rejects it as a duplicate. The vendored-sources stanza is
-  # already authoritative, so remove only the redundant alias after setup.
-  preConfigure = ''
-    sed -i '/^\[source\."https:\/\/github\.com\/rust-lang\/crates\.io-index"\]$/,+2d' \
-      "$NIX_BUILD_TOP/.cargo/config.toml"
-  '';
-
-  cargoBuildFlags = [ "--package" cargoPackage "--bin" command ];
+  cargoBuildFlags = [ "--locked" "--package" cargoPackage "--bin" command ];
 
   postInstall = ''
     test -x "$out/bin/${command}"
@@ -298,7 +277,7 @@ assert builtins.elem command [ "neo" "neo-installer" ];
   dontUseCargoParallelTests = true;
   cargoTestFlags =
     (if isInstaller then [ "--package" cargoPackage ] else [ "--workspace" ])
-    ++ [ "--lib" "--bins" ];
+    ++ [ "--locked" "--lib" "--bins" ];
 
   # In-crate tests need Git, Nix, and a POSIX shell for immutable fixture
   # commands. None of them touch the network (`test_dispatch_new` sets
