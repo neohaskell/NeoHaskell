@@ -36,6 +36,8 @@
 , python3
 , runCommand
 , zstd
+, apple-sdk
+, libiconv
 , cargoArtifactHooks ? null
 , command ? "neo"
 }:
@@ -43,6 +45,7 @@
 let
   cargoToml = lib.importTOML ../neo/Cargo.toml;
   isInstaller = command == "neo-installer";
+  isDarwinInstaller = isInstaller && stdenv.hostPlatform.isDarwin;
   cargoPackage = if isInstaller then "neo-lifecycle" else "neo";
   fixtureGenerator = "installer/release/fixtures/generate_fixtures.py";
   contract = (lib.importJSON ../neo/lifecycle/contract/registry.json).registry.source_inputs;
@@ -220,6 +223,14 @@ let
     '';
   donorEnvelope = lockEnvelope dummyLock;
   releaseEnvelope = lockEnvelope ../neo/Cargo.lock;
+
+  # The processed Nix SDK replaces these stubs with a libiconv that fails library validation.
+  iconvStubs = runCommand "apple-sdk-iconv-stubs" { } ''
+    mkdir "$out"
+    ln -s ${apple-sdk.src}/usr/lib/libiconv.2.tbd "$out/libiconv.tbd"
+    ln -s ${apple-sdk.src}/usr/lib/libcharset.1.tbd "$out/libcharset.1.tbd"
+  '';
+
   withArtifactReuse = package:
     let
       rustDeps = package.overrideAttrs (old: {
@@ -254,8 +265,10 @@ assert builtins.elem command [ "neo" "neo-installer" ];
   inherit src;
 
   cargoDeps = releaseEnvelope;
-  NIX_RUSTFLAGS = "--remap-path-prefix=${vendor}=/cargo-vendor";
-  disallowedReferences = [ vendor releaseEnvelope ];
+  NIX_RUSTFLAGS = "--remap-path-prefix=${vendor}=/cargo-vendor"
+    + lib.optionalString isDarwinInstaller " -L native=${iconvStubs}";
+  disallowedReferences = [ vendor releaseEnvelope ]
+    ++ lib.optionals isDarwinInstaller [ libiconv iconvStubs ];
 
   cargoBuildFlags = [ "--locked" "--package" cargoPackage "--bin" command ];
 
@@ -266,7 +279,7 @@ assert builtins.elem command [ "neo" "neo-installer" ];
     done
   '';
 
-  postFixup = lib.optionalString (isInstaller && stdenv.hostPlatform.isDarwin) ''
+  postFixup = lib.optionalString isDarwinInstaller ''
     /usr/bin/codesign --force --sign - --timestamp=none --options runtime,library \
       --identifier org.neohaskell.neo-installer "$out/bin/${command}"
     /usr/bin/codesign --verify --strict "$out/bin/${command}"
