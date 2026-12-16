@@ -8,7 +8,7 @@ valid_root() {
   [ -d "$candidate" ] || return 1
   candidate="$(cd "$candidate" && pwd -P)" || return 1
   [ -f "$candidate/cabal.project" ] || return 1
-  [ -f "$candidate/nix/hix.nix" ] || return 1
+  [ -f "$candidate/nix/haskell-packages.nix" ] || return 1
   printf '%s\n' "$candidate"
 }
 
@@ -17,7 +17,7 @@ if [ -n "${NEOHASKELL_ROOT:-}" ]; then
     printf '%s\n' "$root"
     exit 0
   fi
-  echo "repo-root: NEOHASKELL_ROOT must contain cabal.project and nix/hix.nix" >&2
+  echo "repo-root: NEOHASKELL_ROOT must contain cabal.project and nix/haskell-packages.nix" >&2
   exit 2
 fi
 
@@ -43,5 +43,5 @@ if root="$(valid_root /)"; then
   exit 0
 fi
 
-echo "repo-root: could not find a repository with cabal.project and nix/hix.nix" >&2
+echo "repo-root: could not find a repository with cabal.project and nix/haskell-packages.nix" >&2
 exit 2
