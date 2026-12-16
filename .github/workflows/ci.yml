@@ -548,6 +548,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Require each selected job to pass
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          jq -er '
+            .changes as $changes
+            | to_entries[]
+            | .key as $job
+            | ($changes.outputs[$job] // "true") as $selected
+            | if ($selected == "true" and .value.result == "success") or
+                 ($selected == "false" and .value.result == "skipped")
+              then "\($job): \(.value.result)"
+              else error("\($job): expected selected=\($selected), got \(.value.result)")
+              end
+          ' <<< "$JOBS"
       - name: Check PR and queue job selection
         env:
           OUTPUTS: ${{ toJSON(needs.changes.outputs) }}
@@ -565,21 +580,6 @@ jobs:
             and (.["publish-cache"] == (($queue and
               ($paths | any(. == "framework" or . == "package"))) | tostring))
           ' <<< "$OUTPUTS"
-      - name: Require each selected job to pass
-        env:
-          JOBS: ${{ toJSON(needs) }}
-        run: |
-          jq -er '
-            .changes as $changes
-            | to_entries[]
-            | .key as $job
-            | ($changes.outputs[$job] // "true") as $selected
-            | if ($selected == "true" and .value.result == "success") or
-                 ($selected == "false" and .value.result == "skipped")
-              then "\($job): \(.value.result)"
-              else error("\($job): expected selected=\($selected), got \(.value.result)")
-              end
-          ' <<< "$JOBS"
 
   ci-gate:
     name: CI gate
