@@ -1,6 +1,7 @@
 use crate::errors::NeoError;
 use crate::output::OutputMode;
 use crate::reconcile::ProjectLock;
+use crate::reconcile::source::{FrameworkSource, FullSha};
 use fs2::FileExt;
 use miette::IntoDiagnostic;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
@@ -60,7 +61,12 @@ struct EnvironmentInputs {
     store: String,
 }
 
-pub(crate) struct ProjectEnvironment {
+pub(crate) enum ProjectEnvironment {
+    Retained(RetainedEnvironment),
+    ConsumerCi(String),
+}
+
+pub(crate) struct RetainedEnvironment {
     current: PathBuf,
     generation: PathBuf,
     shell: PathBuf,
@@ -79,6 +85,47 @@ impl ProjectEnvironment {
         let lock = ProjectLock::acquire(&project).await?;
         lock.reconcile(&project).await?;
 
+        if cfg!(target_os = "linux") && output_mode.is_ci()
+            && let Some(expected) = std::env::var_os("NEO_CI_CONSUMER_SHA")
+        {
+            let sha = FullSha::parse(&expected.to_string_lossy())?;
+            let source = FrameworkSource::resolve(sha.as_str()).await?;
+            let url = source
+                .nix_source_url()
+                .filter(|_| source.pin() == sha.as_str())
+                .ok_or_else(|| miette::miette!("Expected local framework checkout at {sha}"))?;
+            let snapshot = snapshot(&project, false, None).await?;
+            run_nix(
+                "locking the consumer flake",
+                Command::new("nix")
+                    .args(["flake", "lock", &snapshot, "--output-lock-file", "flake.lock"]),
+            )
+            .await?;
+            return Ok(Self::ConsumerCi(format!("{url}#consumer")));
+        }
+        RetainedEnvironment::prepare(project, state, output_mode)
+            .await
+            .map(Self::Retained)
+    }
+
+    pub(crate) fn command(&self) -> miette::Result<Command> {
+        match self {
+            Self::Retained(environment) => environment.command(),
+            Self::ConsumerCi(shell) => {
+                let mut command = Command::new("nix");
+                command.args(["develop", "--no-update-lock-file", shell, "--command"]);
+                Ok(command)
+            }
+        }
+    }
+}
+
+impl RetainedEnvironment {
+    async fn prepare(
+        project: PathBuf,
+        state: PathBuf,
+        output_mode: &OutputMode,
+    ) -> miette::Result<Self> {
         let roots = state.join("nix");
         let current = roots.join("current");
         create_directory(&roots).map_err(|error| {
@@ -283,7 +330,7 @@ impl ProjectEnvironment {
     }
 }
 
-impl Drop for ProjectEnvironment {
+impl Drop for RetainedEnvironment {
     fn drop(&mut self) {
         drop(self.lease.take());
         if current_generation(&self.current).as_ref() != Some(&self.generation) {

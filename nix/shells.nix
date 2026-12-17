@@ -2,12 +2,13 @@
 let
   inherit (pkgs) lib;
 in
-{
+rec {
   mkHaskellShells =
     {
       ghc,
       neoRuntimeDeps,
       workspace ? false,
+      hurl ? pkgs.hurl,
     }:
     let
       ci = pkgs.mkShell {
@@ -16,7 +17,7 @@ in
           ghc
           pkgs.cabal-install
           haskellPackages.hspec-discover
-          pkgs.hurl
+          hurl
         ]
         ++ lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.mold
         ++ map lib.getBin neoRuntimeDeps;
@@ -64,6 +65,32 @@ in
       inherit ci dev;
       default = dev;
     };
+
+  consumer =
+    let
+      external = dep: !(dep ? neoRuntimeDeps);
+      ghc = haskellPackages.ghcWithPackages (
+        ps: lib.filter external (ps.nhcore.propagatedBuildInputs ++ ps.nhintegrations.propagatedBuildInputs)
+      );
+      starter = lib.importJSON ../neo/starter/flake.lock;
+      nodes = starter.nodes;
+      haskellNix = nodes.${nodes.${starter.root}.inputs.haskellNix};
+      starterPkgs = import (builtins.fetchTree nodes.${haskellNix.inputs.nixpkgs-unstable}.locked) {
+        inherit (pkgs.stdenv.hostPlatform) system;
+      };
+      shells = mkHaskellShells {
+        inherit (starterPkgs) hurl;
+        inherit ghc;
+        neoRuntimeDeps = [ ];
+      };
+    in
+    shells.ci.overrideAttrs (old: {
+      nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.pkg-config ];
+      buildInputs = old.buildInputs ++ [
+        pkgs.libpq
+        pkgs.zlib
+      ];
+    });
 
   neo = pkgs.mkShell {
     name = "neo-rust";

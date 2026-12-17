@@ -379,7 +379,9 @@ jobs:
         if: needs.changes.outputs.consumer == 'true'
         run: |
           export CABAL_DIR="$RUNNER_TEMP/consumer-cabal"
+          export NEO_CI_CONSUMER_SHA="$GITHUB_SHA"
           sh infra/cicd/smoke-consumer.sh "$RUNNER_TEMP/neo/bin/neo" "$GITHUB_WORKSPACE" "$GITHUB_SHA"
+          echo "Starting regenerated neoctl tests"
           # Nix ignores generated flakes inside a Git checkout unless they are tracked.
           consumer=$(mktemp -d "$RUNNER_TEMP/neoctl-consumer.XXXXXXXX")
           git archive "$GITHUB_SHA" neoctl | tar -xf - -C "$consumer"

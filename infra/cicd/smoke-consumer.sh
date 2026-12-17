@@ -46,6 +46,9 @@ if [ "$#" -eq 3 ]; then
     git -C "$work/framework" checkout --quiet --detach "$3"
     export NEO_NEOHASKELL_SOURCE="$work/framework" NEO_SKIP_NETWORK=1
 fi
+if [ -n "${NEO_CI_CONSUMER_SHA:-}" ]; then
+    [ "$#" -eq 3 ] && [ "$NEO_CI_CONSUMER_SHA" = "$3" ] || fail "CI consumer requires the tested checkout"
+fi
 cd "$work"
 run new smoke-consumer
 cd smoke-consumer
@@ -55,10 +58,35 @@ if [ -n "${EXPECTED_TOOLCHAIN:-}" ]; then
     [ "$selected" = "$EXPECTED_TOOLCHAIN" ] || fail "Starter selected $selected, expected $EXPECTED_TOOLCHAIN"
     nix build --offline --no-link --option max-jobs 0 --option builders '' "$selected"
 fi
-if [ "$#" -eq 3 ]; then run build --skip-lock-check; else run build; fi
+run build
 if [ "$#" -eq 3 ] && { ! grep -Fq "?rev=$3\"" flake.nix || ! grep -Fq "neohaskellCommit = \"$3\"" flake.nix ||
     ! grep -Fqx "  tag: $3" cabal.project; }; then
     fail "Generated project did not select framework commit $3"
+fi
+if [ -n "${NEO_CI_CONSUMER_SHA:-}" ]; then
+    [ "$(grep -Fxc "  tag: $3" cabal.project)" = 2 ] || fail "Expected both Cabal pins at $3"
+    python3 - "$3" <<'PYTHON'
+import json, sys
+from pathlib import Path
+
+sha = sys.argv[1]
+nodes = json.loads(Path("flake.lock").read_text())["nodes"]
+locked = nodes[nodes["root"]["inputs"]["neohaskell"]]["locked"]
+if locked["rev"] != sha:
+    sys.exit(f"Unexpected locked framework revision {locked['rev']}")
+plan = json.loads(Path("dist-newstyle/cache/plan.json").read_text())
+print("Consumer compiler", plan["compiler-id"])
+for package, directory in [("nhcore", "core"), ("nhintegrations", "integrations")]:
+    units = [u for u in plan["install-plan"] if u["pkg-name"] == package]
+    if not units:
+        sys.exit(f"Missing {package} in consumer plan")
+    for unit in units:
+        repo = unit["pkg-src"]["source-repo"]
+        if (repo["type"], repo["location"], repo["tag"], repo["subdir"]) != ("git", locked["url"], sha, directory):
+            sys.exit(f"Unexpected {package} source {repo}")
+        print(unit["id"], sha)
+PYTHON
+    [ -n "$(find tests -name '*.hurl' -type f -print -quit)" ] || fail "Missing starter Hurl tests"
 fi
 free_port() { if curl --noproxy '*' -s --max-time 1 -o /dev/null "http://127.0.0.1:$1/"; then fail "Port $1 already serves HTTP"; fi; }
 free_port 8080

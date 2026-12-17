@@ -35,6 +35,7 @@
       let
         inherit (forSystem system) pkgs haskellPackages project;
         inherit (haskellPackages) nhcore nhintegrations nhtestbed neoctl;
+        shells = import ./nix/shells.nix { inherit pkgs haskellPackages; };
         workspace = project true {
           packages = [ "nhcore" "nhintegrations" "nhtestbed" "neoctl" ];
         };
@@ -63,8 +64,10 @@
           type = "app";
           program = "${package}/bin/${name}";
         }) { inherit neo neoctl neo-installer; };
-        devShells = workspace.devShells // {
-          inherit (import ./nix/shells.nix { inherit pkgs haskellPackages; }) neo;
+        devShells = workspace.devShells // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          inherit (shells) consumer;
+        } // {
+          inherit (shells) neo;
         };
       });
 }
