@@ -456,19 +456,26 @@ def _nix_string_list(flake_bytes: bytes, variable: str) -> List[str]:
     return values
 
 
-def _assert_trusted_keys_align(flake_bytes: bytes, registry: Dict[str, Any]) -> None:
+def active_build_caches(flake_bytes: bytes, registry: Dict[str, Any], *,
+                        allow_retired_cache: bool = False) -> List[Dict[str, str]]:
     substituters = _nix_string_list(flake_bytes, "extra-substituters")
     public_keys = _nix_string_list(flake_bytes, "extra-trusted-public-keys")
-    trusted = registry["trusted_cache_keys"]
+    # Existing candidates bind the full registry digest, including the retired cache.
+    trusted = [
+        item for item in registry["trusted_cache_keys"]
+        if item["cache"] != "https://cache.iog.io"
+        or (allow_retired_cache and item["cache"] in substituters)
+    ]
     expected_caches = sorted(item["cache"] for item in trusted)
     expected_keys = sorted(item["key"] for item in trusted)
     if sorted(substituters) != expected_caches or sorted(public_keys) != expected_keys:
         raise ValueError("Candidate trusted caches and keys differ from flake.nix")
+    return trusted
 
 
 def contract_registry_projection() -> Dict[str, Any]:
     raw, registry = _registry()
-    _assert_trusted_keys_align(
+    active_build_caches(
         _read_worktree_file(release.ROOT, "flake.nix", 2 * 1024 * 1024), registry
     )
     return _loads(raw, 2 * 1024 * 1024, 24, 100000)
@@ -1522,7 +1529,9 @@ def bind_source(parsed: ParsedCandidate, repository_root: Path) -> SourceBoundCa
     _validate_registry(frozen_registry)
     if canonical_json(frozen_registry) != canonical_json(registry):
         raise ValueError("Candidate contract registry differs from its committed source")
-    _assert_trusted_keys_align(_git_blob(root, source_index, "flake.nix")[1], registry)
+    active_build_caches(
+        _git_blob(root, source_index, "flake.nix")[1], registry, allow_retired_cache=True,
+    )
     if core["contract_registry_sha256"] != contract_registry_sha256():
         raise ValueError("Candidate contract registry projection differs from its source owner")
     starter_overlays = _starter_fields(

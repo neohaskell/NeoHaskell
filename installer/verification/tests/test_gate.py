@@ -28,6 +28,43 @@ FLAKE = '''{
   };
 }
 '''
+LEGACY_FLAKE = FLAKE.replace(
+    "    packages = ",
+    '    neoctl = neoctlFlake.packages.${system}."neoctl:exe:neoctl";\n    packages = ',
+)
+LEGACY_HIX = '''{ pkgs, ... }: {
+  name = "neohaskell";
+  compiler-nix-name = "ghc98";
+  shell.tools = { hlint = "latest"; };
+}
+'''
+LEGACY_FRAMEWORK_SOURCE = '{ root }: (root + "/integrations")\n'
+LEGACY_LOCK = "{}\n"
+
+
+def approve_legacy_shapes(policy, recipe):
+    guards = {
+        "flake.nix": VERIFY.digest_bytes(VERIFY.proposed_flake_projection(LEGACY_FLAKE, policy)),
+        "nix/hix.nix": VERIFY.digest_bytes(VERIFY.proposed_hix_projection(LEGACY_HIX)),
+    }
+    hix_dependencies = {
+        "flake.lock": VERIFY.digest_bytes(LEGACY_LOCK.encode()),
+        FRAMEWORK_PACKAGE_SOURCE: VERIFY.digest_bytes(LEGACY_FRAMEWORK_SOURCE.encode()),
+    }
+    flake_dependencies = {
+        **hix_dependencies,
+        "nix/neo-package.nix": VERIFY.digest_bytes(recipe),
+    }
+    for projection, path, guard, dependencies in (
+        ("flake_projection", "flake.nix", "nix/hix.nix", flake_dependencies),
+        ("hix_projection", "nix/hix.nix", "flake.nix", hix_dependencies),
+    ):
+        policy[projection]["independent_shapes"].append({
+            "projection_sha256": guards[path],
+            "dependencies": dependencies,
+            "projected_dependencies": {guard: guards[guard]},
+        })
+    return guards, flake_dependencies, hix_dependencies
 
 
 class GitFixture:
@@ -69,6 +106,16 @@ class GitFixture:
         self.git("init", "--bare", "--quiet", str(self.remote))
         self.git("remote", "add", "origin", str(self.remote))
         self.git("push", "--quiet", "origin", "main")
+
+    def write_legacy_configuration(self):
+        config = self.policy / "inputs.json"
+        policy = json.loads(config.read_text())
+        approve_legacy_shapes(policy, (self.repo / "nix/neo-package.nix").read_bytes())
+        config.write_text(json.dumps(policy))
+        self.write("flake.nix", LEGACY_FLAKE)
+        self.write("flake.lock", LEGACY_LOCK)
+        self.write("nix/hix.nix", LEGACY_HIX)
+        self.write(FRAMEWORK_PACKAGE_SOURCE, LEGACY_FRAMEWORK_SOURCE)
 
     def git(self, *args, check=True, cwd=None, data=None):
         result = subprocess.run(["git", *args], cwd=cwd or self.repo, env=self.env,
@@ -335,22 +382,17 @@ class GateTests(unittest.TestCase):
 
     def test_shared_configuration_guards_follow_both_files(self):
         f = self.fixture()
-        root = POLICY.parents[1]
-        flake = (root / "flake.nix").read_text()
-        hix = (root / "nix/hix.nix").read_text()
-        f.write("flake.nix", flake)
-        f.write("nix/hix.nix", hix)
-        f.write("flake.lock", (root / "flake.lock").read_text())
+        f.write_legacy_configuration()
         f.commit("reviewed configuration")
-        f.write("flake.nix", flake.replace('neoctl = neoctlFlake.packages.${system}."neoctl:exe:neoctl";', 'neoctl = pkgs.hixProject.shell;'))
+        f.write("flake.nix", LEGACY_FLAKE.replace('neoctl = neoctlFlake.packages.${system}."neoctl:exe:neoctl";', 'neoctl = pkgs.hixProject.shell;'))
         root_change = f.commit("package depends on shell")
-        f.write("nix/hix.nix", hix.replace('hlint = "latest";', 'hlint = "3.8";'))
+        f.write("nix/hix.nix", LEGACY_HIX.replace('hlint = "latest";', 'hlint = "3.8";'))
         tooling = f.commit("changed dependent shell tool")
         self.assertEqual(f.classify(root_change, tooling), ["nix-packaging"])
-        f.write("flake.nix", flake)
-        f.write("nix/hix.nix", hix.replace('name = "neohaskell";', 'name = builtins.hashString "sha256" (builtins.readFile ../flake.nix);'))
+        f.write("flake.nix", LEGACY_FLAKE)
+        f.write("nix/hix.nix", LEGACY_HIX.replace('name = "neohaskell";', 'name = builtins.hashString "sha256" (builtins.readFile ../flake.nix);'))
         hix_change = f.commit("Hix reads root configuration")
-        f.write("flake.nix", flake.replace('doctest = "latest";', 'doctest = "3.8";'))
+        f.write("flake.nix", LEGACY_FLAKE.replace('doctest = "latest";', 'doctest = "3.8";'))
         root_tooling = f.commit("changed root shell tool")
         self.assertEqual(f.classify(hix_change, root_tooling), ["nix-packaging"])
 
@@ -374,18 +416,13 @@ class GateTests(unittest.TestCase):
 
     def test_haskell_package_graph_and_compiler_inputs(self):
         f = self.fixture()
-        root = POLICY.parents[1]
-        hix = (root / "nix/hix.nix").read_text()
-        f.write("nix/hix.nix", hix)
-        f.write("flake.nix", (root / "flake.nix").read_text())
-        f.write("flake.lock", (root / "flake.lock").read_text())
-        f.write(FRAMEWORK_PACKAGE_SOURCE, (root / FRAMEWORK_PACKAGE_SOURCE).read_text())
+        f.write_legacy_configuration()
         f.write("cabal.project", "packages: core/*.cabal neoctl/*.cabal\n")
         baseline = f.commit("Haskell package inputs")
-        f.write("nix/hix.nix", hix.replace('hlint = "latest";', 'hlint = "candidate";'))
+        f.write("nix/hix.nix", LEGACY_HIX.replace('hlint = "latest";', 'hlint = "candidate";'))
         tooling = f.commit("unrelated shell tool")
         self.assertEqual(f.classify(baseline, tooling), [])
-        f.write("nix/hix.nix", hix.replace('compiler-nix-name = "ghc98";', 'compiler-nix-name = "ghc96";'))
+        f.write("nix/hix.nix", LEGACY_HIX.replace('compiler-nix-name = "ghc98";', 'compiler-nix-name = "ghc96";'))
         compiler = f.commit("tool compiler")
         self.assertEqual(f.classify(tooling, compiler), ["nix-packaging"])
         f.write("cabal.project", "packages: core/*.cabal\n")
@@ -394,27 +431,20 @@ class GateTests(unittest.TestCase):
 
     def test_changed_framework_source_recipe_disables_both_shell_exemptions(self):
         f = self.fixture()
-        root = POLICY.parents[1]
-        flake = (root / "flake.nix").read_text()
-        hix = (root / "nix/hix.nix").read_text()
-        recipe = (root / FRAMEWORK_PACKAGE_SOURCE).read_text()
-        f.write("flake.nix", flake)
-        f.write("nix/hix.nix", hix)
-        f.write("flake.lock", (root / "flake.lock").read_text())
-        f.write(FRAMEWORK_PACKAGE_SOURCE, recipe)
+        f.write_legacy_configuration()
         baseline = f.commit("reviewed package source recipe")
 
-        changed_recipe = recipe.replace('(root + "/integrations")', '(root + "/nix")')
-        self.assertNotEqual(recipe, changed_recipe)
+        changed_recipe = LEGACY_FRAMEWORK_SOURCE.replace('(root + "/integrations")', '(root + "/nix")')
+        self.assertNotEqual(LEGACY_FRAMEWORK_SOURCE, changed_recipe)
         f.write(FRAMEWORK_PACKAGE_SOURCE, changed_recipe)
         changed = f.commit("unreviewed package source recipe")
         self.assertEqual(f.classify(baseline, changed), ["embedded-candidate", "nix-packaging"])
 
-        f.write("flake.nix", flake.replace('doctest = "latest";', 'doctest = "candidate";'))
+        f.write("flake.nix", LEGACY_FLAKE.replace('doctest = "latest";', 'doctest = "candidate";'))
         flake_tooling = f.commit("root shell tooling")
         self.assertEqual(f.classify(changed, flake_tooling), ["nix-packaging"])
 
-        f.write("nix/hix.nix", hix.replace('hlint = "latest";', 'hlint = "candidate";'))
+        f.write("nix/hix.nix", LEGACY_HIX.replace('hlint = "latest";', 'hlint = "candidate";'))
         hix_tooling = f.commit("Hix shell tooling")
         self.assertEqual(f.classify(flake_tooling, hix_tooling), ["nix-packaging"])
 
@@ -446,6 +476,20 @@ class GateTests(unittest.TestCase):
         f.write("integrations/nhintegrations.cabal", "version: 0.2.0\n")
         after = f.commit("change neoctl integration dependency")
         self.assertEqual(f.classify(before, after), ["nix-packaging"])
+
+    def test_root_nix_modules_require_installer_evidence(self):
+        f = self.fixture()
+        f.write("flake.nix", "{ outputs = { self }: { packages = {}; devShells = {}; }; }\n")
+        before = f.commit("root flake without Hix")
+        f.write("flake.nix", "{ outputs = { self }: { packages = {}; devShells = { ci = null; }; }; }\n")
+        after = f.commit("unreviewed shell change")
+        self.assertEqual(f.classify(before, after), ["nix-packaging"])
+        for path in ("nix/haskell-packages.nix", "nix/mk-neo-project.nix", "nix/shells.nix",
+                     "nix/packages/neoctl.nix", "testbed/nhtestbed.cabal"):
+            with self.subTest(path=path):
+                f.write(path, "changed packaging input\n")
+                before, after = after, f.commit("change packaging input")
+                self.assertEqual(f.classify(before, after), ["nix-packaging"])
 
     def test_neoctl_linked_library_sources_require_installer_evidence(self):
         f = self.fixture()
@@ -558,18 +602,15 @@ class GateTests(unittest.TestCase):
 
 
 class RootFlakeProjectionTests(unittest.TestCase):
-    def test_hix_shell_tools_skip_but_compiler_and_unknown_structure_require_evidence(self):
-        root = POLICY.parents[1]
+    def legacy_policy(self):
         policy = json.loads((POLICY / "inputs.json").read_text())
-        guards = {
-            "flake.nix": VERIFY.digest_bytes(VERIFY.proposed_flake_projection((root / "flake.nix").read_text(), policy)),
-            "nix/hix.nix": VERIFY.digest_bytes(VERIFY.proposed_hix_projection((root / "nix/hix.nix").read_text())),
-        }
-        source = (root / "nix/hix.nix").read_text()
-        dependencies = {
-            "flake.lock": VERIFY.digest_bytes((root / "flake.lock").read_bytes()),
-            FRAMEWORK_PACKAGE_SOURCE: VERIFY.digest_bytes((root / FRAMEWORK_PACKAGE_SOURCE).read_bytes()),
-        }
+        recipe = (POLICY.parents[1] / "nix/neo-package.nix").read_bytes()
+        guards, flake_dependencies, hix_dependencies = approve_legacy_shapes(policy, recipe)
+        return policy, guards, flake_dependencies, hix_dependencies
+
+    def test_hix_shell_tools_skip_but_compiler_and_unknown_structure_require_evidence(self):
+        policy, guards, _, dependencies = self.legacy_policy()
+        source = LEGACY_HIX
         tooling = source.replace('hlint = "latest";', 'hlint = "candidate";')
         self.assertNotEqual(source, tooling)
         self.assertEqual(VERIFY.hix_projection(source, policy, dependencies, guards),
@@ -590,19 +631,9 @@ class RootFlakeProjectionTests(unittest.TestCase):
         self.assertIsNone(VERIFY.rules_for_path(policy, "cabal.project.dev"))
 
     def test_cross_file_structure_changes_disable_shell_exemptions(self):
-        root = POLICY.parents[1]
-        policy = json.loads((POLICY / "inputs.json").read_text())
-        flake = (root / "flake.nix").read_text()
-        hix = (root / "nix/hix.nix").read_text()
-        lock = VERIFY.digest_bytes((root / "flake.lock").read_bytes())
-        hix_dependencies = {
-            "flake.lock": lock,
-            FRAMEWORK_PACKAGE_SOURCE: VERIFY.digest_bytes((root / FRAMEWORK_PACKAGE_SOURCE).read_bytes()),
-        }
-        root_dependencies = {
-            **hix_dependencies,
-            "nix/neo-package.nix": VERIFY.digest_bytes((root / "nix/neo-package.nix").read_bytes()),
-        }
+        policy, _, root_dependencies, hix_dependencies = self.legacy_policy()
+        flake = LEGACY_FLAKE
+        hix = LEGACY_HIX
         changed_root = flake.replace('neoctl:exe:neoctl', 'neoctl:exe:other')
         changed_hix = hix.replace('compiler-nix-name = "ghc98";', 'compiler-nix-name = "ghc96";')
         root_guard = {"flake.nix": VERIFY.digest_bytes(VERIFY.proposed_flake_projection(changed_root, policy))}
@@ -613,18 +644,8 @@ class RootFlakeProjectionTests(unittest.TestCase):
                             VERIFY.flake_projection(flake.replace('doctest = "latest";', 'doctest = "candidate";'), policy, root_dependencies, hix_guard))
 
     def test_reviewed_recipe_exempts_tooling_edits_but_not_package_edits(self):
-        root = POLICY.parents[1]
-        policy = json.loads((POLICY / "inputs.json").read_text())
-        guards = {
-            "flake.nix": VERIFY.digest_bytes(VERIFY.proposed_flake_projection((root / "flake.nix").read_text(), policy)),
-            "nix/hix.nix": VERIFY.digest_bytes(VERIFY.proposed_hix_projection((root / "nix/hix.nix").read_text())),
-        }
-        source = (root / "flake.nix").read_text()
-        dependencies = next(
-            shape["dependencies"] for shape in policy["flake_projection"]["independent_shapes"]
-            if shape["projection_sha256"] == guards["flake.nix"]
-            and shape["projected_dependencies"]["nix/hix.nix"] == guards["nix/hix.nix"]
-        )
+        policy, guards, dependencies, _ = self.legacy_policy()
+        source = LEGACY_FLAKE
         baseline = VERIFY.flake_projection(source, policy, dependencies, guards)
         tooling = source.replace('doctest = "latest";', 'doctest = "candidate";')
         self.assertNotEqual(source, tooling)

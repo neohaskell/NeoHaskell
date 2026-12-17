@@ -327,7 +327,9 @@ mod tests {
     #[tokio::test]
     async fn test_nix_not_found() {
         let mut output_mode = OutputMode::Ci;
+        let empty_project = tempfile::tempdir().unwrap();
         let mut command = Command::new("nix");
+        command.current_dir(empty_project.path());
         command.args(["develop", "--command"]);
         let result = execute(command, "ls /non-existent-directory-neo", &mut output_mode).await;
         assert!(result.is_err());
@@ -337,10 +339,6 @@ mod tests {
                 NeoError::SubprocessRaw { operation, tail, full_output, log_path: _ } => {
                     assert!(operation.contains("ls /non-existent-directory-neo"));
                     assert!(!tail.is_empty(), "Captured tail should not be empty");
-                    // The failure may come from `nix develop` itself (no flake.nix in the
-                    // test cwd) or from `ls` (when a flake IS present). Either way, the
-                    // invariant under test is that full_output is threaded through —
-                    // not which subsystem produced the failing line.
                     assert!(!full_output.is_empty(), "full_output should not be empty");
                     assert_ne!(
                         full_output, "(no output)",

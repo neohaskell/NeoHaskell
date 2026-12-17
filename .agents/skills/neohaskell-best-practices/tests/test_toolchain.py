@@ -28,7 +28,7 @@ class ToolchainTests(unittest.TestCase):
         (self.root / "core").mkdir()
         (self.root / "cabal.project").write_text("packages: core/*.cabal\n")
         (self.root / "cabal.project.dev").write_text("import: cabal.project\noptimization: 0\n")
-        (self.root / "nix/hix.nix").write_text("compiler-nix-name = ghc98;\n")
+        (self.root / "nix/haskell-packages.nix").write_text("{ pkgs }: pkgs.haskellPackages\n")
         (self.root / "flake.nix").write_text("inputs = {};\n")
         (self.root / "flake.lock").write_text("{}\n")
         (self.root / "core/nhcore.cabal").write_text("name: nhcore\nbuild-depends: base\n")
@@ -107,7 +107,7 @@ class ToolchainTests(unittest.TestCase):
     def test_explicit_root_is_checked(self) -> None:
         result = self.run_script("repo-root", env={"NEOHASKELL_ROOT": str(self.base)})
         self.assertEqual(result.returncode, 2)
-        self.assertIn("must contain cabal.project and nix/hix.nix", result.stderr)
+        self.assertIn("must contain cabal.project and nix/haskell-packages.nix", result.stderr)
 
     def test_fingerprint_changes_when_a_cabal_dependency_changes(self) -> None:
         before = self.fingerprint()
@@ -121,6 +121,15 @@ class ToolchainTests(unittest.TestCase):
         (self.root / "nix/extra.nix").write_text("shell.tools = {};\n")
         after = self.fingerprint()
         self.assertNotEqual(before, after)
+
+    def test_fingerprint_tracks_static_package_definitions(self) -> None:
+        packages = self.root / "nix/packages"
+        packages.mkdir()
+        definition = packages / "nhcore.nix"
+        definition.write_text("{ base }: [ base ]")
+        before = self.fingerprint()
+        definition.write_text("{ base, text }: [ base text ]")
+        self.assertNotEqual(before, self.fingerprint())
 
     def test_path_witness_restores_pinned_commands_and_preserves_argv(self) -> None:
         witness = self.base / "witness"

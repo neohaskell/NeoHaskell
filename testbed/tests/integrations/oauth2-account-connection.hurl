@@ -57,9 +57,9 @@ retry-interval: 200
 HTTP/1.1 200
 
 [Asserts]
-jsonpath "$.items[?(@.userId == 'fixture-user')].status" nth 0 == "connected"
-jsonpath "$.items[?(@.userId == 'fixture-user')].tokenKeyMatches" nth 0 == true
-jsonpath "$.items[?(@.userId == 'fixture-user')].tokenStored" nth 0 == true
+jsonpath "$.items[?(@.userId == 'fixture-user')].status" == "connected"
+jsonpath "$.items[?(@.userId == 'fixture-user')].tokenKeyMatches" == true
+jsonpath "$.items[?(@.userId == 'fixture-user')].tokenStored" == true
 
 POST http://127.0.0.1:8081/disconnect/test-provider
 Authorization: Bearer {{jwt}}
@@ -79,5 +79,5 @@ retry-interval: 200
 HTTP/1.1 200
 
 [Asserts]
-jsonpath "$.items[?(@.userId == 'fixture-user')].status" nth 0 == "disconnected"
-jsonpath "$.items[?(@.userId == 'fixture-user')].tokenStored" nth 0 == false
+jsonpath "$.items[?(@.userId == 'fixture-user')].status" == "disconnected"
+jsonpath "$.items[?(@.userId == 'fixture-user')].tokenStored" == false

@@ -32,12 +32,12 @@ retry-interval: 200
 HTTP/1.1 200
 
 [Captures]
-file_ref: jsonpath "$.items[?(@.documentId == '9f002524-8d71-4a7b-b102-9c6a5cb2b92d')].fileRef" nth 0
+file_ref: jsonpath "$.items[?(@.documentId == '9f002524-8d71-4a7b-b102-9c6a5cb2b92d')].fileRef"
 
 [Asserts]
-jsonpath "$.items[?(@.documentId == '9f002524-8d71-4a7b-b102-9c6a5cb2b92d')].ownerId" nth 0 == "fixture-user"
-jsonpath "$.items[?(@.documentId == '9f002524-8d71-4a7b-b102-9c6a5cb2b92d')].status" nth 0 == "ready"
-jsonpath "$.items[?(@.documentId == '9f002524-8d71-4a7b-b102-9c6a5cb2b92d')].completedAttempts" nth 0 == 1
+jsonpath "$.items[?(@.documentId == '9f002524-8d71-4a7b-b102-9c6a5cb2b92d')].ownerId" == "fixture-user"
+jsonpath "$.items[?(@.documentId == '9f002524-8d71-4a7b-b102-9c6a5cb2b92d')].status" == "ready"
+jsonpath "$.items[?(@.documentId == '9f002524-8d71-4a7b-b102-9c6a5cb2b92d')].completedAttempts" == 1
 
 GET http://127.0.0.1:8081/files/{{file_ref}}
 Authorization: Bearer {{owner_jwt}}
@@ -94,6 +94,6 @@ retry-interval: 200
 HTTP/1.1 200
 
 [Asserts]
-jsonpath "$.items[?(@.documentId == '9f002524-8d71-4a7b-b102-9c6a5cb2b92d')].fileRef" nth 0 == "{{file_ref}}"
-jsonpath "$.items[?(@.documentId == '9f002524-8d71-4a7b-b102-9c6a5cb2b92d')].status" nth 0 == "ready"
-jsonpath "$.items[?(@.documentId == '9f002524-8d71-4a7b-b102-9c6a5cb2b92d')].completedAttempts" nth 0 == 2
+jsonpath "$.items[?(@.documentId == '9f002524-8d71-4a7b-b102-9c6a5cb2b92d')].fileRef" == "{{file_ref}}"
+jsonpath "$.items[?(@.documentId == '9f002524-8d71-4a7b-b102-9c6a5cb2b92d')].status" == "ready"
+jsonpath "$.items[?(@.documentId == '9f002524-8d71-4a7b-b102-9c6a5cb2b92d')].completedAttempts" == 2

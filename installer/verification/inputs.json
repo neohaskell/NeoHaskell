@@ -59,13 +59,18 @@
       "paths": [
         "flake.nix",
         "flake.lock",
+        "nix/haskell-packages.nix",
+        "nix/mk-neo-project.nix",
         "nix/neo-package.nix",
+        "nix/packages/**",
+        "nix/shells.nix",
         "neo/flake.nix",
         "neo/flake.lock",
         "cabal.project",
         "nix/hix.nix",
         "core/nhcore.cabal",
-        "integrations/nhintegrations.cabal"
+        "integrations/nhintegrations.cabal",
+        "testbed/nhtestbed.cabal"
       ]
     },
     {

@@ -350,6 +350,8 @@ def proposed_flake_projection(source: str, policy: dict[str, Any]) -> bytes:
     tokens = tokenize_nix(source)
     markers = [i for i in range(len(tokens) - 2) if tokens[i : i + 3] == ["in", "flake", "//"]]
     output_sets = [i + 3 for i in markers if i + 3 < len(tokens) and tokens[i + 3] == "{"]
+    if not output_sets:
+        return canonical_json(tokens)
     if len(output_sets) != 1:
         raise VerificationError("cannot identify the root flake output attribute set; refusing an ambiguous shared-file edit")
     opening = output_sets[0]

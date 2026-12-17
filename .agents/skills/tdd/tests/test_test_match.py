@@ -27,7 +27,7 @@ class TestMatchTests(unittest.TestCase):
         self.root.mkdir()
         (self.root / "nix").mkdir()
         (self.root / "cabal.project").write_text("packages: core/*.cabal\n")
-        (self.root / "nix/hix.nix").write_text("compiler-nix-name = ghc98;\n")
+        (self.root / "nix/haskell-packages.nix").write_text("{ pkgs }: pkgs.haskellPackages\n")
         self.script.parent.mkdir(parents=True)
         self.wrapper.parent.mkdir(parents=True)
         shutil.copy2(SOURCE, self.script)

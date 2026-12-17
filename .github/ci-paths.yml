@@ -19,7 +19,8 @@ framework:
   - '{core,integrations,testbed}/**/!(*.md|*.mdx)'
   - 'cabal.project*'
   - 'flake.{nix,lock}'
-  - 'nix/{hix,act}.nix'
+  - 'nix/{act,haskell-packages,mk-neo-project,shells}.nix'
+  - 'nix/packages/**'
 ide:
   - 'neo/assets/ide/**'
 installer:
@@ -28,19 +29,22 @@ installer:
   - 'installer/**'
   - 'neo/lifecycle/**'
 rust:
-  - 'neo/{Cargo.toml,Cargo.lock,build.rs,src/**,tests/**,.cargo/**,flake.nix,flake.lock,lifecycle/**,starter/**,assets/templates/**,assets/ide/dist/**}'
+  - 'neo/{Cargo.toml,Cargo.lock,build.rs,src/**,tests/**,.cargo/**,lifecycle/**,starter/**,assets/templates/**,assets/ide/dist/**}'
+  - 'nix/shells.nix'
   - '.cargo/**'
 package:
   - 'neo/**'
-  - 'nix/neo-package.nix'
+  - 'nix/{haskell-packages,mk-neo-project,neo-package,shells}.nix'
+  - 'nix/packages/**'
   - 'flake.{nix,lock}'
   - 'installer/**'
   - '{core,integrations,neoctl}/**/!(*.md|*.mdx)'
   - 'infra/cicd/smoke-consumer.sh'
 consumer:
   - '{core,integrations,neoctl}/**/!(*.md|*.mdx)'
-  - 'nix/neo-package.nix'
-  - 'neo/{Cargo.toml,Cargo.lock,build.rs,src/**,.cargo/**,flake.nix,flake.lock,lifecycle/**,starter/**,assets/templates/**,assets/ide/dist/**}'
+  - 'nix/{haskell-packages,mk-neo-project,neo-package,shells}.nix'
+  - 'nix/packages/**'
+  - 'neo/{Cargo.toml,Cargo.lock,build.rs,src/**,.cargo/**,lifecycle/**,starter/**,assets/templates/**,assets/ide/dist/**}'
   - '.cargo/**'
   - 'flake.{nix,lock}'
   - 'infra/cicd/smoke-consumer.sh'

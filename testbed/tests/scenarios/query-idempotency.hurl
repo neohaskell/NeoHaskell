@@ -20,7 +20,7 @@ HTTP/1.1 200
 query_1_count: jsonpath "$.items" count
 
 [Asserts]
-jsonpath "$.items[?(@.cartSummaryId == '{{known_cart_id}}')]" count == 1
+jsonpath "$.items[?(@.cartSummaryId == '{{known_cart_id}}')]" isObject
 
 # Query 2: Should have same or more carts (never fewer, data is append-only)
 GET http://localhost:8080/queries/cart-summary
@@ -32,10 +32,10 @@ HTTP/1.1 200
 
 [Asserts]
 jsonpath "$.items" count >= {{query_1_count}}
-jsonpath "$.items[?(@.cartSummaryId == '{{known_cart_id}}')]" count == 1
+jsonpath "$.items[?(@.cartSummaryId == '{{known_cart_id}}')]" isObject
 # Values should be unchanged
-jsonpath "$.items[?(@.cartSummaryId == '{{known_cart_id}}')].isEmpty" nth 0 == true
-jsonpath "$.items[?(@.cartSummaryId == '{{known_cart_id}}')].itemCount" nth 0 == 0
+jsonpath "$.items[?(@.cartSummaryId == '{{known_cart_id}}')].isEmpty" == true
+jsonpath "$.items[?(@.cartSummaryId == '{{known_cart_id}}')].itemCount" == 0
 
 # Query 3: One more time to confirm consistency
 GET http://localhost:8080/queries/cart-summary
@@ -47,6 +47,6 @@ HTTP/1.1 200
 
 [Asserts]
 jsonpath "$.items" count >= {{query_1_count}}
-jsonpath "$.items[?(@.cartSummaryId == '{{known_cart_id}}')]" count == 1
-jsonpath "$.items[?(@.cartSummaryId == '{{known_cart_id}}')].isEmpty" nth 0 == true
-jsonpath "$.items[?(@.cartSummaryId == '{{known_cart_id}}')].itemCount" nth 0 == 0
+jsonpath "$.items[?(@.cartSummaryId == '{{known_cart_id}}')]" isObject
+jsonpath "$.items[?(@.cartSummaryId == '{{known_cart_id}}')].isEmpty" == true
+jsonpath "$.items[?(@.cartSummaryId == '{{known_cart_id}}')].itemCount" == 0
