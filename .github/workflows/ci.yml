@@ -380,10 +380,13 @@ jobs:
         run: |
           export CABAL_DIR="$RUNNER_TEMP/consumer-cabal"
           sh infra/cicd/smoke-consumer.sh "$RUNNER_TEMP/neo/bin/neo" "$GITHUB_WORKSPACE" "$GITHUB_SHA"
-          cd neoctl
+          # Nix ignores generated flakes inside a Git checkout unless they are tracked.
+          consumer=$(mktemp -d "$RUNNER_TEMP/neoctl-consumer.XXXXXXXX")
+          git archive "$GITHUB_SHA" neoctl | tar -xf - -C "$consumer"
+          cd "$consumer/neoctl"
           export NEO_NEOHASKELL_SOURCE="$GITHUB_WORKSPACE"
           "$RUNNER_TEMP/neo/bin/neo" generate --ci
-          cp ../neo/starter/flake.lock flake.lock
+          cp "$GITHUB_WORKSPACE/neo/starter/flake.lock" flake.lock
           "$RUNNER_TEMP/neo/bin/neo" test --ci
       - name: Record the tested package and its reusable Rust dependencies
         if: needs.changes.outputs.trusted-queue == 'true'
