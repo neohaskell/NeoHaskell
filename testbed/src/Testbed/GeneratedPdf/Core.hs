@@ -7,7 +7,6 @@ module Testbed.GeneratedPdf.Core (
   initialState,
 ) where
 
-import Core
 import Integration (FileRef)
 import Uuid qualified
 

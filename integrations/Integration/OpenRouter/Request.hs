@@ -91,6 +91,9 @@ data Config = Config
 -- All optional parameters are 'Nothing' (use model defaults).
 -- Timeout is set to 60 seconds.
 --
+-- >>> defaultConfig.timeoutSeconds
+-- 60
+--
 -- @
 -- config = OpenRouter.defaultConfig { temperature = Just 0.5 }
 -- @

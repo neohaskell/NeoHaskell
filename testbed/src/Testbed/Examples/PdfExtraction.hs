@@ -36,7 +36,6 @@ module Testbed.Examples.PdfExtraction
   , BatchExtractionOutcome (..)
   ) where
 
-import Core
 import Integration qualified
 import Integration.Pdf.ExtractText qualified as PdfExtract
 import Integration.Pdf.ExtractText.Internal ()  -- ToAction instance

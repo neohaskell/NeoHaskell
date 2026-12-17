@@ -8,7 +8,6 @@ module Testbed.GeneratedPdf.Outbound (
 ) where
 
 import Bytes qualified
-import Core
 import Integration (CreateFileRequest (..))
 import Integration qualified
 import Service.OutboundIntegration.TH (outboundIntegration)

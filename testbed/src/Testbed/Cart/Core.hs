@@ -8,7 +8,6 @@ module Testbed.Cart.Core (
 ) where
 
 import Array qualified
-import Core
 import Json qualified
 import Service.Command.Core (Event (..))
 import Uuid qualified

@@ -23,8 +23,9 @@ class AgentDocsCheckTests(unittest.TestCase):
         shutil.copyfile(REPO / POLICY, self.root / POLICY)
         evidence = json.loads((self.root / POLICY).read_text())
         paths = {
-            "core/test-service/Main.hs",
-            "core/test-auth/Main.hs",
+            "core/tests/test-service/Main.hs",
+            "core/tests/test-auth/Main.hs",
+            "packages/nh-file-upload-s3/test/Main.hs",
         }
         for capability in evidence["capabilities"].values():
             paths.update((capability["source"], capability["scenario"]))
@@ -219,7 +220,7 @@ class AgentDocsCheckTests(unittest.TestCase):
         self.check(1, "stale source review")
 
     def test_unregistered_spec(self):
-        path = self.root / "core/test-service/Main.hs"
+        path = self.root / "core/tests/test-service/Main.hs"
         path.write_text(path.read_text().replace("McpSpec", "RemovedSpec"))
         self.check(1, "spec is not registered")
 

@@ -2,7 +2,6 @@
 module Testbed.Cart.Integrations (PeriodicCartCreator (..), workerImpl) where
 
 import AsyncTask qualified
-import Core
 import Integration qualified
 import Testbed.Cart.Commands.CreateCartInternal (CreateCartInternal (..))
 import Testbed.Cart.Core (CartEntity)

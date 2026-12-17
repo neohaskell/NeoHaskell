@@ -1,5 +1,10 @@
 packages:
   core/*.cabal
+  core/tests/*.cabal
+  packages/nh-th/test/*.cabal
+  packages/nh-runtime/test/*.cabal
+  packages/*/*.cabal
+  neoctl/neoctl.cabal
   testbed/*.cabal
   integrations/nhintegrations.cabal
 

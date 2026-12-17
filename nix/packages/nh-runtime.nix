@@ -1,0 +1,28 @@
+{
+  aeson,
+  base,
+  hashable,
+  nh-contracts,
+  nh-foundations,
+  nh-schema,
+  nh-th,
+  opt-env-conf,
+  safe-coloured-text,
+  template-haskell,
+  transformers,
+}:
+{
+  libraryHaskellDepends = [
+    aeson
+    base
+    hashable
+    nh-contracts
+    nh-foundations
+    nh-schema
+    nh-th
+    opt-env-conf
+    safe-coloured-text
+    template-haskell
+    transformers
+  ];
+}

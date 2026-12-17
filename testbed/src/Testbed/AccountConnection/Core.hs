@@ -8,7 +8,6 @@ module Testbed.AccountConnection.Core (
   initialState,
 ) where
 
-import Core
 import Json qualified
 import Service.Command.Core (Event (..))
 import Uuid qualified

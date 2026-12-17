@@ -1,0 +1,94 @@
+cabal-version: 3.4
+name: nh-file-upload-s3
+version: 0.20.3
+synopsis: NeoHaskell file upload s3
+description: NeoHaskell is a dialect of Haskell that is focused on newcomer-friendliness and productivity.
+homepage: https://neohaskell.org
+license: Apache-2.0
+author: Nikita Tchayka
+maintainer: nhlib@nickseagull.dev
+copyright:
+category: Development
+build-type: Simple
+
+common common_cfg
+  ghc-options:
+    -Wall
+    -Wno-orphans
+    -fno-warn-partial-type-signatures
+    -fno-warn-name-shadowing
+    -Werror
+    -threaded
+
+  default-extensions:
+    ApplicativeDo
+    BlockArguments
+    DataKinds
+    DeriveDataTypeable
+    DerivingStrategies
+    DuplicateRecordFields
+    ImportQualifiedPost
+    ImplicitParams
+    ImpredicativeTypes
+    NamedFieldPuns
+    NoFieldSelectors
+    NoImplicitPrelude
+    OverloadedLabels
+    OverloadedLists
+    OverloadedRecordDot
+    OverloadedStrings
+    PackageImports
+    PartialTypeSignatures
+    QualifiedDo
+    QuasiQuotes
+    StandaloneDeriving
+    Strict
+    TemplateHaskell
+    TypeApplications
+    TypeFamilies
+    TypeOperators
+
+library
+  import: common_cfg
+  default-language: GHC2021
+  hs-source-dirs: src
+  exposed-modules:
+    Service.FileUpload.BlobStore.S3
+    Service.FileUpload.BlobStore.S3.SigV4
+  build-depends:
+    base,
+    network-uri,
+    nh-contracts,
+    nh-file-upload,
+    nh-foundations,
+    nh-http
+
+test-suite nh-file-upload-s3-test
+  import: common_cfg
+  type: exitcode-stdio-1.0
+  default-language: GHC2021
+  hs-source-dirs: test
+  main-is: Main.hs
+  other-modules:
+    Service.FileUpload.BlobStore.S3Spec
+    Service.FileUpload.BlobStore.S3.FakeS3
+  build-depends:
+    base,
+    bytestring,
+    case-insensitive,
+    hspec,
+    http-types,
+    network,
+    nh-contracts,
+    nh-contracts-tck,
+    nh-file-upload,
+    nh-file-upload-s3,
+    nh-file-upload-tck,
+    nh-file-upload-web,
+    nh-foundations,
+    nh-http,
+    nh-runtime,
+    nh-transport-web,
+    nhcore,
+    wai,
+    warp

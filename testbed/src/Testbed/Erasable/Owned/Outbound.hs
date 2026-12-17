@@ -6,7 +6,6 @@ module Testbed.Erasable.Owned.Outbound (
 ) where
 
 import AsyncTask qualified
-import Core
 import Environment qualified
 import Erasable (Erasable)
 import File qualified

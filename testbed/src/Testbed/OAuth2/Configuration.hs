@@ -5,10 +5,9 @@ module Testbed.OAuth2.Configuration (makeOAuthPostgresConfig, providerConfig, oa
 import Auth.OAuth2.Provider (OAuth2ProviderConfig (..))
 import Auth.OAuth2.Types (ClientId (..), Provider (..), Scope (..), mkClientSecret, mkRedirectUri)
 import Auth.SecretStore (TokenKey (..))
-import Core
 import Integration qualified
 import Result qualified as Result
-import Service.Application (ApiInfo (..))
+import Service.Transport.Web.Application (ApiInfo (..))
 import Service.EventStore.Postgres (PostgresEventStore (..))
 import Testbed.AccountConnection.Commands.RecordAccountConnection (
   RecordAccountConnection (..),

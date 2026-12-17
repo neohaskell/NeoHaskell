@@ -37,19 +37,20 @@ FENCE = re.compile(r"^\s*```([^\r\n]*)$")
 HURL_REQUEST = re.compile(r"(?m)^(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\s+\S+")
 EVIDENCE_RUNNERS = {
     "hurl": "testbed/scripts/run-tests.sh",
-    "service-spec": "core/test-service/Main.hs",
-    "auth-spec": "core/test-auth/Main.hs",
+    "service-spec": "core/tests/test-service/Main.hs",
+    "auth-spec": "core/tests/test-auth/Main.hs",
+    "file-upload-s3-spec": "packages/nh-file-upload-s3/test/Main.hs",
     "consumer-contract": "infra/cicd/smoke-consumer.sh",
 }
 REQUIRED_CHECKS = {
     "project-and-cli": {("consumer-contract", EVIDENCE_RUNNERS["consumer-contract"])},
     "testing": {("consumer-contract", EVIDENCE_RUNNERS["consumer-contract"])},
     "transports": {
-        ("service-spec", "core/test/Service/Transport/CliSpec.hs"),
-        ("service-spec", "core/test/Service/Transport/McpSpec.hs"),
+        ("service-spec", "core/tests/test/Service/Transport/CliSpec.hs"),
+        ("service-spec", "core/tests/test/Service/Transport/McpSpec.hs"),
     },
-    "authorization": {("service-spec", "core/test/Service/Command/CanAccessSpec.hs")},
-    "external-oauth2-account": {("auth-spec", "core/test/Auth/OAuth2/RoutesSpec.hs")},
+    "authorization": {("service-spec", "core/tests/test/Service/Command/CanAccessSpec.hs")},
+    "external-oauth2-account": {("auth-spec", "core/tests/test/Auth/OAuth2/RoutesSpec.hs")},
 }
 PRIVATE_POLICY = ".agents/skills/neohaskell-consumer-verification/references/agent-docs-policy.json"
 LOCAL_REVIEWS = ".agents-state/neohaskell-consumer-verification/agent-docs-reviews.json"
@@ -295,7 +296,7 @@ def validate(root: Path, prepare_reviews: bool = False) -> tuple[list[str], dict
                 raise CorpusError(f"{PRIVATE_POLICY}: {name} has redundant Hurl evidence")
             if kind == "consumer-contract" and path != EVIDENCE_RUNNERS[kind]:
                 raise CorpusError(f"{PRIVATE_POLICY}: {name} needs the owned consumer contract")
-            if kind in ("service-spec", "auth-spec"):
+            if kind in ("service-spec", "auth-spec", "file-upload-s3-spec"):
                 suite = EVIDENCE_RUNNERS[kind]
                 module = Path(path).stem
                 if not path.endswith("Spec.hs") or module not in (root / suite).read_text(encoding="utf-8"):
@@ -425,6 +426,8 @@ def verify_evidence(root: Path, evidence: dict[str, set[str]]) -> None:
         commands.append(["cabal", "test", "nhcore-test-service", "--test-show-details=direct"])
     if evidence["auth-spec"]:
         commands.append(["cabal", "test", "nhcore-test-auth", "--test-show-details=direct"])
+    if evidence["file-upload-s3-spec"]:
+        commands.append(["cabal", "test", "nh-file-upload-s3-test", "--test-show-details=direct"])
     if evidence["hurl"]:
         commands.append([str(root / EVIDENCE_RUNNERS["hurl"])])
     if evidence["consumer-contract"]:

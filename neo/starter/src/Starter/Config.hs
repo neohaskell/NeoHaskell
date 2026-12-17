@@ -4,7 +4,6 @@ module Starter.Config (
 ) where
 
 import Config
-import Core
 
 
 defineConfig

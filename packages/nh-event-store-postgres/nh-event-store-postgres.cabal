@@ -1,0 +1,98 @@
+cabal-version: 3.4
+name: nh-event-store-postgres
+version: 0.20.3
+synopsis: NeoHaskell event store postgres
+description: NeoHaskell is a dialect of Haskell that is focused on newcomer-friendliness and productivity.
+homepage: https://neohaskell.org
+license: Apache-2.0
+author: Nikita Tchayka
+maintainer: nhlib@nickseagull.dev
+copyright:
+category: Development
+build-type: Simple
+
+common common_cfg
+  ghc-options:
+    -Wall
+    -Wno-orphans
+    -fno-warn-partial-type-signatures
+    -fno-warn-name-shadowing
+    -Werror
+    -threaded
+
+  default-extensions:
+    ApplicativeDo
+    BlockArguments
+    DataKinds
+    DeriveDataTypeable
+    DerivingStrategies
+    DuplicateRecordFields
+    ImportQualifiedPost
+    ImplicitParams
+    ImpredicativeTypes
+    NamedFieldPuns
+    NoFieldSelectors
+    NoImplicitPrelude
+    OverloadedLabels
+    OverloadedLists
+    OverloadedRecordDot
+    OverloadedStrings
+    PackageImports
+    PartialTypeSignatures
+    QualifiedDo
+    QuasiQuotes
+    StandaloneDeriving
+    Strict
+    TemplateHaskell
+    TypeApplications
+    TypeFamilies
+    TypeOperators
+
+library
+  import: common_cfg
+  default-language: GHC2021
+  hs-source-dirs: src
+  exposed-modules:
+    Service.EventStore.Postgres
+    Service.EventStore.Postgres.Application
+    Service.EventStore.Postgres.Core
+    Service.EventStore.Postgres.Internal
+    Service.EventStore.Postgres.Notifications
+    Service.EventStore.Postgres.PostgresEventRecord
+    Service.EventStore.Postgres.Sessions
+    Service.EventStore.Postgres.SubscriptionStore
+  build-depends:
+    base,
+    bytestring,
+    contravariant-extras,
+    hasql < 1.10,
+    hasql-notifications,
+    hasql-pool >= 1.3 && < 1.4,
+    hasql-th,
+    nh-contracts,
+    nh-foundations,
+    nh-postgres,
+    nh-runtime,
+    template-haskell,
+    uuid,
+    vector
+
+test-suite nh-event-store-postgres-test
+  import: common_cfg
+  type: exitcode-stdio-1.0
+  default-language: GHC2021
+  hs-source-dirs: test
+  main-is: Main.hs
+  other-modules:
+    Service.EventStore.PostgresSpec
+  build-depends:
+    base,
+    hasql,
+    hspec,
+    nh-contracts,
+    nh-contracts-tck,
+    nh-event-store-postgres,
+    nh-foundations,
+    nh-postgres,
+    nh-runtime,
+    nhcore

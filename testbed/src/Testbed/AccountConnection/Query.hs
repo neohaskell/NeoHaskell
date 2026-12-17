@@ -6,7 +6,6 @@ module Testbed.AccountConnection.Query (
   canView,
 ) where
 
-import Core
 import Json qualified
 import Service.AccessControl (AccessError, UserClaims)
 import Service.AccessControl qualified as AccessControl

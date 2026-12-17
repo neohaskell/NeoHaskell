@@ -1,0 +1,555 @@
+cabal-version: 3.4
+name: nhcore-tests
+version: 0.20.3
+synopsis: NeoHaskell core
+description: NeoHaskell is a dialect of Haskell that is focused on newcomer-friendliness and productivity.
+homepage: https://neohaskell.org
+license: Apache-2.0
+author: Nikita Tchayka
+maintainer: nhlib@nickseagull.dev
+copyright:
+category: Development
+build-type: Simple
+
+common common_cfg
+  ghc-options:
+    -Wall
+    -Wno-orphans
+    -fno-warn-partial-type-signatures
+    -fno-warn-name-shadowing
+    -Werror
+    -threaded
+
+  default-extensions:
+    ApplicativeDo
+    BlockArguments
+    DataKinds
+    DeriveDataTypeable
+    DerivingStrategies
+    DuplicateRecordFields
+    ImportQualifiedPost
+    ImplicitParams
+    ImpredicativeTypes
+    NamedFieldPuns
+    NoFieldSelectors
+    NoImplicitPrelude
+    OverloadedLabels
+    OverloadedLists
+    OverloadedRecordDot
+    OverloadedStrings
+    PackageImports
+    PartialTypeSignatures
+    QualifiedDo
+    QuasiQuotes
+    StandaloneDeriving
+    Strict
+    TemplateHaskell
+    TypeApplications
+    TypeFamilies
+    TypeOperators
+
+common framework_tests
+  build-depends:
+    QuickCheck,
+    aeson,
+    async,
+    base,
+    base64-bytestring,
+    bytestring,
+    case-insensitive,
+    containers,
+    contravariant-extras,
+    crypton,
+    crypton-connection,
+    data-default,
+    deepseq,
+    dir-traverse,
+    directory,
+    dotenv >= 0.11 && < 0.13,
+    fast-logger >= 3.0 && < 4,
+    file-embed,
+    filepath,
+    ghc-prim,
+    hashable,
+    hasql < 1.10,
+    hasql-notifications,
+    hasql-pool >= 1.3 && < 1.4,
+    hasql-th,
+    hspec,
+    http-client,
+    http-client-tls,
+    http-conduit,
+    http-types,
+    insert-ordered-containers,
+    iproute,
+    jose,
+    lens,
+    list-t,
+    megaparsec >= 9.0 && < 10,
+    memory,
+    monad-loops,
+    network,
+    network-uri,
+    nh-auth,
+    nh-contracts,
+    nh-contracts-tck,
+    nh-event-store-postgres,
+    nh-file-upload,
+    nh-file-upload-postgres,
+    nh-file-upload-s3,
+    nh-file-upload-tck,
+    nh-file-upload-web,
+    nh-foundations,
+    nh-http,
+    nh-postgres,
+    nh-query-store-postgres,
+    nh-runtime,
+    nh-schema,
+    nh-th,
+    nh-transport-cli,
+    nh-transport-mcp,
+    nh-transport-web,
+    openapi3,
+    opt-env-conf >= 0.9.0.0 && < 0.11,
+    optparse-applicative,
+    path,
+    pretty-simple,
+    prettyprinter >=1.7.1 && <1.8,
+    process,
+    quickcheck-instances,
+    random,
+    regex-tdfa,
+    safe-coloured-text,
+    scientific >= 0.3 && < 0.4,
+    should-not-typecheck,
+    stm,
+    stm-containers,
+    strict,
+    string-interpolate,
+    stringsearch,
+    template-haskell,
+    text,
+    text-manipulate,
+    time,
+    tls,
+    transformers,
+    unagi-chan,
+    unix,
+    uuid,
+    vector,
+    wai,
+    wai-extra,
+    warp,
+    with-utf8,
+    yaml
+
+test-suite nhcore-test
+  import: common_cfg, framework_tests
+  default-language: GHC2021
+  ghc-options:
+    -rtsopts
+    -with-rtsopts=-N
+
+  other-modules:
+    ArraySpec
+    Auth.HostnameSpec
+    Auth.InMemorySecretStoreSpec
+    Auth.JwtSpec
+    Auth.MiddlewareSpec
+    Test.Auth.SecretStore
+    Test.Auth.TestUtils
+    Auth.OAuth2.ClientSpec
+    Auth.OAuth2.RoutesSpec
+    Auth.OAuth2.StateTokenSpec
+    Auth.OAuth2.TransactionStoreSpec
+    Auth.OAuth2.TypesSpec
+    Auth.OAuth2.TokenRefreshSpec
+    Auth.UrlValidationSpec
+    Http.ClientSpec
+    Http.ClientRawSpec
+    BytesSpec
+    ConcurrentMapSpec
+    CryptoSpec
+    ErasableSpec
+    Command.FromSchemaSpec
+    Core.RecordSpec
+    Integration.CommandSpec
+    Integration.ContextSpec
+    Integration.DispatcherSpec
+    Integration.ExitSpec
+    Integration.RuntimeSpec
+    Integration.TimerSpec
+    Integration.RegistrySpec
+    IntegrationSpec
+    IntSpec
+    OutboundIntegrationSpec
+    Service.OutboundIntegration.PayloadFixtures
+    Service.OutboundIntegration.FirstHandler
+    Service.OutboundIntegration.SecondHandler
+    EventVariantOfSpec
+    LogSpec
+    DecimalSpec
+    DeciderSpec
+    DirectorySpec
+    UuidSpec
+    Service.ApplicationSpec
+    Service.AuthSpec
+    TextSpec
+    Service.CommandSpec
+    Service.EventStore.SimpleSpec
+    Service.EventStore.Postgres.SubscriptionStoreSpec
+    Service.EventStore.Postgres.NotificationsSpec
+    Service.MockTransport
+    Service.MultiTenantSpec
+    Service.Query.EndpointSpec
+    Service.Query.PaginationSpec
+    Service.Query.RegistrySpec
+    Service.Query.SubscriberSpec
+    Service.Query.THSpec
+    Service.Query.UpdaterSpec
+    Service.TestHelpers
+    Service.Transport.CliSpec
+    Service.Transport.Cli.OutputSpec
+    Service.Transport.InternalSpec
+    Service.InboundIntegration.TypedSpec
+    Service.InboundIntegration.ConfiguredFixture
+    Service.Transport.McpSpec
+    Service.Transport.Mcp.JsonRpcSpec
+    Service.Transport.Mcp.ProtocolSpec
+    Service.Transport.Mcp.ResponseSpec
+    Service.Transport.WebSpec
+    Service.Transport.Web.SwaggerUISpec
+    Service.Transport.Web.BindSpec
+    Service.Transport.Web.HealthCheckSpec
+    Service.Transport.Web.ReadinessRouteSpec
+    Schema.OpenApiSpec
+    SchemaSpec
+    Schema.JsonSchemaSpec
+    SetSpec
+    StreamSpec
+    SubprocessSpec
+    TaskSpec
+    Test.AppSpec.AppSpecSpec
+    Test.AppSpec.VerifySpec
+    Service.FileUpload.ContentDedupSpec
+    Service.FileUpload.CoreSpec
+    Service.FileUpload.LifecycleSpec
+    Service.FileUpload.CreateSpec
+    Service.FileUpload.BlobStore.LocalSpec
+    Service.FileUpload.BlobStore.S3.SigV4Spec
+    Service.FileUpload.RoutesSpec
+    Service.FileUpload.ResolverSpec
+    Service.FileUpload.DownloadSpec
+    Service.FileUpload.FileStateStore.InMemorySpec
+    Service.Integration.AdapterSpec
+    Service.Integration.DispatchRegistrySpec
+    Service.Integration.SelectionSpec
+    Service.Integration.TestFixtures
+    Service.Integration.WireupSpec
+    Service.CommandExecutor.TH.AlreadyDerivedCommandFixture
+    Service.CommandExecutor.TH.FreshCommandFixture
+    Service.CommandExecutor.TH.PartialDerivedCommandFixture
+    Service.CommandExecutor.TH.SumCommandFixture
+    Service.CommandExecutor.THSpec
+    Service.Event.THSpec
+    Service.Event.EntityEventsSpec
+    Service.Entity.THSpec
+    Service.Entity.TH.FreshFixture
+    Service.Entity.TH.NoShowFixture
+    Service.Entity.TH.PreservedFixture
+    Service.Entity.TH.MissingInitialStateFixture
+    Service.Entity.TH.MissingUpdateFixture
+    Service.Entity.TH.MissingRoutingFixture
+    Service.Entity.TH.ConflictingFamiliesFixture
+    Service.Command.AuthSpec
+    Service.Command.CanAccessSpec
+    Service.Command.CanAccess.NoCanAccessFixture
+    Service.Command.CanAccess.PublicAccessFixture
+    Service.Command.CanAccess.PermissionFixture
+    Service.Transport.Web.CommandAuthSpec
+    Service.Transport.Web.InvalidTokenSpec
+    Service.Transport.Web.RequestBodyFailureSpec
+    Service.Transport.Web.AcronymRoutingSpec
+    Service.CommandExecutor.AuditLoggingSpec
+    Service.CommandExecutor.MetadataSpec
+    Service.CommandExecutor.StorageMetadataSpec
+
+  -- other-extensions:
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: Main.hs
+  build-depends:
+    base,
+    hspec,
+    nhcore,
+
+test-suite nhcore-test-worker-queue
+  import: common_cfg, framework_tests
+  default-language: GHC2021
+  ghc-options:
+    -rtsopts
+    -with-rtsopts=-N
+
+  other-modules:
+    WorkerQueueControlSpec
+
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test-worker-queue
+  main-is: Main.hs
+  build-depends:
+    base,
+    hspec,
+    nhcore,
+
+test-suite nhcore-test-auth
+  import: common_cfg, framework_tests
+  default-language: GHC2021
+  ghc-options:
+    -rtsopts
+    -with-rtsopts=-N
+    -Wno-missing-home-modules
+
+  other-modules:
+    Auth.HostnameSpec
+    Auth.InMemorySecretStoreSpec
+    Auth.JwtSpec
+    Auth.MiddlewareSpec
+    Auth.OAuth2.ClientSpec
+    Auth.OAuth2.RoutesSpec
+    Auth.OAuth2.StateTokenSpec
+    Auth.OAuth2.TokenRefreshSpec
+    Auth.OAuth2.TransactionStoreSpec
+    Auth.OAuth2.TypesSpec
+    Auth.UrlValidationSpec
+    Test.Auth.SecretStore
+    Test.Auth.TestUtils
+
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test-auth, test
+  main-is: Main.hs
+  build-depends:
+    base,
+    hspec,
+    nhcore,
+
+test-suite nhcore-test-auth-dns
+  import: common_cfg, framework_tests
+  default-language: GHC2021
+  ghc-options:
+    -rtsopts
+    -with-rtsopts=-N
+
+  other-modules:
+    Auth.UrlValidation.DnsSpec
+
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test-auth-dns
+  main-is: Main.hs
+  build-depends:
+    base,
+    hspec,
+    nhcore,
+
+test-suite nhcore-test-service
+  import: common_cfg, framework_tests
+  default-language: GHC2021
+  ghc-options:
+    -rtsopts
+    -with-rtsopts=-N
+    -Wno-missing-home-modules
+
+  other-modules:
+    Service.ApplicationSpec
+    Service.AuthSpec
+    Service.CommandExecutor.THSpec
+    Service.CommandExecutor.TH.AlreadyDerivedCommandFixture
+    Service.CommandExecutor.TH.FreshCommandFixture
+    Service.CommandExecutor.TH.PartialDerivedCommandFixture
+    Service.CommandExecutor.TH.SumCommandFixture
+    Service.CommandSpec
+    Service.Event.THSpec
+    Service.Event.EntityEventsSpec
+    Service.Entity.THSpec
+    Service.Entity.TH.FreshFixture
+    Service.Entity.TH.NoShowFixture
+    Service.Entity.TH.PreservedFixture
+    Service.Entity.TH.MissingInitialStateFixture
+    Service.Entity.TH.MissingUpdateFixture
+    Service.Entity.TH.MissingRoutingFixture
+    Service.Entity.TH.ConflictingFamiliesFixture
+    Service.EventStore.SimpleSpec
+    Service.EventStore.Postgres.PoolBudgetSpec
+    Service.Infra.Postgres.ConnectionConfigSpec
+    Service.EventStore.Postgres.SubscriptionStoreSpec
+    Service.EventStore.Postgres.ErasableKeysSpec
+    Service.EventStore.Postgres.NotificationsSpec
+    Service.FileUpload.BlobStore.LocalSpec
+    Service.FileUpload.BlobStore.S3.SigV4Spec
+    Service.FileUpload.ContentDedupSpec
+    Service.FileUpload.CoreSpec
+    Service.FileUpload.CreateSpec
+    Service.FileUpload.DownloadSpec
+    Service.FileUpload.FileStateStore.InMemorySpec
+    Service.FileUpload.LifecycleSpec
+    Service.FileUpload.ResolverSpec
+    Service.FileUpload.RoutesSpec
+    Service.Integration.AdapterSpec
+    Service.Integration.DispatchRegistrySpec
+    Service.Integration.SelectionSpec
+    Service.Integration.TestFixtures
+    Service.Integration.WireupSpec
+    Service.MockTransport
+    Service.Query.DefinitionSpec
+    Service.Query.EndpointSpec
+    Service.Query.PaginationSpec
+    Service.Query.RegistrySpec
+    Service.Query.SubscriberSpec
+    Service.Query.THSpec
+    Service.Query.UpdaterSpec
+    Service.TestHelpers
+    Service.Transport.CliSpec
+    Service.Transport.Cli.OutputSpec
+    Service.Transport.InternalSpec
+    Service.Transport.McpSpec
+    Service.Transport.Mcp.JsonRpcSpec
+    Service.Transport.Mcp.ProtocolSpec
+    Service.Transport.Mcp.ResponseSpec
+    Service.MultiTenantSpec
+    Service.Transport.WebSpec
+    Service.Transport.Web.BindSpec
+    Service.Transport.Web.HealthCheckSpec
+    Service.Transport.Web.ReadinessRouteSpec
+    Service.Command.AuthSpec
+    Service.Command.CanAccessSpec
+    Service.Command.CanAccess.NoCanAccessFixture
+    Service.Command.CanAccess.PublicAccessFixture
+    Service.Command.CanAccess.PermissionFixture
+    Service.Transport.Web.CommandAuthSpec
+    Service.Transport.Web.InvalidTokenSpec
+    Service.Transport.Web.RequestBodyFailureSpec
+    Service.Transport.Web.AcronymRoutingSpec
+    Service.CommandExecutor.AuditLoggingSpec
+    Service.CommandExecutor.MetadataSpec
+    Service.CommandExecutor.StorageMetadataSpec
+    Service.Query.Subscriber.ReadinessSpec
+
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test-service, test
+  main-is: Main.hs
+  build-depends:
+    QuickCheck,
+    aeson,
+    base,
+    bytestring,
+    directory,
+    filepath,
+    hspec,
+    nhcore,
+    text,
+
+test-suite nhcore-test-integration
+  import: common_cfg, framework_tests
+  default-language: GHC2021
+  ghc-options:
+    -rtsopts
+    -with-rtsopts=-N
+    -Wno-missing-home-modules
+
+  other-modules:
+    Integration.CommandSpec
+    Integration.ContextSpec
+    Integration.DispatcherSpec
+    Integration.ExitSpec
+    Integration.RuntimeSpec
+    Integration.TimerSpec
+    Integration.RegistrySpec
+    IntegrationSpec
+    Service.MockTransport
+    Service.TestHelpers
+
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test-integration, test
+  main-is: Main.hs
+  build-depends:
+    QuickCheck,
+    base,
+    hspec,
+    nhcore,
+    text,
+
+test-suite nhcore-test-core
+  import: common_cfg, framework_tests
+  default-language: GHC2021
+  ghc-options:
+    -rtsopts
+    -with-rtsopts=-N
+    -Wno-missing-home-modules
+
+  other-modules:
+    AsyncTask.RaceSpec
+    AtomicVarSpec
+    ArraySpec
+    Command.FromSchemaSpec
+    ConcurrentMapSpec
+    Config.ApplicationSpec
+    Config.ConfigDependentSpec
+    Config.OAuth2ConfigDependentSpec
+    Config.BuilderSpec
+    Config.CoreSpec
+    Config.ErrorSafetySpec
+    Config.InputValidationSpec
+    Config.RuntimeSafetySpec
+    Config.SecretSpec
+    Config.THSpec
+    Core.RecordSpec
+    BytesSpec
+    CryptoSpec
+    ErasableSpec
+    DeciderSpec
+    DecimalSpec
+    DateTimeSpec
+    DirectorySpec
+    UuidSpec
+    EventVariantOfSpec
+    Http.ClientRawSpec
+    Http.ClientSpec
+    IntSpec
+    LayoutSpec
+    Layout.RenderSpec
+    LockSpec
+    NeoQL.ExecuteSpec
+    NeoQL.ParserSpec
+    OutboundIntegrationSpec
+    Service.OutboundIntegration.PayloadFixtures
+    Service.OutboundIntegration.FirstHandler
+    Service.OutboundIntegration.SecondHandler
+    Parser.ErrorSpec
+    Parser.FileSpec
+    Parser.WhitespaceSpec
+    ParserSpec
+    LogSpec
+    RedactedSpec
+    Schema.OpenApiSpec
+    SchemaSpec
+    Schema.JsonSchemaSpec
+    Service.Transport.Web.SwaggerUISpec
+    SetSpec
+    StreamSpec
+    SubprocessSpec
+    TaskSpec
+    Test.AppSpec.AppSpecSpec
+    Test.AppSpec.VerifySpec
+    Test.SpecSpec
+    TextSpec
+
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test-core, test
+  main-is: Main.hs
+  build-depends:
+    aeson,
+    base,
+    bytestring,
+    hspec,
+    nhcore,
+    scientific,
+    text,

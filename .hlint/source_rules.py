@@ -24,8 +24,8 @@ PROVIDERS = {
     "fmt": {"Basics", "Core", "Core.Prelude"},
 }
 CONVERSIONS = {
-    ("core/core/Text.hs", "Text", "fromLinkedList"),
-    ("core/system/Path.hs", "Path", "fromLinkedList"),
+    ("packages/nh-foundations/src/Text.hs", "Text", "fromLinkedList"),
+    ("packages/nh-foundations/src/Path.hs", "Path", "fromLinkedList"),
 }
 MANDATORY_HINTS = {
     "NeoHaskell: use Task.mapError",

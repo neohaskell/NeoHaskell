@@ -1,0 +1,20 @@
+{
+  base,
+  nh-contracts,
+  nh-foundations,
+  nh-runtime,
+  nh-schema,
+  nh-th,
+  optparse-applicative,
+}:
+{
+  libraryHaskellDepends = [
+    base
+    nh-contracts
+    nh-foundations
+    nh-runtime
+    nh-schema
+    nh-th
+    optparse-applicative
+  ];
+}

@@ -1,6 +1,5 @@
 module Main where
 
-import Core
 import Environment qualified
 import Service.EventModel.Launcher qualified as EventModel
 import Task qualified

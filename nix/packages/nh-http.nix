@@ -1,0 +1,26 @@
+{
+  base,
+  bytestring,
+  case-insensitive,
+  crypton-connection,
+  http-client,
+  http-client-tls,
+  http-conduit,
+  http-types,
+  nh-foundations,
+  tls,
+}:
+{
+  libraryHaskellDepends = [
+    base
+    bytestring
+    case-insensitive
+    crypton-connection
+    http-client
+    http-client-tls
+    http-conduit
+    http-types
+    nh-foundations
+    tls
+  ];
+}

@@ -1,7 +1,7 @@
 module Main where
 
+import Basics ((|>))
 import App (appEventModel)
-import Core
 import Service.EventModel.Launcher qualified as EventModel
 import Task qualified
 

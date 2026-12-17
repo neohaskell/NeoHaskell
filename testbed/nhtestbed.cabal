@@ -32,7 +32,6 @@ common common_cfg
     ImpredicativeTypes
     NamedFieldPuns
     NoFieldSelectors
-    NoImplicitPrelude
     OverloadedLabels
     OverloadedLists
     OverloadedRecordDot
@@ -48,8 +47,27 @@ common common_cfg
     TypeFamilies
     TypeOperators
 
+  mixins:
+    base hiding (Prelude),
+    nhcore (Core as Prelude)
   build-depends:
+    base,
     nhcore,
+    nh-foundations,
+    nh-contracts,
+    nh-schema,
+    nh-th,
+    nh-runtime,
+    nh-transport-web,
+    nh-auth,
+    nh-postgres,
+    nh-event-store-postgres,
+    nh-file-upload,
+    nh-file-upload-postgres,
+    nh-file-upload-s3,
+    nh-file-upload-web,
+    nh-integration-pdf,
+    nh-http,
     nhintegrations
 
 library
@@ -134,7 +152,7 @@ executable nhtestbed
   import: common_cfg
   main-is: Launcher.hs
   build-depends:
-    nhcore:launcher,
+    nh-launcher,
     nhtestbed
 
   hs-source-dirs: launcher
@@ -144,7 +162,7 @@ executable nhoauthtestbed
   import: common_cfg
   main-is: OAuth2Launcher.hs
   build-depends:
-    nhcore:launcher,
+    nh-launcher,
     nhtestbed
 
   hs-source-dirs: launcher
@@ -157,9 +175,10 @@ test-suite nhtestbed-spec-demo
   main-is: SpecDemo.hs
   build-depends:
     base,
+    nh-contracts-tck,
     hspec,
     nhcore,
-    nhcore:launcher,
+    nh-launcher,
     nhtestbed,
     QuickCheck
   default-language: GHC2021
@@ -172,6 +191,7 @@ test-suite nhtestbed-datetime-schema
   default-language: GHC2021
   build-depends:
     base,
+    nh-contracts-tck,
     hspec
 
 test-suite nhtestbed-erasure
@@ -182,6 +202,7 @@ test-suite nhtestbed-erasure
   default-language: GHC2021
   build-depends:
     base,
+    nh-contracts-tck,
     hspec,
     nhcore,
     nhtestbed

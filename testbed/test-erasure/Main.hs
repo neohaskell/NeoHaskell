@@ -4,7 +4,6 @@ Run this module through the @nhtestbed-erasure@ test suite.
 module Main (main) where
 
 import Array qualified
-import Core
 import Decider (Decision (..))
 import Decider qualified
 import Erasable qualified

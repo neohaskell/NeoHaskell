@@ -2,8 +2,12 @@
 -- Run 'oauthEventModel' through 'Service.EventModel.Launcher.run'.
 module Testbed.OAuth2.EventModel (oauthEventModel) where
 
-import Core
+import Service.EventStore.Postgres.Application qualified as PostgresApp
+import Service.FileUpload.FileStateStore.Postgres qualified as PostgresFileStore
+import Service.FileUpload.Application qualified as FileUploadApp
+import Service.Transport.Web.Application qualified as WebApp
 import Service.Application qualified as Application
+import Service.EventModel (EventModel)
 import Service.EventModel qualified as EventModel
 import Service.Transport.Web qualified as WebTransport
 import Testbed.AccountConnection.Feature (accountConnectionFlow)
@@ -19,16 +23,16 @@ oauthEventModel :: Int -> Int -> Bool -> EventModel
 oauthEventModel oauthPort fixturePort queueTimeoutMode = EventModel.eventModel do
   EventModel.appName "OAuth2 testbed"
   EventModel.withConfig @TestbedConfig
-  EventModel.withEventStore makeOAuthPostgresConfig
-  EventModel.withTransport WebTransport.server
-  EventModel.withHost "127.0.0.1"
-  EventModel.withPort oauthPort
-  EventModel.withApiInfo @() (\_ -> oauthApiInfo)
+  EventModel.withCapabilities (PostgresApp.withPostgresEventStore makeOAuthPostgresConfig)
+  EventModel.withCapabilities (WebApp.withWebTransport WebTransport.server)
+  EventModel.withCapabilities (WebApp.withHost "127.0.0.1")
+  EventModel.withCapabilities (WebApp.withPort oauthPort)
+  EventModel.withCapabilities (WebApp.withApiInfo @() (\_ -> oauthApiInfo))
   EventModel.withQueryObjectStore ReplayGateStoreConfig
-  EventModel.withFileUpload makeFileUploadConfig
-  EventModel.withAuth @() (\_ -> [fmt|http://127.0.0.1:#{fixturePort}/oidc|])
-  EventModel.withOAuth2StateKey "OAUTH2_TESTBED_STATE_KEY"
-  EventModel.withOAuth2Provider @() (\_ -> providerConfig oauthPort fixturePort)
+  EventModel.withCapabilities (FileUploadApp.withFileUploadUsing PostgresFileStore.openStateStore makeFileUploadConfig)
+  EventModel.withCapabilities (WebApp.withAuth @() (\_ -> [fmt|http://127.0.0.1:#{fixturePort}/oidc|]))
+  EventModel.withCapabilities (WebApp.withOAuth2StateKey "OAUTH2_TESTBED_STATE_KEY")
+  EventModel.withCapabilities (WebApp.withOAuth2Provider @() (\_ -> providerConfig oauthPort fixturePort))
   configureDispatcher queueTimeoutMode
   EventModel.features do
     accountConnectionFlow

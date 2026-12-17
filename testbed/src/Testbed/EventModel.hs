@@ -2,9 +2,13 @@
 -- Run 'appEventModel' or 's3AppEventModel' through 'Service.EventModel.Launcher.run'.
 module Testbed.EventModel (appEventModel, s3AppEventModel) where
 
-import Core
+import Service.EventStore.Postgres.Application qualified as PostgresApp
+import Service.FileUpload.FileStateStore.Postgres qualified as PostgresFileStore
+import Service.FileUpload.Application qualified as FileUploadApp
+import Service.Transport.Web.Application qualified as WebApp
 import Result qualified
-import Service.Application (ApiInfo (..))
+import Service.Transport.Web.Application (ApiInfo (..))
+import Service.EventModel (EventModel)
 import Service.EventModel qualified as EventModel
 import Service.FileUpload.BlobStore (BlobStoreConfig)
 import Service.FileUpload.Core (FileUploadConfig)
@@ -40,16 +44,14 @@ testbedEventModel ::
 testbedEventModel httpHost httpPort uploadFactory = EventModel.eventModel do
   EventModel.appName "Testbed"
   EventModel.withConfig @TestbedConfig
-  EventModel.withEventStore makePostgresConfig
-  EventModel.withTransport
-    ( WebTransport.server
-        { WebTransport.trustedProxyAddresses = Set.singleton testbedTrustedProxyAddress
-        }
-    )
-  EventModel.withHost httpHost
-  EventModel.withPort httpPort
-  EventModel.withApiInfo @() (\_ -> testbedApiInfo)
-  EventModel.withFileUpload uploadFactory
+  EventModel.withCapabilities (PostgresApp.withPostgresEventStore makePostgresConfig)
+  EventModel.withCapabilities
+    (WebApp.withWebTransport WebTransport.server
+      {WebTransport.trustedProxyAddresses = Set.singleton testbedTrustedProxyAddress})
+  EventModel.withCapabilities (WebApp.withHost httpHost)
+  EventModel.withCapabilities (WebApp.withPort httpPort)
+  EventModel.withCapabilities (WebApp.withApiInfo @() (\_ -> testbedApiInfo))
+  EventModel.withCapabilities (FileUploadApp.withFileUploadUsing PostgresFileStore.openStateStore uploadFactory)
   EventModel.features do
     cartFlow
     stockFlow

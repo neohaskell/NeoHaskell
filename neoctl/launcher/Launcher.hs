@@ -5,8 +5,10 @@ Service startup failures and invalid arguments exit with code 2.
 -}
 module Main where
 
+import Basics (Unit, fmt, (|>))
+import Result (Result (..))
+import Text (Text)
 import App (appSettings)
-import Core
 import IO qualified
 import Paths_neoctl qualified
 import Service.EventModel qualified as EventModel

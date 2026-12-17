@@ -1,0 +1,48 @@
+{
+  QuickCheck,
+  aeson,
+  base,
+  base64-bytestring,
+  bytestring,
+  deepseq,
+  hspec,
+  jose,
+  lens,
+  nh-auth,
+  nh-contracts,
+  nh-foundations,
+  nh-runtime,
+  nh-th,
+  nhcore,
+  process,
+  regex-tdfa,
+  should-not-typecheck,
+  text,
+  time,
+  unix,
+}:
+{
+  libraryHaskellDepends = [
+    QuickCheck
+    aeson
+    base
+    base64-bytestring
+    bytestring
+    deepseq
+    hspec
+    jose
+    lens
+    nh-auth
+    nh-contracts
+    nh-foundations
+    nh-runtime
+    nh-th
+    nhcore
+    process
+    regex-tdfa
+    should-not-typecheck
+    text
+    time
+    unix
+  ];
+}

@@ -3,7 +3,7 @@
 module Integration.Http.RetrySpec where
 
 import Array qualified
-import Core
+import Basics
 import Integration.Http.Retry qualified as Retry
 import Test
 

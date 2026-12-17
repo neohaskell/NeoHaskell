@@ -1,0 +1,44 @@
+{
+  aeson,
+  base,
+  bytestring,
+  http-types,
+  insert-ordered-containers,
+  iproute,
+  lens,
+  network,
+  nh-auth,
+  nh-contracts,
+  nh-file-upload-web,
+  nh-foundations,
+  nh-runtime,
+  nh-schema,
+  nh-th,
+  openapi3,
+  wai,
+  warp,
+  yaml,
+}:
+{
+  libraryHaskellDepends = [
+    aeson
+    base
+    bytestring
+    http-types
+    insert-ordered-containers
+    iproute
+    lens
+    network
+    nh-auth
+    nh-contracts
+    nh-file-upload-web
+    nh-foundations
+    nh-runtime
+    nh-schema
+    nh-th
+    openapi3
+    wai
+    warp
+    yaml
+  ];
+}

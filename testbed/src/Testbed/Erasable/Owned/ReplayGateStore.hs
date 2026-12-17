@@ -5,7 +5,6 @@ module Testbed.Erasable.Owned.ReplayGateStore (ReplayGateStoreConfig (..)) where
 
 import AsyncTask qualified
 import Array qualified
-import Core
 import Environment qualified
 import File qualified
 import Path qualified

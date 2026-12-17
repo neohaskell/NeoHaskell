@@ -12,82 +12,173 @@ let
       ) (throw "Missing version in ${toString cabalFile}") matches;
     in
     builtins.head version;
-  packageSource =
-    root: paths:
-    lib.fileset.toSource {
-      inherit root;
-      fileset = lib.fileset.unions paths;
-    };
 in
 assert pkgs.haskellPackages.ghc.version == "9.10.3";
 pkgs.haskellPackages.extend (
-  final: _prev: {
-    nhcore = final.callPackage ./packages/nhcore.nix {
-      version = cabalVersion ../core/nhcore.cabal;
-      src = packageSource ../core [
-        ../core/LICENSE
-        ../core/nhcore.cabal
-        ../core/auth
-        ../core/concurrency
-        ../core/config
-        ../core/core
-        ../core/decimal
-        ../core/http
-        ../core/json
-        ../core/launcher
-        ../core/layout
-        ../core/meta
-        ../core/neoql
-        ../core/options-parser
-        ../core/parser
-        ../core/schema
-        ../core/service
-        ../core/system
-        ../core/test
-        ../core/test-auth
-        ../core/test-auth-dns
-        ../core/test-core
-        ../core/test-integration
-        ../core/test-service
-        ../core/test-worker-queue
-        ../core/testlib
-        ../core/traits
-      ];
-    };
-
-    nhintegrations = final.callPackage ./packages/nhintegrations.nix {
-      version = cabalVersion ../integrations/nhintegrations.cabal;
-      inherit pkgs;
-      src = packageSource ../integrations [
-        ../integrations/LICENSE
-        ../integrations/nhintegrations.cabal
-        ../integrations/Integration
-        ../integrations/test
-      ];
-    };
-
-    nhtestbed = final.callPackage ./packages/nhtestbed.nix {
-      version = cabalVersion ../testbed/nhtestbed.cabal;
-      inherit pkgs;
-      src = packageSource ../testbed [
-        ../testbed/LICENSE
-        ../testbed/nhtestbed.cabal
-        ../testbed/launcher
-        ../testbed/spec-demo
-        ../testbed/src
-        ../testbed/test-datetime-schema
-        ../testbed/test-erasure
-      ];
-    };
-
-    neoctl = final.callPackage ./packages/neoctl.nix {
-      version = cabalVersion ../neoctl/neoctl.cabal;
-      src = packageSource ../neoctl [
-        ../neoctl/neoctl.cabal
-        ../neoctl/launcher
-        ../neoctl/src
-        ../neoctl/tests
-      ];
-    };
+  final: _prev:
+  let
+    package =
+      pname: root: paths:
+      let
+        expression = import (./packages + "/${pname}.nix");
+        inputs = builtins.intersectAttrs (builtins.functionArgs expression) (final // { inherit pkgs; });
+      in
+      final.mkDerivation (
+        {
+          inherit pname;
+          version = cabalVersion (root + "/${pname}.cabal");
+          src = lib.fileset.toSource {
+            inherit root;
+            fileset = lib.fileset.unions (map (path: root + "/${path}") paths);
+          };
+          doHaddock = false;
+          license = lib.licenses.asl20;
+          passthru.neoRuntimeDeps = [ ];
+        }
+        // expression inputs
+      );
+  in
+  {
+    neoctl = package "neoctl" ../neoctl [
+      "launcher"
+      "neoctl.cabal"
+      "src"
+      "tests"
+    ];
+    nh-auth = package "nh-auth" ../packages/nh-auth [
+      "nh-auth.cabal"
+      "src"
+    ];
+    nh-contracts = package "nh-contracts" ../packages/nh-contracts [
+      "nh-contracts.cabal"
+      "src"
+    ];
+    nh-contracts-tck = package "nh-contracts-tck" ../packages/nh-contracts-tck [
+      "nh-contracts-tck.cabal"
+      "src"
+    ];
+    nh-event-store-postgres = package "nh-event-store-postgres" ../packages/nh-event-store-postgres [
+      "nh-event-store-postgres.cabal"
+      "src"
+      "test"
+    ];
+    nh-file-upload = package "nh-file-upload" ../packages/nh-file-upload [
+      "nh-file-upload.cabal"
+      "src"
+    ];
+    nh-file-upload-postgres = package "nh-file-upload-postgres" ../packages/nh-file-upload-postgres [
+      "nh-file-upload-postgres.cabal"
+      "src"
+      "test"
+    ];
+    nh-file-upload-s3 = package "nh-file-upload-s3" ../packages/nh-file-upload-s3 [
+      "nh-file-upload-s3.cabal"
+      "src"
+      "test"
+    ];
+    nh-file-upload-tck = package "nh-file-upload-tck" ../packages/nh-file-upload-tck [
+      "nh-file-upload-tck.cabal"
+      "src"
+    ];
+    nh-file-upload-web = package "nh-file-upload-web" ../packages/nh-file-upload-web [
+      "nh-file-upload-web.cabal"
+      "src"
+    ];
+    nh-foundations = package "nh-foundations" ../packages/nh-foundations [
+      "nh-foundations.cabal"
+      "src"
+    ];
+    nh-http = package "nh-http" ../packages/nh-http [
+      "nh-http.cabal"
+      "src"
+    ];
+    nh-integration-pdf = package "nh-integration-pdf" ../packages/nh-integration-pdf [
+      "Integration"
+      "LICENSE"
+      "nh-integration-pdf.cabal"
+      "test"
+    ];
+    nh-integration-video = package "nh-integration-video" ../packages/nh-integration-video [
+      "Integration"
+      "LICENSE"
+      "nh-integration-video.cabal"
+      "test"
+    ];
+    nh-launcher = package "nh-launcher" ../packages/nh-launcher [
+      "nh-launcher.cabal"
+      "src"
+    ];
+    nh-postgres = package "nh-postgres" ../packages/nh-postgres [
+      "nh-postgres.cabal"
+      "src"
+    ];
+    nh-query-store-postgres = package "nh-query-store-postgres" ../packages/nh-query-store-postgres [
+      "nh-query-store-postgres.cabal"
+      "src"
+      "test"
+    ];
+    nh-runtime = package "nh-runtime" ../packages/nh-runtime [
+      "nh-runtime.cabal"
+      "src"
+    ];
+    nh-runtime-tests = package "nh-runtime-tests" ../packages/nh-runtime/test [
+      "Main.hs"
+      "Service"
+      "nh-runtime-tests.cabal"
+    ];
+    nh-schema = package "nh-schema" ../packages/nh-schema [
+      "nh-schema.cabal"
+      "src"
+    ];
+    nh-th = package "nh-th" ../packages/nh-th [
+      "nh-th.cabal"
+      "src"
+    ];
+    nh-th-tests = package "nh-th-tests" ../packages/nh-th/test [
+      "Main.hs"
+      "Parity"
+      "nh-th-tests.cabal"
+    ];
+    nh-transport-cli = package "nh-transport-cli" ../packages/nh-transport-cli [
+      "nh-transport-cli.cabal"
+      "src"
+    ];
+    nh-transport-mcp = package "nh-transport-mcp" ../packages/nh-transport-mcp [
+      "nh-transport-mcp.cabal"
+      "src"
+    ];
+    nh-transport-web = package "nh-transport-web" ../packages/nh-transport-web [
+      "nh-transport-web.cabal"
+      "src"
+    ];
+    nhcore =
+      (package "nhcore" ../core [
+        "LICENSE"
+        "core"
+        "nhcore.cabal"
+      ]).overrideAttrs (old: lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+        outputs = old.outputs ++ [ "dev" ];
+        postInstall = (old.postInstall or "") + ''
+          moveToOutput lib/links "$dev"
+          for dylib in "$out"/lib/ghc-*/lib/*/*.dylib; do
+            install_name_tool -delete_rpath "$out/lib/links" "$dylib"
+          done
+        '';
+      });
+    nhintegrations = package "nhintegrations" ../integrations [
+      "Integration"
+      "LICENSE"
+      "nhintegrations.cabal"
+      "test"
+    ];
+    nhtestbed = package "nhtestbed" ../testbed [
+      "LICENSE"
+      "launcher"
+      "nhtestbed.cabal"
+      "spec-demo"
+      "src"
+      "test-datetime-schema"
+      "test-erasure"
+    ];
   }
 )

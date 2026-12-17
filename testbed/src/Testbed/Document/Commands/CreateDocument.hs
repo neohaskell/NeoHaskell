@@ -4,7 +4,6 @@ module Testbed.Document.Commands.CreateDocument (
   decide,
 ) where
 
-import Core
 import Decider qualified
 import Map qualified
 import Service.Auth (RequestContext (..))

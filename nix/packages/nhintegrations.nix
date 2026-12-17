@@ -1,49 +1,41 @@
 {
-  lib,
-  mkDerivation,
-  pkgs,
-  src,
-  version,
   base,
-  directory,
   hspec,
   hspec-discover,
   http-types,
-  nhcore,
+  nh-auth,
+  nh-contracts,
+  nh-contracts-tck,
+  nh-foundations,
+  nh-http,
+  nh-schema,
   wai,
   warp,
 }:
-let
-  libraryDependencies = [
+{
+  libraryHaskellDepends = [
     base
-    directory
-    nhcore
+    nh-auth
+    nh-contracts
+    nh-foundations
+    nh-http
+    nh-schema
   ];
-  runtimeTools = [
-    (lib.getBin pkgs.ffmpeg-headless)
-    pkgs.poppler-utils
-  ];
-in
-mkDerivation {
-  pname = "nhintegrations";
-  inherit src version;
-  libraryHaskellDepends = libraryDependencies;
-  testHaskellDepends = libraryDependencies ++ [
+  # The flake runs this suite separately so Warp and the TCK stay out of
+  # the production library's Darwin dynamic-library directory.
+  doCheck = false;
+  testHaskellDepends = [
+    base
     hspec
     http-types
+    nh-auth
+    nh-contracts
+    nh-contracts-tck
+    nh-foundations
+    nh-http
+    nh-schema
     wai
     warp
   ];
-  testToolDepends = [
-    hspec-discover
-    pkgs.python3
-  ]
-  ++ runtimeTools;
-
-  doHaddock = false;
-  doCheck = false;
-  license = lib.licenses.asl20;
-  passthru = {
-    neoRuntimeDeps = runtimeTools;
-  };
+  testToolDepends = [ hspec-discover ];
 }

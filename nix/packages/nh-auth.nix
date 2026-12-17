@@ -1,0 +1,44 @@
+{
+  aeson,
+  base,
+  base64-bytestring,
+  bytestring,
+  containers,
+  crypton,
+  http-types,
+  iproute,
+  jose,
+  lens,
+  memory,
+  network-uri,
+  nh-contracts,
+  nh-foundations,
+  nh-http,
+  process,
+  text,
+  time,
+  wai,
+}:
+{
+  libraryHaskellDepends = [
+    aeson
+    base
+    base64-bytestring
+    bytestring
+    containers
+    crypton
+    http-types
+    iproute
+    jose
+    lens
+    memory
+    network-uri
+    nh-contracts
+    nh-foundations
+    nh-http
+    process
+    text
+    time
+    wai
+  ];
+}

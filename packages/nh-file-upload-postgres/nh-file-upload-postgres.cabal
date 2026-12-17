@@ -1,0 +1,87 @@
+cabal-version: 3.4
+name: nh-file-upload-postgres
+version: 0.20.3
+synopsis: NeoHaskell file upload postgres
+description: NeoHaskell is a dialect of Haskell that is focused on newcomer-friendliness and productivity.
+homepage: https://neohaskell.org
+license: Apache-2.0
+author: Nikita Tchayka
+maintainer: nhlib@nickseagull.dev
+copyright:
+category: Development
+build-type: Simple
+
+common common_cfg
+  ghc-options:
+    -Wall
+    -Wno-orphans
+    -fno-warn-partial-type-signatures
+    -fno-warn-name-shadowing
+    -Werror
+    -threaded
+
+  default-extensions:
+    ApplicativeDo
+    BlockArguments
+    DataKinds
+    DeriveDataTypeable
+    DerivingStrategies
+    DuplicateRecordFields
+    ImportQualifiedPost
+    ImplicitParams
+    ImpredicativeTypes
+    NamedFieldPuns
+    NoFieldSelectors
+    NoImplicitPrelude
+    OverloadedLabels
+    OverloadedLists
+    OverloadedRecordDot
+    OverloadedStrings
+    PackageImports
+    PartialTypeSignatures
+    QualifiedDo
+    QuasiQuotes
+    StandaloneDeriving
+    Strict
+    TemplateHaskell
+    TypeApplications
+    TypeFamilies
+    TypeOperators
+
+library
+  import: common_cfg
+  default-language: GHC2021
+  hs-source-dirs: src
+  exposed-modules:
+    Service.FileUpload.FileStateStore.Postgres
+  build-depends:
+    base,
+    hasql < 1.10,
+    hasql-pool >= 1.3 && < 1.4,
+    mtl,
+    nh-contracts,
+    nh-file-upload,
+    nh-foundations,
+    nh-postgres
+
+test-suite nh-file-upload-postgres-test
+  import: common_cfg
+  type: exitcode-stdio-1.0
+  default-language: GHC2021
+  hs-source-dirs: test
+  main-is: Main.hs
+  other-modules:
+    Service.FileUpload.FileStateStore.PostgresSpec
+  build-depends:
+    base,
+    hasql,
+    hasql-pool,
+    hspec,
+    nh-contracts,
+    nh-contracts-tck,
+    nh-file-upload,
+    nh-file-upload-postgres,
+    nh-file-upload-tck,
+    nh-foundations,
+    nh-postgres,
+    nhcore

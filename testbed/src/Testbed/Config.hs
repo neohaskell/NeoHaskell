@@ -22,7 +22,6 @@ module Testbed.Config (
 
 import Config (defineConfig)
 import Config qualified
-import Core
 import Environment qualified
 import Task qualified
 import Text qualified

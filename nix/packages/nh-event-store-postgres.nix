@@ -1,0 +1,64 @@
+{
+  pkgs,
+  base,
+  bytestring,
+  contravariant-extras,
+  hasql,
+  hasql-notifications,
+  hasql-pool,
+  hasql-th,
+  hspec,
+  hspec-discover,
+  nh-contracts,
+  nh-contracts-tck,
+  nh-foundations,
+  nh-postgres,
+  nh-runtime,
+  nhcore,
+  template-haskell,
+  uuid,
+  vector,
+}:
+{
+  libraryHaskellDepends = [
+    base
+    bytestring
+    contravariant-extras
+    hasql
+    hasql-notifications
+    hasql-pool
+    hasql-th
+    nh-contracts
+    nh-foundations
+    nh-postgres
+    nh-runtime
+    template-haskell
+    uuid
+    vector
+  ];
+  # The matching flake check runs the TCK with a private test environment.
+  doCheck = false;
+  testHaskellDepends = [
+    base
+    bytestring
+    contravariant-extras
+    hasql
+    hasql-notifications
+    hasql-pool
+    hasql-th
+    hspec
+    nh-contracts
+    nh-contracts-tck
+    nh-foundations
+    nh-postgres
+    nh-runtime
+    nhcore
+    template-haskell
+    uuid
+    vector
+  ];
+  testToolDepends = [
+    hspec-discover
+    pkgs.postgresql
+  ];
+}

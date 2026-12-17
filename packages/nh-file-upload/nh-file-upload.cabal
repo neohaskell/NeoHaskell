@@ -1,0 +1,69 @@
+cabal-version: 3.4
+name: nh-file-upload
+version: 0.20.3
+synopsis: NeoHaskell file upload
+description: NeoHaskell is a dialect of Haskell that is focused on newcomer-friendliness and productivity.
+homepage: https://neohaskell.org
+license: Apache-2.0
+author: Nikita Tchayka
+maintainer: nhlib@nickseagull.dev
+copyright:
+category: Development
+build-type: Simple
+
+common common_cfg
+  ghc-options:
+    -Wall
+    -Wno-orphans
+    -fno-warn-partial-type-signatures
+    -fno-warn-name-shadowing
+    -Werror
+    -threaded
+
+  default-extensions:
+    ApplicativeDo
+    BlockArguments
+    DataKinds
+    DeriveDataTypeable
+    DerivingStrategies
+    DuplicateRecordFields
+    ImportQualifiedPost
+    ImplicitParams
+    ImpredicativeTypes
+    NamedFieldPuns
+    NoFieldSelectors
+    NoImplicitPrelude
+    OverloadedLabels
+    OverloadedLists
+    OverloadedRecordDot
+    OverloadedStrings
+    PackageImports
+    PartialTypeSignatures
+    QualifiedDo
+    QuasiQuotes
+    StandaloneDeriving
+    Strict
+    TemplateHaskell
+    TypeApplications
+    TypeFamilies
+    TypeOperators
+
+library
+  import: common_cfg
+  default-language: GHC2021
+  hs-source-dirs: src
+  exposed-modules:
+    Service.FileUpload.BlobStore
+    Service.FileUpload.BlobStore.Local
+    Service.FileUpload.Download
+    Service.FileUpload.FileStateStore
+    Service.FileUpload.Lifecycle
+    Service.FileUpload.Resolver
+  -- Commands also need these types when no upload backend is selected.
+  reexported-modules:
+    nh-contracts:Service.FileUpload.Core,
+    nh-contracts:Service.FileUpload.ResolvedFile
+  build-depends:
+    base,
+    nh-contracts,
+    nh-foundations

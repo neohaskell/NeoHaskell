@@ -5,7 +5,6 @@
 module Testbed.Cart.Queries.CartStockActivity (CartStockActivity (..), canAccess, canView) where
 
 import Array qualified
-import Core
 import Derive
 import Service.AccessControl (AccessError, UserClaims)
 import Service.AccessControl qualified as AccessControl

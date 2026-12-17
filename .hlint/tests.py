@@ -13,6 +13,8 @@ INPUTS = [
     Path(".hlint/cabal_extensions.py"),
     Path(".hlint/source_rules.py"),
     Path("core/nhcore.cabal"),
+    Path("packages/nh-foundations/nh-foundations.cabal"),
+    Path("packages/nh-launcher/nh-launcher.cabal"),
     Path("integrations/nhintegrations.cabal"),
     Path("testbed/nhtestbed.cabal"),
     Path("neoctl/neoctl.cabal"),
@@ -84,7 +86,7 @@ class DialectContract(unittest.TestCase):
 
     def test_text_conversion_allowance_requires_the_owning_file(self):
         body = TEXT_IMPORTS + "fromLinkedList :: LinkedList Char -> Text\n"
-        self.check(body, module="Text", file="core/core/Text.hs")
+        self.check(body, module="Text", file="packages/nh-foundations/src/Text.hs")
         self.check(body, "NeoHaskell: use Text parameters", module="Text")
 
     def test_fmt_conversion_requires_the_core_quasiquote(self):
@@ -119,16 +121,20 @@ class DialectContract(unittest.TestCase):
 
     def test_profiles_follow_maintained_cabal_and_starter_sources(self):
         self.check(DEFER)
-        self.check(DEFER, LAZY_PATTERN, file="core/launcher/Example.hs")
+        self.check(DEFER, file="packages/nh-launcher/src/Example.hs")
         self.check(DEFER, file="neo/starter/src/Example.hs")
         self.check(DEFER, file="website/public/examples/Example.hs")
 
-        cabal = self.root / "core/nhcore.cabal"
+        cabal = self.root / "packages/nh-launcher/nh-launcher.cabal"
         original = cabal.read_text(encoding="utf-8")
         self.addCleanup(cabal.write_text, original, encoding="utf-8")
-        relocated = original.replace("hs-source-dirs: launcher", "hs-source-dirs: launcher_next")
+        lazy = original.replace("    Strict\n", "    NoStrict\n")
+        cabal.write_text(lazy, encoding="utf-8")
+        self.check(DEFER, LAZY_PATTERN, file="packages/nh-launcher/src/Example.hs")
+
+        relocated = lazy.replace("hs-source-dirs: src", "hs-source-dirs: src_next")
         cabal.write_text(relocated, encoding="utf-8")
-        self.check(DEFER, LAZY_PATTERN, file="core/launcher_next/Example.hs")
+        self.check(DEFER, LAZY_PATTERN, file="packages/nh-launcher/src_next/Example.hs")
 
     def test_cabal_common_stanzas_and_compiler_flag_precedence(self):
         cabal = self.root / "core/nhcore.cabal"

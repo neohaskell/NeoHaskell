@@ -6,7 +6,6 @@ module Testbed.ExternalEffect.Outbound (
   deliverEffect,
 ) where
 
-import Core
 import Environment qualified
 import Integration qualified
 import Integration.Http qualified as Http

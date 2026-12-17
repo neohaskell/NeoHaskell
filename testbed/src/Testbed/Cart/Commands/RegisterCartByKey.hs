@@ -16,7 +16,6 @@ module Testbed.Cart.Commands.RegisterCartByKey (
   decide,
 ) where -- HOOK-ALLOW: module declaration `where`, not a let-substitute
 
-import Core
 import Decider qualified
 import Maybe qualified
 import Service.Auth (RequestContext)

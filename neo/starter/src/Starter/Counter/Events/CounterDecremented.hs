@@ -1,6 +1,5 @@
 module Starter.Counter.Events.CounterDecremented (CounterDecremented (..)) where
 
-import Core
 import Derive
 
 

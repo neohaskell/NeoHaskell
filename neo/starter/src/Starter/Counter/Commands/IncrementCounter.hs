@@ -4,7 +4,6 @@ module Starter.Counter.Commands.IncrementCounter (
   decide,
 ) where
 
-import Core
 import Decider qualified
 import Derive
 import Service.Auth (RequestContext)

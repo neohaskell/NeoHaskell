@@ -1,56 +1,89 @@
 {
-  lib,
-  mkDerivation,
-  src,
-  stdenv,
-  version,
+  pkgs,
   QuickCheck,
   aeson,
   base,
   bytestring,
   hspec,
   hspec-discover,
+  nh-contracts,
+  nh-contracts-tck,
+  nh-foundations,
+  nh-launcher,
+  nh-runtime,
+  nh-schema,
+  nh-th,
+  nh-transport-web,
   nhcore,
   nhintegrations,
   quickcheck-instances,
   text,
   uuid,
 }:
-let
-  frameworkDependencies = [
-    nhcore
-    nhintegrations
-  ];
-  commonDependencies = frameworkDependencies ++ [
+{
+  libraryHaskellDepends = [
     aeson
     base
     bytestring
+    nh-contracts
+    nh-foundations
+    nh-launcher
+    nh-runtime
+    nh-schema
+    nh-th
+    nh-transport-web
+    nhcore
+    nhintegrations
     text
     uuid
   ];
-in
-mkDerivation {
-  pname = "neoctl";
-  inherit src version;
-  isLibrary = true;
-  isExecutable = true;
-  libraryHaskellDepends = commonDependencies;
-  executableHaskellDepends = commonDependencies;
-  testHaskellDepends = commonDependencies ++ [
+  testHaskellDepends = [
     QuickCheck
+    aeson
+    base
+    bytestring
     hspec
+    nh-contracts
+    nh-contracts-tck
+    nh-foundations
+    nh-launcher
+    nh-runtime
+    nh-schema
+    nh-th
+    nh-transport-web
+    nhcore
+    nhintegrations
     quickcheck-instances
+    text
+    uuid
   ];
   testToolDepends = [ hspec-discover ];
-
-  # Cabal's executable and module directories share a name on case-insensitive filesystems.
-  preBuild = lib.optionalString stdenv.buildPlatform.isDarwin ''
+  isExecutable = true;
+  # Darwin otherwise retains links to every test dependency in $out/lib/links.
+  enableSharedLibraries = false;
+  # Keep the application library private to the build.
+  installPhase = ''
+    install -Dm755 dist/build/neoctl/neoctl "$out/bin/neoctl"
+  '';
+  executableHaskellDepends = [
+    aeson
+    base
+    bytestring
+    nh-contracts
+    nh-foundations
+    nh-launcher
+    nh-runtime
+    nh-schema
+    nh-th
+    nh-transport-web
+    nhcore
+    nhintegrations
+    text
+    uuid
+  ];
+  mainProgram = "neoctl";
+  license = pkgs.lib.licenses.mit;
+  preBuild = pkgs.lib.optionalString pkgs.stdenv.buildPlatform.isDarwin ''
     mkdir -p dist/build/neoctl
   '';
-  doHaddock = false;
-  license = lib.licenses.mit;
-  mainProgram = "neoctl";
-  passthru = {
-    neoRuntimeDeps = [ ];
-  };
 }

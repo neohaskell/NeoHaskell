@@ -1,0 +1,24 @@
+{
+  aeson,
+  base,
+  bytestring,
+  crypton,
+  memory,
+  nh-contracts,
+  nh-file-upload,
+  nh-foundations,
+  nh-runtime,
+}:
+{
+  libraryHaskellDepends = [
+    aeson
+    base
+    bytestring
+    crypton
+    memory
+    nh-contracts
+    nh-file-upload
+    nh-foundations
+    nh-runtime
+  ];
+}

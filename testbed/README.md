@@ -264,7 +264,7 @@ nix develop --command hurl --test testbed/tests/integrations/typed-inbound.hurl
 
 ### Run the source-local Event Model example
 
-`Testbed.Cart.Feature.cartFlow` and `Testbed.Stock.Feature.stockFlow` are exported Feature actions. `Testbed.EventModel.appEventModel` composes them with the Document, ExternalEffect, Erasable, and Owned Features in one named `eventModel do` value. The value also declares configuration, PostgreSQL, transport, bind host and port (`EventModel.withHost` and `EventModel.withPort`), API metadata, and file upload before the Features. `Launcher` reads `TESTBED_HTTP_HOST` (default `"127.0.0.1"`) and `TESTBED_HTTP_PORT` (default `8080`) and starts the model with `EventModel.run`. Every declared command, query, outbound handler, and typed inbound worker is registered by its Slice; there is no separate authored `App.hs` registration list.
+`Testbed.Cart.Feature.cartFlow` and `Testbed.Stock.Feature.stockFlow` are exported Feature actions. `Testbed.EventModel.appEventModel` composes them with the Document, ExternalEffect, Erasable, and Owned Features in one named `eventModel do` value. The value also declares configuration, PostgreSQL, transport, bind host and port (from `Service.Transport.Web.Application`), API metadata, and file upload before the Features. `Launcher` reads `TESTBED_HTTP_HOST` (default `"127.0.0.1"`) and `TESTBED_HTTP_PORT` (default `8080`) and starts the model with `EventModel.run`. Every declared command, query, outbound handler, and typed inbound worker is registered by its Slice; there is no separate authored `App.hs` registration list.
 
 To start `exe:nhtestbed` directly on loopback with a custom port, run:
 
@@ -328,7 +328,7 @@ nix develop --command hurl --test testbed/tests/commands/save-iban.hurl
 
 ### Run the S3 file upload example
 
-`Testbed.Infrastructure.makeS3FileUploadConfig` builds a `FileUploadConfig S3Config` from `TestbedConfig`, and `Testbed.EventModel.s3AppEventModel` wires it through `EventModel.withFileUpload`. When `S3_ENDPOINT` is non-empty, `Launcher` starts `s3AppEventModel`; otherwise `Launcher` starts `appEventModel` with `LocalBlobStoreConfig`.
+`Testbed.Infrastructure.makeS3FileUploadConfig` builds a `FileUploadConfig S3Config` from `TestbedConfig`, and `Testbed.EventModel.s3AppEventModel` wires it through `EventModel.withCapabilities` with `Service.FileUpload.Application.withFileUploadUsing` and the PostgreSQL file state store. When `S3_ENDPOINT` is non-empty, `Launcher` starts `s3AppEventModel`; otherwise `Launcher` starts `appEventModel` with `LocalBlobStoreConfig`.
 
 `testbed/scripts/fake_external_services.py` serves a path-style S3 bucket on `/testbed-s3-bucket/` and verifies AWS Signature Version 4 headers independently. `testbed/tests/s3/s3-file-upload.hurl` checks that unsigned requests return HTTP 403, uploads a binary PNG through `/files/upload`, verifies the signed `PUT` and `GET` counts on `/s3/observations`, downloads the exact bytes from `/files/{fileRef}`, and checks content deduplication.
 

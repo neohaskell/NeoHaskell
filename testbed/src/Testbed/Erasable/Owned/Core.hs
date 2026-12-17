@@ -7,7 +7,6 @@ module Testbed.Erasable.Owned.Core (
   ErasureState (..),
 ) where
 
-import Core
 import Erasable (Erasable)
 import Json qualified
 import Service.Command.Core (Event (..))

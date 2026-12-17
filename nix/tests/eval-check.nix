@@ -20,7 +20,7 @@ let
     assert required [ "ci" "dev" "neo" ] shells;
     assert minimal.neoRuntimeDeps == [ ] && core.neoRuntimeDeps == [ ];
     assert consumer.package.drvPath == packages.neoctl.drvPath;
-    assert builtins.elem "ffmpeg-headless" tools && builtins.elem "poppler-utils" tools;
+    assert !(builtins.elem "ffmpeg-headless" tools || builtins.elem "poppler-utils" tools);
     assert !(builtins.elem "postgresql" tools);
     {
       name = system;

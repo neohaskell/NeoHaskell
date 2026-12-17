@@ -3,7 +3,6 @@ module Testbed.Cart.Integrations.ReserveStockOnItemAdded (
   handleEvent,
 ) where
 
-import Core
 import Integration qualified
 import Integration.Command qualified as Command
 import Service.OutboundIntegration.TH (outboundIntegration)

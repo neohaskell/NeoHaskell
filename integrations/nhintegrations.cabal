@@ -51,8 +51,11 @@ common common_cfg
 
   build-depends:
     base,
-    directory,
-    nhcore
+    nh-auth,
+    nh-contracts,
+    nh-foundations,
+    nh-http,
+    nh-schema
 
 library
   import: common_cfg
@@ -97,11 +100,6 @@ library
     Integration.Oura.Types
     Integration.Oura.VO2Max
     Integration.Oura.Workout
-    Integration.Pdf
-    Integration.Pdf.ExtractText
-    Integration.Pdf.ExtractText.Internal
-    Integration.Video.ExtractAudio
-    Integration.Video.ExtractAudio.Internal
     Integration.Brevo
     Integration.Brevo.Request
     Integration.Brevo.Response
@@ -152,12 +150,12 @@ test-suite nhintegrations-test
     Integration.Acs.InternalSpec
     Integration.AzureAI.RequestSpec
     Integration.AzureAI.InternalSpec
-    Integration.Video.ExtractAudioSpec
   build-depends:
     hspec,
     http-types,
     wai,
     warp,
+    nh-contracts-tck,
     nhintegrations
   default-language: GHC2021
   ghc-options:

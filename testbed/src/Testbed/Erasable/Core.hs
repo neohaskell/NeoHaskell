@@ -8,7 +8,6 @@ module Testbed.Erasable.Core (
   SecretPayload (..),
 ) where
 
-import Core
 import Erasable (Erasable)
 import Json qualified
 import Schema qualified
