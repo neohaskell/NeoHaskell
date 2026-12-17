@@ -27,6 +27,7 @@
               inputMap = {
                 "{{ neohaskell_git_url }}/${neohaskellCommit}" = neohaskell.frameworkPackageSource or neohaskell;
               };
+              shell.tools.hspec-discover = final.lib.mkDefault "latest";
               shell.buildInputs = with final; [
                 bashInteractive
                 hurl
