@@ -267,7 +267,11 @@ jobs:
             nix develop "$RUNNER_TEMP/ci-profile" --command python3 "$fixture"
           done
       - name: Test the HTTP transport fixtures
-        run: nix develop "$RUNNER_TEMP/ci-profile" --command python3 -B -m unittest discover -s core/test/Http -p 'test_transport_fixture.py' -v
+        run: |
+          yaml=$(nix build --no-link --print-out-paths .#legacyPackages.x86_64-linux.python3Packages.pyyaml)
+          site=$(nix eval --raw .#legacyPackages.x86_64-linux.python3.sitePackages)
+          nix develop "$RUNNER_TEMP/ci-profile" --command env PYTHONPATH="$yaml/$site" \
+            python3 -B -m unittest discover -s core/test/Http -p 'test_transport_fixture.py' -v
       - name: Run byte transport fixtures
         run: |
           mkdir -p "$RUNNER_TEMP/transport-evidence"
