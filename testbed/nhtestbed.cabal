@@ -75,6 +75,9 @@ common application_deps
 
 library
   import: common_cfg, application_deps
+  build-depends:
+    nh-integration-ocr-ai,
+    nh-integration-openrouter
   exposed-modules:
     Testbed.Application
     Testbed.EventModel

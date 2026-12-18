@@ -1,4 +1,5 @@
-module Integration.Agent.Types
+-- | Request, configuration, and tools for routing AI calls to application commands.
+module Integration.CommandRouter.Types
   ( -- * Types
     Request (..)
   , Config (..)
@@ -22,8 +23,8 @@ import Text (Text)
 --
 -- @
 -- tools =
---   [ Agent.commandTool \@AddItem
---   , Agent.commandTool \@RemoveItem
+--   [ CommandRouter.commandTool \@AddItem
+--   , CommandRouter.commandTool \@RemoveItem
 --   ]
 -- @
 --
@@ -42,12 +43,12 @@ data CommandTool = CommandTool
   deriving (Show, Eq, Generic)
 
 
--- | Optional configuration for an Agent request.
+-- | Optional configuration for a command routing request.
 --
 -- Use 'defaultConfig' as a starting point:
 --
 -- @
--- Agent.defaultConfig
+-- CommandRouter.defaultConfig
 --   { systemPrompt = Just "You are a helpful shopping assistant."
 --   , temperature  = Just 0.2
 --   }
@@ -68,7 +69,7 @@ data Config = Config
   -- systemPrompt may contain confidential business logic.
 
 
--- | Provider-agnostic AI agent request.
+-- | Request to route an AI tool call to an application command.
 --
 -- The @command@ type parameter is the domain command type emitted on
 -- success or failure. Both 'onError' and the internal dispatch
@@ -96,7 +97,7 @@ data Request command = Request
   deriving (Generic)
 
 
--- | Default agent configuration.
+-- | Default command routing configuration.
 --
 -- * System prompt: None
 -- * Temperature: None (model default)

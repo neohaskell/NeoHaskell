@@ -2,6 +2,27 @@
 
 Use an outbound integration to react to an accepted domain event. The application handler constructs an `Integration.Outbound`. An integration package converts a configuration record into an executable `Integration.Action` through `ToAction`. The runtime executes that action and dispatches any resulting command.
 
+## Choose an integration package
+
+Use `nhintegrations` for `Integration.Http`. For a built-in provider or media operation, add the package that supplies your import.
+
+| Import | Cabal package |
+| --- | --- |
+| `Integration.Acs` | `nh-integration-acs` |
+| `Integration.Audio.Transcribe` | `nh-integration-audio-transcribe` |
+| `Integration.AzureAI` | `nh-integration-azure-ai` |
+| `Integration.Brevo` | `nh-integration-brevo` |
+| `Integration.CommandRouter` | `nh-integration-command-router` |
+| `Integration.Ocr.Ai` | `nh-integration-ocr-ai` |
+| `Integration.OpenRouter` | `nh-integration-openrouter` |
+| `Integration.Oura` | `nh-integration-oura` |
+| `Integration.Pdf.ExtractText` | `nh-integration-pdf` |
+| `Integration.Video.ExtractAudio` | `nh-integration-video` |
+
+For example, to import `Integration.Brevo` in a generated app, select a framework revision that includes `nh-integration-brevo`. Add `"hackage:nh-integration-brevo": "*"` under `dependencies` in `neo.json`. This adds a Cabal dependency on the package from the framework source selected by `neo-version`. In a hand-written Cabal project, add `nh-integration-brevo` to `build-depends` for the component that imports it and make that package available from the same framework revision. Run `neo build` and `neo test` after updating a generated project.
+
+To migrate `Integration.Agent`, depend on `nh-integration-command-router` and use `import Integration.CommandRouter qualified`. Replace `Agent.agent` with `CommandRouter.route` and use `CommandRouter.commandTool` for the same tool declarations. Keep the existing arguments, including the tool list, model, and error callback.
+
 ## A reusable HTTP operation
 
 The data shape is a delivery configuration parameterized by its result command. The package owns endpoint construction and transport settings. The application supplies domain callbacks. This explanatory fragment needs imports, extensions, and a package module.

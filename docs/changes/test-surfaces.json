@@ -35,6 +35,16 @@
       "roots": [
         "integrations/test"
       ]
+    },
+    "nh-integration-oura-test": {
+      "roots": [
+        "packages/nh-integration-oura/test"
+      ]
+    },
+    "nh-integration-video-test": {
+      "roots": [
+        "packages/nh-integration-video/test"
+      ]
     }
   },
   "boundaries": [
@@ -349,8 +359,8 @@
     },
     {
       "kind": "hspec",
-      "suite": "nhintegrations-test",
-      "path": "integrations/test/Integration/Oura/SyncAllSpec.hs",
+      "suite": "nh-integration-oura-test",
+      "path": "packages/nh-integration-oura/test/Integration/Oura/SyncAllSpec.hs",
       "match": "invokes onError callback when fetch fails and onError is Just",
       "boundary": "http:real",
       "expected_examples": 1,
@@ -358,8 +368,8 @@
     },
     {
       "kind": "hspec",
-      "suite": "nhintegrations-test",
-      "path": "integrations/test/Integration/Oura/SyncAllSpec.hs",
+      "suite": "nh-integration-oura-test",
+      "path": "packages/nh-integration-oura/test/Integration/Oura/SyncAllSpec.hs",
       "match": "throws error when fetch fails and onError is Nothing",
       "boundary": "http:real",
       "expected_examples": 1,
@@ -367,8 +377,8 @@
     },
     {
       "kind": "hspec",
-      "suite": "nhintegrations-test",
-      "path": "integrations/test/Integration/Video/ExtractAudioSpec.hs",
+      "suite": "nh-integration-video-test",
+      "path": "packages/nh-integration-video/test/Integration/Video/ExtractAudioSpec.hs",
       "match": "keeps the promised exact default audio byte cap with real ffmpeg",
       "boundary": "subprocess:real",
       "expected_examples": 1,
@@ -376,8 +386,8 @@
     },
     {
       "kind": "hspec",
-      "suite": "nhintegrations-test",
-      "path": "integrations/test/Integration/Video/ExtractAudioSpec.hs",
+      "suite": "nh-integration-video-test",
+      "path": "packages/nh-integration-video/test/Integration/Video/ExtractAudioSpec.hs",
       "match": "returns nonempty independently decodable audio from real short media",
       "boundary": "subprocess:real",
       "expected_examples": 1,
@@ -385,8 +395,8 @@
     },
     {
       "kind": "hspec",
-      "suite": "nhintegrations-test",
-      "path": "integrations/test/Integration/Video/ExtractAudioSpec.hs",
+      "suite": "nh-integration-video-test",
+      "path": "packages/nh-integration-video/test/Integration/Video/ExtractAudioSpec.hs",
       "match": "rejects a real empty audio track instead of reporting success",
       "boundary": "subprocess:real",
       "expected_examples": 1,
@@ -394,8 +404,8 @@
     },
     {
       "kind": "hspec",
-      "suite": "nhintegrations-test",
-      "path": "integrations/test/Integration/Video/ExtractAudioSpec.hs",
+      "suite": "nh-integration-video-test",
+      "path": "packages/nh-integration-video/test/Integration/Video/ExtractAudioSpec.hs",
       "match": "rejects nonmedia input through the real ffmpeg boundary",
       "boundary": "subprocess:real",
       "expected_examples": 1,
@@ -403,8 +413,8 @@
     },
     {
       "kind": "hspec",
-      "suite": "nhintegrations-test",
-      "path": "integrations/test/Integration/Video/ExtractAudioSpec.hs",
+      "suite": "nh-integration-video-test",
+      "path": "packages/nh-integration-video/test/Integration/Video/ExtractAudioSpec.hs",
       "match": "preserves the first complete source frames in capped real audio",
       "boundary": "subprocess:real",
       "expected_examples": 1,
@@ -412,8 +422,8 @@
     },
     {
       "kind": "hspec",
-      "suite": "nhintegrations-test",
-      "path": "integrations/test/Integration/Video/ExtractAudioSpec.hs",
+      "suite": "nh-integration-video-test",
+      "path": "packages/nh-integration-video/test/Integration/Video/ExtractAudioSpec.hs",
       "match": "enforces a configured exact cap on usable real audio",
       "boundary": "subprocess:real",
       "expected_examples": 1,
@@ -421,8 +431,8 @@
     },
     {
       "kind": "hspec",
-      "suite": "nhintegrations-test",
-      "path": "integrations/test/Integration/Video/ExtractAudioSpec.hs",
+      "suite": "nh-integration-video-test",
+      "path": "packages/nh-integration-video/test/Integration/Video/ExtractAudioSpec.hs",
       "match": "returns a usable first frame when the cap permits only one PCM frame",
       "boundary": "subprocess:real",
       "expected_examples": 1,
@@ -430,8 +440,8 @@
     },
     {
       "kind": "hspec",
-      "suite": "nhintegrations-test",
-      "path": "integrations/test/Integration/Video/ExtractAudioSpec.hs",
+      "suite": "nh-integration-video-test",
+      "path": "packages/nh-integration-video/test/Integration/Video/ExtractAudioSpec.hs",
       "match": "rejects a cap smaller than a WAV header and one complete PCM frame",
       "boundary": "subprocess:real",
       "expected_examples": 1,
@@ -439,8 +449,8 @@
     },
     {
       "kind": "hspec",
-      "suite": "nhintegrations-test",
-      "path": "integrations/test/Integration/Video/ExtractAudioSpec.hs",
+      "suite": "nh-integration-video-test",
+      "path": "packages/nh-integration-video/test/Integration/Video/ExtractAudioSpec.hs",
       "match": "uses an owner-only workspace and removes it after success failure timeout and cancellation",
       "boundary": "filesystem:real",
       "expected_examples": 1,
@@ -448,8 +458,8 @@
     },
     {
       "kind": "hspec",
-      "suite": "nhintegrations-test",
-      "path": "integrations/test/Integration/Video/ExtractAudioSpec.hs",
+      "suite": "nh-integration-video-test",
+      "path": "packages/nh-integration-video/test/Integration/Video/ExtractAudioSpec.hs",
       "match": "keeps shared-directory sibling media outside the extraction workspace",
       "boundary": "subprocess:real",
       "expected_examples": 1,
@@ -916,8 +926,8 @@
     },
     {
       "kind": "hspec",
-      "suite": "nhintegrations-test",
-      "path": "integrations/test/Integration/Video/ExtractAudioSpec.hs",
+      "suite": "nh-integration-video-test",
+      "path": "packages/nh-integration-video/test/Integration/Video/ExtractAudioSpec.hs",
       "match": "real MP4 video with AAC audio returns independently decodable WAV audio",
       "boundary": "subprocess:real",
       "expected_examples": 1,
@@ -925,8 +935,8 @@
     },
     {
       "kind": "hspec",
-      "suite": "nhintegrations-test",
-      "path": "integrations/test/Integration/Video/ExtractAudioSpec.hs",
+      "suite": "nh-integration-video-test",
+      "path": "packages/nh-integration-video/test/Integration/Video/ExtractAudioSpec.hs",
       "match": "real MP4 video with AAC audio returns a usable portion within the configured cap",
       "boundary": "subprocess:real",
       "expected_examples": 1,
@@ -934,8 +944,8 @@
     },
     {
       "kind": "hspec",
-      "suite": "nhintegrations-test",
-      "path": "integrations/test/Integration/Video/ExtractAudioSpec.hs",
+      "suite": "nh-integration-video-test",
+      "path": "packages/nh-integration-video/test/Integration/Video/ExtractAudioSpec.hs",
       "match": "tagged real MP4 returns exactly one usable PCM frame at the minimum cap",
       "boundary": "subprocess:real",
       "expected_examples": 1,
@@ -943,8 +953,8 @@
     },
     {
       "kind": "hspec",
-      "suite": "nhintegrations-test",
-      "path": "integrations/test/Integration/Video/ExtractAudioSpec.hs",
+      "suite": "nh-integration-video-test",
+      "path": "packages/nh-integration-video/test/Integration/Video/ExtractAudioSpec.hs",
       "match": "tagged real MP4 returns usable PCM frames within a 2000-byte cap",
       "boundary": "subprocess:real",
       "expected_examples": 1,

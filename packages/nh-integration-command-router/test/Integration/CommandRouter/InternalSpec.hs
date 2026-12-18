@@ -1,14 +1,14 @@
 {- HLINT ignore "Use lambda-case" -}
-module Integration.Agent.InternalSpec (spec) where
+module Integration.CommandRouter.InternalSpec (spec) where
 
 import Array (Array)
 import Array qualified
 import Basics
-import Integration.Agent.Internal
+import Integration.CommandRouter.Internal
 import Integration.OpenRouter.Internal (RequestBody (..))
-import Integration.Agent qualified as Agent
-import Integration.Agent.TestFixtures
-import Integration.Agent.Types (CommandTool (..), Config (..), Request (..), defaultConfig)
+import Integration.CommandRouter qualified as CommandRouter
+import Integration.CommandRouter.TestFixtures
+import Integration.CommandRouter.Types (CommandTool (..), Config (..), Request (..), defaultConfig)
 import Integration.Http.Response (Response (..))
 import Integration.OpenRouter.Message qualified as Message
 import Integration.OpenRouter.Response (Choice (..), Response (..), ToolCall (..), ToolCallFunction (..))
@@ -77,9 +77,9 @@ makeResponseNoToolCalls =
     }
 
 
--- | Build a minimal agent request for handleAgentHttpSuccess tests.
-makeAgentRequest :: Array CommandTool -> (Text -> AgentCommand) -> Request AgentCommand
-makeAgentRequest tools onErrorFn =
+-- | Build a minimal command routing request for handleHttpSuccess tests.
+makeRouteRequest :: Array CommandTool -> (Text -> RoutedCommand) -> Request RoutedCommand
+makeRouteRequest tools onErrorFn =
   Request
     { prompt = "test prompt"
     , tools = tools
@@ -91,7 +91,7 @@ makeAgentRequest tools onErrorFn =
 
 spec :: Spec
 spec = do
-  describe "Integration.Agent.Internal" do
+  describe "Integration.CommandRouter.Internal" do
     describe "buildMessages" do
       it "no system prompt produces single user message" do
         let messages = buildMessages defaultConfig "Hello"
@@ -332,18 +332,18 @@ spec = do
             Text.length msg `shouldSatisfy` (\n -> n <= 200)
           Ok _ -> expectationFailure "Expected Err for long name with bad args"
 
-    describe "buildAgentRequestBody" do
+    describe "buildRequestBody" do
       it "always sets tools and tool_choice=required" do
-        let tool = Agent.commandTool @AddItemCommand
-        let req = makeAgentRequest (Array.fromLinkedList [tool]) CommandError
-        let (body :: RequestBody) = buildAgentRequestBody req
+        let tool = CommandRouter.commandTool @AddItemCommand
+        let req = makeRouteRequest (Array.fromLinkedList [tool]) CommandError
+        let (body :: RequestBody) = buildRequestBody req
         body.tools `shouldSatisfy` (\t -> case t of { Just _ -> True; Nothing -> False })
         body.tool_choice `shouldBe` Just "required"
         body.stream `shouldBe` False
 
       it "system prompt contributes first message" do
         let config = defaultConfig {systemPrompt = Just "You are strict."}
-        let tool = Agent.commandTool @AddItemCommand
+        let tool = CommandRouter.commandTool @AddItemCommand
         let req = Request
               { prompt = "test"
               , tools = Array.fromLinkedList [tool]
@@ -351,7 +351,7 @@ spec = do
               , config = config
               , onError = CommandError
               }
-        let (body :: RequestBody) = buildAgentRequestBody req
+        let (body :: RequestBody) = buildRequestBody req
         Array.length body.messages `shouldBe` 2
         case Array.first body.messages of
           Just first -> first.role `shouldBe` Message.System
@@ -366,52 +366,52 @@ spec = do
               , config = config
               , onError = CommandError
               }
-        let (body :: RequestBody) = buildAgentRequestBody req
+        let (body :: RequestBody) = buildRequestBody req
         body.temperature `shouldBe` (Just 0.2 :: Maybe Float)
         body.max_tokens `shouldBe` (Just 512 :: Maybe Int)
 
       it "tool order is preserved in request body" do
         let toolA = CommandTool { toolName = "A", toolDescription = "a", toolDefinition = Json.object [("name", Json.toJSON ("A" :: Text))] }
         let toolB = CommandTool { toolName = "B", toolDescription = "b", toolDefinition = Json.object [("name", Json.toJSON ("B" :: Text))] }
-        let req = makeAgentRequest (Array.fromLinkedList [toolA, toolB]) CommandError
-        let (body :: RequestBody) = buildAgentRequestBody req
+        let req = makeRouteRequest (Array.fromLinkedList [toolA, toolB]) CommandError
+        let (body :: RequestBody) = buildRequestBody req
         case body.tools of
           Just tools -> Array.length tools `shouldBe` 2
           Nothing -> expectationFailure "Expected tools to be set"
 
       it "empty tool array is still explicit" do
-        let req = makeAgentRequest Array.empty CommandError
-        let (body :: RequestBody) = buildAgentRequestBody req
+        let req = makeRouteRequest Array.empty CommandError
+        let (body :: RequestBody) = buildRequestBody req
         body.tools `shouldBe` (Just (Array.empty :: Array Json.Value))
         body.tool_choice `shouldBe` Just "required"
 
-    describe "handleAgentHttpSuccess" do
+    describe "handleHttpSuccess" do
       let tools = Array.fromLinkedList [CommandTool { toolName = "AddItem", toolDescription = "d", toolDefinition = Json.null }]
-      let req = makeAgentRequest tools CommandError
+      let req = makeRouteRequest tools CommandError
 
       it "parse failure on 200 returns sanitized error" do
         let httpResp = makeHttpResponse 200 Json.null
-        let result = handleAgentHttpSuccess req httpResp
+        let result = handleHttpSuccess req httpResp
         result `shouldBe` CommandError "Failed to parse OpenRouter response"
 
       it "HTTP 429 returns rate limit error" do
         let httpResp = makeHttpResponse 429 Json.null
-        let result = handleAgentHttpSuccess req httpResp
+        let result = handleHttpSuccess req httpResp
         result `shouldBe` CommandError "OpenRouter rate limit exceeded"
 
       it "HTTP 400 returns client error" do
         let httpResp = makeHttpResponse 400 Json.null
-        let result = handleAgentHttpSuccess req httpResp
+        let result = handleHttpSuccess req httpResp
         result `shouldBe` CommandError "OpenRouter request error (HTTP 400)"
 
       it "HTTP 404 returns client error with code" do
         let httpResp = makeHttpResponse 404 Json.null
-        let result = handleAgentHttpSuccess req httpResp
+        let result = handleHttpSuccess req httpResp
         result `shouldBe` CommandError "OpenRouter request error (HTTP 404)"
 
       it "HTTP 503 returns server error" do
         let httpResp = makeHttpResponse 503 Json.null
-        let result = handleAgentHttpSuccess req httpResp
+        let result = handleHttpSuccess req httpResp
         result `shouldBe` CommandError "OpenRouter server error (HTTP 503)"
 
       it "200 with no choices returns no-choices error" do
@@ -422,28 +422,28 @@ spec = do
               }
         let body = Json.encode emptyChoicesResponse
         let httpResp = makeHttpResponse 200 body
-        let result = handleAgentHttpSuccess req httpResp
+        let result = handleHttpSuccess req httpResp
         result `shouldBe` CommandError "No choices in OpenRouter response"
 
       it "200 with choice having no tool calls returns no-tool-call error" do
         let noToolCallResponse = makeResponseNoToolCalls
         let body = Json.encode noToolCallResponse
         let httpResp = makeHttpResponse 200 body
-        let result = handleAgentHttpSuccess req httpResp
+        let result = handleHttpSuccess req httpResp
         result `shouldBe` CommandError "Model did not return a tool call"
 
       it "unregistered tool name returns unregistered-tool error" do
         let response = makeResponseWithToolCall "DeleteAll" "{}"
         let body = Json.encode response
         let httpResp = makeHttpResponse 200 body
-        let result = handleAgentHttpSuccess req httpResp
+        let result = handleHttpSuccess req httpResp
         result `shouldBe` CommandError "Agent returned unregistered tool: DeleteAll"
 
       it "registered tool with malformed args returns decode error" do
         let response = makeResponseWithToolCall "AddItem" malformedArgsJson
         let body = Json.encode response
         let httpResp = makeHttpResponse 200 body
-        let result = handleAgentHttpSuccess @AgentCommand (makeAgentRequest tools (\err -> CommandError err)) httpResp
+        let result = handleHttpSuccess @RoutedCommand (makeRouteRequest tools (\err -> CommandError err)) httpResp
         result `shouldBe` CommandError "Failed to decode tool arguments for AddItem"
 
       it "full happy path: 200 with valid tool and args returns decoded command" do
@@ -471,25 +471,25 @@ spec = do
               , ("choices", Json.toJSON ([choiceJson] :: [Json.Value]))
               ]
         let httpResp = makeHttpResponse 200 body
-        let result = handleAgentHttpSuccess @AgentCommand (makeAgentRequest tools (\err -> CommandError err)) httpResp
+        let result = handleHttpSuccess @RoutedCommand (makeRouteRequest tools (\err -> CommandError err)) httpResp
         result `shouldBe` CommandOk (AddItemCommand { cartId = "cart-1", stockId = "stock-1", quantity = 2 })
 
-    describe "handleAgentHttpError" do
-      let req = makeAgentRequest Array.empty CommandError
+    describe "handleHttpError" do
+      let req = makeRouteRequest Array.empty CommandError
 
       it "passes through provider error text unchanged" do
-        let result = handleAgentHttpError req "connection reset by peer"
+        let result = handleHttpError req "connection reset by peer"
         result `shouldBe` CommandError "connection reset by peer"
 
       it "passes through structured provider message" do
-        let result = handleAgentHttpError req "HTTP client timeout after 30s"
+        let result = handleHttpError req "HTTP client timeout after 30s"
         result `shouldBe` CommandError "HTTP client timeout after 30s"
 
       it "empty error text remains empty" do
-        let result = handleAgentHttpError req ""
+        let result = handleHttpError req ""
         result `shouldBe` CommandError ""
 
-    describe "executeAgent (preflight)" do
+    describe "executeRoute (preflight)" do
       it "empty tools list is rejected before HTTP dispatch" do
         pendingWith "requires ActionContext setup"
 

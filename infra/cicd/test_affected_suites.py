@@ -36,6 +36,15 @@ class SuiteSelection(unittest.TestCase):
         self.assertNotIn("nhcore-tests:test:nhcore-test-worker-queue", suites)
         self.assertNotIn("nhtestbed:test:nhtestbed-datetime-schema", suites)
 
+    def test_provider_changes_follow_only_actual_consumers(self):
+        brevo = self.affected(self.source("nh-integration-brevo", "Integration/Brevo.hs"))
+        self.assertEqual(brevo, {"nh-integration-brevo:test:nh-integration-brevo-test"})
+        backend = self.affected(self.source("nh-integration-openrouter", "Integration/OpenRouter.hs"))
+        self.assertIn("nh-integration-command-router:test:nh-integration-command-router-test", backend)
+        self.assertIn("nh-integration-ocr-ai:test:nh-integration-ocr-ai-test", backend)
+        self.assertNotIn("nh-integration-oura:test:nh-integration-oura-test", backend)
+        self.assertNotIn("nh-integration-video:test:nh-integration-video-test", backend)
+
     def test_shared_library_reaches_indirect_consumers(self):
         suites = self.affected(self.source("nh-runtime", "src/Application.hs"))
         self.assertIn("nh-runtime-tests:test:nh-runtime-test", suites)

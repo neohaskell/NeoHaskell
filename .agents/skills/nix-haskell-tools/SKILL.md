@@ -28,6 +28,7 @@ From the repository root, start the component that owns the code or Hspec exampl
 nix develop --command cabal repl nhcore-test-core --project-file=cabal.project.dev -v0
 nix develop --command cabal repl nhcore-test-service --project-file=cabal.project.dev -v0
 nix develop --command cabal repl nhintegrations-test --project-file=cabal.project.dev -v0
+nix develop --command cabal repl nh-integration-brevo-test --project-file=cabal.project.dev -v0
 nix develop --command cabal repl nhtestbed:nhtestbed-spec-demo --project-file=cabal.project.dev -v0
 ```
 

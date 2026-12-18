@@ -100,6 +100,54 @@ pkgs.haskellPackages.extend (
       "src"
       "test"
     ];
+    nh-integration-acs = package "nh-integration-acs" ../packages/nh-integration-acs [
+      "Integration"
+      "LICENSE"
+      "nh-integration-acs.cabal"
+      "test"
+    ];
+    nh-integration-audio-transcribe = package "nh-integration-audio-transcribe" ../packages/nh-integration-audio-transcribe [
+      "Integration"
+      "LICENSE"
+      "nh-integration-audio-transcribe.cabal"
+      "test"
+    ];
+    nh-integration-azure-ai = package "nh-integration-azure-ai" ../packages/nh-integration-azure-ai [
+      "Integration"
+      "LICENSE"
+      "nh-integration-azure-ai.cabal"
+      "test"
+    ];
+    nh-integration-brevo = package "nh-integration-brevo" ../packages/nh-integration-brevo [
+      "Integration"
+      "LICENSE"
+      "nh-integration-brevo.cabal"
+      "test"
+    ];
+    nh-integration-command-router = package "nh-integration-command-router" ../packages/nh-integration-command-router [
+      "Integration"
+      "LICENSE"
+      "nh-integration-command-router.cabal"
+      "test"
+    ];
+    nh-integration-ocr-ai = package "nh-integration-ocr-ai" ../packages/nh-integration-ocr-ai [
+      "Integration"
+      "LICENSE"
+      "nh-integration-ocr-ai.cabal"
+      "test"
+    ];
+    nh-integration-openrouter = package "nh-integration-openrouter" ../packages/nh-integration-openrouter [
+      "Integration"
+      "LICENSE"
+      "nh-integration-openrouter.cabal"
+      "test"
+    ];
+    nh-integration-oura = package "nh-integration-oura" ../packages/nh-integration-oura [
+      "Integration"
+      "LICENSE"
+      "nh-integration-oura.cabal"
+      "test"
+    ];
     nh-integration-pdf = package "nh-integration-pdf" ../packages/nh-integration-pdf [
       "Integration"
       "LICENSE"

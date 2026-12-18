@@ -4,6 +4,17 @@ use crate::errors::NeoError;
 
 use std::path::Path;
 
+const FRAMEWORK_PROVIDER_PACKAGES: &[&str] = &[
+    "nh-integration-acs",
+    "nh-integration-audio-transcribe",
+    "nh-integration-azure-ai",
+    "nh-integration-brevo",
+    "nh-integration-command-router",
+    "nh-integration-ocr-ai",
+    "nh-integration-openrouter",
+    "nh-integration-oura",
+];
+
 pub fn generate<P: AsRef<Path>>(
     project_dir: P,
     env: &Environment,
@@ -27,7 +38,19 @@ pub fn generate<P: AsRef<Path>>(
         }
     }
 
+    // The starter's offline pin can predate these subdirectories.
+    let uses_framework_provider = config.dependencies.iter().any(|dep| {
+        matches!(&dep.source, DependencySource::Hackage(_))
+            && FRAMEWORK_PROVIDER_PACKAGES.contains(&dep.name.as_str())
+    });
+    let framework_provider_packages = if uses_framework_provider {
+        FRAMEWORK_PROVIDER_PACKAGES
+    } else {
+        &[]
+    };
+
     let rendered = template.render(context! {
+        framework_provider_packages => framework_provider_packages,
         git_dependencies => git_dependencies,
         file_dependencies => file_dependencies,
         neo_sha => config.framework_source.pin(),
@@ -181,6 +204,36 @@ mod tests {
         assert!(!content.contains("source-repository-package"));
         // Testing is built in by default → the per-package tests stanza is always present.
         assert!(content.contains("tests: True"), "missing tests stanza:\n{}", content);
+    }
+
+    #[test]
+    fn cabal_project_registers_framework_providers_only_on_opt_in() {
+        let dir = tempdir().unwrap();
+        let mut env = Environment::new();
+        env.add_template(
+            "cabal.project",
+            include_str!("../../assets/templates/cabal.project.j2"),
+        )
+        .unwrap();
+
+        let mut config = rc(vec![]);
+        generate(dir.path(), &env, &config).unwrap();
+        let manifest = dir.path().join("cabal.project");
+        let default = fs::read_to_string(&manifest).unwrap();
+        assert!(!default.contains("packages/nh-integration-brevo"));
+
+        config.dependencies.push(ResolvedDependency {
+            name: "nh-integration-brevo".to_string(),
+            source: DependencySource::Hackage(String::new()),
+        });
+        generate(dir.path(), &env, &config).unwrap();
+        let opted_in = fs::read_to_string(&manifest).unwrap();
+        assert!(opted_in.contains("          packages/nh-integration-brevo\n"));
+        assert!(opted_in.contains("          packages/nh-integration-command-router\n"));
+        assert_eq!(
+            default.matches("source-repository-package").count(),
+            opted_in.matches("source-repository-package").count(),
+        );
     }
 
     #[test]

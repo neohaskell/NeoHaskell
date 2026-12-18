@@ -14,6 +14,8 @@
   nh-file-upload-web,
   nh-foundations,
   nh-http,
+  nh-integration-ocr-ai,
+  nh-integration-openrouter,
   nh-integration-pdf,
   nh-launcher,
   nh-postgres,
@@ -36,6 +38,8 @@
     nh-file-upload-web
     nh-foundations
     nh-http
+    nh-integration-ocr-ai
+    nh-integration-openrouter
     nh-integration-pdf
     nh-launcher
     nh-postgres

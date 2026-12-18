@@ -1,9 +1,9 @@
--- | Shared test fixtures for Integration.Agent tests.
-module Integration.Agent.TestFixtures
+-- | Shared test fixtures for Integration.CommandRouter tests.
+module Integration.CommandRouter.TestFixtures
   ( -- * Command Types
     AddItemCommand (..)
   , ClearCartCommand (..)
-  , AgentCommand (..)
+  , RoutedCommand (..)
 
     -- * Fixtures
   , validArgsJson
@@ -18,8 +18,8 @@ module Integration.Agent.TestFixtures
 import Basics
 import Documented (Documented)
 import Documented qualified
-import Integration.Agent qualified as Agent
-import Integration.Agent.Types (CommandTool)
+import Integration.CommandRouter qualified as CommandRouter
+import Integration.CommandRouter.Types (CommandTool)
 import Json qualified
 
 import Result (Result (..))
@@ -98,27 +98,27 @@ type instance NameOf ClearCartCommand = "ClearCart"
 
 
 -- | Sum type for pipeline tests.
-data AgentCommand
+data RoutedCommand
   = CommandOk AddItemCommand
   | CommandError Text
   deriving (Show, Eq, Generic)
 
 
-instance Json.FromJSON AgentCommand where
+instance Json.FromJSON RoutedCommand where
   parseJSON v =
     case Json.decode v of
       Ok cmd -> Json.yield (CommandOk cmd)
-      Err _ -> Json.fail "Could not decode AgentCommand"
+      Err _ -> Json.fail "Could not decode RoutedCommand"
 
 
-instance Json.ToJSON AgentCommand where
+instance Json.ToJSON RoutedCommand where
   toJSON cmd =
     case cmd of
       CommandOk inner -> Json.toJSON inner
       CommandError err -> Json.toJSON err
 
 
-type instance NameOf AgentCommand = "AgentCommand"
+type instance NameOf RoutedCommand = "RoutedCommand"
 
 
 -- | Canonical valid args JSON text.
@@ -138,9 +138,9 @@ longName = Text.repeat 150 "X"
 
 -- | Pre-built AddItem tool fixture.
 addItemTool :: CommandTool
-addItemTool = Agent.commandTool @AddItemCommand
+addItemTool = CommandRouter.commandTool @AddItemCommand
 
 
 -- | Pre-built ClearCart tool fixture.
 clearCartTool :: CommandTool
-clearCartTool = Agent.commandTool @ClearCartCommand
+clearCartTool = CommandRouter.commandTool @ClearCartCommand

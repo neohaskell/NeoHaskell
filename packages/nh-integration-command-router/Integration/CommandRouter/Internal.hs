@@ -1,22 +1,22 @@
 -- The ToAction instance requires KnownSymbol (NameOf command), a type family constraint.
 {-# LANGUAGE UndecidableInstances #-}
 
--- | Internal implementation for Integration.Agent.
+-- | Internal implementation for Integration.CommandRouter.
 --
 -- This module contains Nick's code — the 'ToAction' instance,
 -- HTTP request construction, and tool-call response parsing.
 --
 -- __This module is not part of Jess's API.__
-module Integration.Agent.Internal
+module Integration.CommandRouter.Internal
   ( -- * For Testing Only
     parseFirstToolCall
   , validateToolName
   , decodeArguments
   , buildMessages
-  , buildAgentRequestBody
-  , handleAgentHttpSuccess
-  , handleAgentHttpError
-  , executeAgent
+  , buildRequestBody
+  , handleHttpSuccess
+  , handleHttpError
+  , executeRoute
   , openRouterBaseUrl
   ) where
 
@@ -25,7 +25,7 @@ import Array qualified
 import Basics
 import GHC.TypeLits qualified as TypeLits
 import Integration qualified
-import Integration.Agent.Types (CommandTool (..), Config (..), Request (..))
+import Integration.CommandRouter.Types (CommandTool (..), Config (..), Request (..))
 import Integration.Http qualified as Http
 import Integration.Http.Internal ()              -- ToAction (Http.Request command) instance
 import Integration.OpenRouter.Internal (RequestBody (..), buildHeaders)
@@ -45,7 +45,7 @@ import Text (Text)
 import Text qualified
 
 
--- | ToAction instance — enables Integration.outbound on Agent.Request.
+-- | ToAction instance — enables Integration.outbound on CommandRouter.Request.
 instance
   ( Json.ToJSON command
   , Json.FromJSON command
@@ -53,7 +53,7 @@ instance
   ) =>
   Integration.ToAction (Request command)
   where
-  toAction request = Integration.action (\ctx -> executeAgent ctx request)
+  toAction request = Integration.action (\ctx -> executeRoute ctx request)
 
 
 -- | Base URL for OpenRouter API. Defined once, shared with OpenRouter.Internal.
@@ -84,12 +84,12 @@ buildMessages config prompt = do
 
 -- | Build the OpenRouter RequestBody including tools and tool_choice.
 -- Sets tool_choice = "required" unconditionally.
-{-# INLINE buildAgentRequestBody #-}
-buildAgentRequestBody ::
+{-# INLINE buildRequestBody #-}
+buildRequestBody ::
   forall command.
   Request command ->
   RequestBody
-buildAgentRequestBody request = do
+buildRequestBody request = do
   let messages = buildMessages request.config request.prompt
   let toolDefs = request.tools |> Array.map (\tool -> tool.toolDefinition)
   RequestBody
@@ -106,48 +106,48 @@ buildAgentRequestBody request = do
     }
 
 
--- | Handle an HTTP response from the OpenRouter API for an agent request.
+-- | Handle an HTTP response from the OpenRouter API for a command routing request.
 -- Parses the response body, extracts the first tool call, validates
 -- the tool name, and decodes arguments as the command type.
 -- Pure function — returns command directly (Http.Request.onSuccess contract).
-handleAgentHttpSuccess ::
+handleHttpSuccess ::
   forall command.
   Json.FromJSON command =>
   Request command ->
   Http.Response ->
   command
-handleAgentHttpSuccess agentRequest httpResponse =
+handleHttpSuccess request httpResponse =
   case httpResponse.statusCode of
     code | code >= 200 && code < 300 ->
       case httpResponse.body |> Json.decode of
         Result.Err _ ->
-          agentRequest.onError "Failed to parse OpenRouter response"
+          request.onError "Failed to parse OpenRouter response"
         Result.Ok openRouterResponse ->
           case parseFirstToolCall openRouterResponse of
-            Err errText -> agentRequest.onError errText
+            Err errText -> request.onError errText
             Ok toolCall ->
-              case validateToolName agentRequest.tools toolCall of
-                Err errText -> agentRequest.onError errText
+              case validateToolName request.tools toolCall of
+                Err errText -> request.onError errText
                 Ok validToolCall ->
                   case decodeArguments @command validToolCall of
-                    Err errText -> agentRequest.onError errText
+                    Err errText -> request.onError errText
                     Ok cmd -> cmd
     429 ->
-      agentRequest.onError "OpenRouter rate limit exceeded"
+      request.onError "OpenRouter rate limit exceeded"
     code | code >= 400 && code < 500 ->
-      agentRequest.onError [fmt|OpenRouter request error (HTTP #{code})|]
+      request.onError [fmt|OpenRouter request error (HTTP #{code})|]
     code ->
-      agentRequest.onError [fmt|OpenRouter server error (HTTP #{code})|]
+      request.onError [fmt|OpenRouter server error (HTTP #{code})|]
 
 
 -- | Handle an HTTP transport error by delegating to onError.
-handleAgentHttpError ::
+handleHttpError ::
   forall command.
   Request command ->
   Text ->
   command
-handleAgentHttpError agentRequest errorText =
-  agentRequest.onError errorText
+handleHttpError request errorText =
+  request.onError errorText
 
 
 -- | Parse the first tool call from an OpenRouter response.
@@ -201,9 +201,9 @@ decodeArguments toolCall = do
       Ok cmd
 
 
--- | Execute the full agent pipeline: build HTTP request, run it,
+-- | Execute the command routing request: build HTTP request, run it,
 -- parse tool call response, validate, decode, emit command.
-executeAgent ::
+executeRoute ::
   forall command.
   ( Json.ToJSON command
   , Json.FromJSON command
@@ -212,23 +212,23 @@ executeAgent ::
   Integration.ActionContext ->
   Request command ->
   Task Integration.IntegrationError (Maybe Integration.CommandPayload)
-executeAgent ctx agentRequest = do
-  if Array.length agentRequest.tools == 0
+executeRoute ctx request = do
+  if Array.length request.tools == 0
     then do
-      let errorCmd = agentRequest.onError "Agent.agent: tools list is empty"
+      let errorCmd = request.onError "CommandRouter.route: tools list is empty"
       let payload = Integration.makeCommandPayload errorCmd
       Task.yield (Just payload)
     else do
-      let body = buildAgentRequestBody agentRequest
+      let body = buildRequestBody request
       let openRouterConfig = OpenRouterRequest.Config
-            { temperature = agentRequest.config.temperature
-            , maxTokens = agentRequest.config.maxTokens
+            { temperature = request.config.temperature
+            , maxTokens = request.config.maxTokens
             , topP = Nothing
             , frequencyPenalty = Nothing
             , presencePenalty = Nothing
             , referer = Nothing
             , title = Nothing
-            , timeoutSeconds = agentRequest.config.timeoutSeconds
+            , timeoutSeconds = request.config.timeoutSeconds
             }
       let headers = buildHeaders openRouterConfig
       let httpRequest = Http.Request
@@ -236,11 +236,11 @@ executeAgent ctx agentRequest = do
             , url = openRouterChatCompletionsUrl
             , headers = headers
             , body = Http.json body
-            , onSuccess = handleAgentHttpSuccess agentRequest
-            , onError = Just (handleAgentHttpError agentRequest)
+            , onSuccess = handleHttpSuccess request
+            , onError = Just (handleHttpError request)
             , auth = Http.Bearer "${OPENROUTER_API_KEY}"
             , retry = Http.noRetry
-            , timeoutSeconds = agentRequest.config.timeoutSeconds
+            , timeoutSeconds = request.config.timeoutSeconds
             }
       let httpAction = Integration.toAction httpRequest
       Integration.runAction ctx httpAction

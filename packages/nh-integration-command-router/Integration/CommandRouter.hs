@@ -1,31 +1,31 @@
 -- Callers choose the command type for commandTool by visible type application.
 {-# LANGUAGE AllowAmbiguousTypes #-}
--- | # Integration.Agent — Provider-Agnostic AI Agent via Tool Calling
+-- | # Integration.CommandRouter routes AI tool calls to application commands
 --
 -- == Two-Persona Model
 --
--- * __Jess (Integration User)__: Configures agents with pure records.
+-- * __Jess (Integration User)__: Configures command routing with pure records.
 --   No JSON, no HTTP, no provider details visible.
 --
 -- * __Nick (Integration Developer)__: Implements 'ToAction' in
---   "Integration.Agent.Internal".
+--   "Integration.CommandRouter.Internal".
 --
 -- == Quick Start
 --
 -- @
 -- import Integration qualified
--- import Integration.Agent qualified as Agent
+-- import Integration.CommandRouter qualified as CommandRouter
 --
 -- cartIntegrations :: CartEntity -> CartEvent -> Integration.Outbound
 -- cartIntegrations cart event = case event of
 --   CustomerAsked question -> Integration.batch
---     [ Agent.agent
+--     [ CommandRouter.route
 --         question
---         [ Agent.commandTool \@AddItem
---         , Agent.commandTool \@RemoveItem
+--         [ CommandRouter.commandTool \@AddItem
+--         , CommandRouter.commandTool \@RemoveItem
 --         ]
 --         "anthropic/claude-3.5-sonnet"
---         (\\err -> AgentFailed { cartId = cart.id, error = err })
+--         (\\err -> RoutingFailed { cartId = cart.id, error = err })
 --         |> Integration.outbound
 --     ]
 --   _ -> Integration.none
@@ -37,7 +37,7 @@
 -- Do not include PII, credentials, or confidential business data in prompts
 -- unless appropriate data processing agreements are in place.
 -- See ADR-0045 for security and privacy considerations.
-module Integration.Agent
+module Integration.CommandRouter
   ( -- * Request Configuration (Jess's API)
     Request (..)
   , Config (..)
@@ -48,7 +48,7 @@ module Integration.Agent
 
     -- * Smart Constructors
   , commandTool
-  , agent
+  , route
   ) where
 
 import Array (Array)
@@ -57,8 +57,9 @@ import Data.Proxy (Proxy (..))
 import Documented (Documented)
 import Documented qualified
 import GHC.TypeLits qualified as TypeLits
-import Integration.Agent.Types (CommandTool (..), Config (..), Request (..), defaultConfig)
-import Integration.Agent.Types qualified as Types
+import Integration.CommandRouter.Internal ()
+import Integration.CommandRouter.Types (CommandTool (..), Config (..), Request (..), defaultConfig)
+import Integration.CommandRouter.Types qualified as Types
 import Json qualified
 import Schema (ToSchema)
 import Schema qualified
@@ -78,7 +79,7 @@ import Text qualified
 --
 -- @
 -- addItemTool :: CommandTool
--- addItemTool = Agent.commandTool \@AddItem
+-- addItemTool = CommandRouter.commandTool \@AddItem
 -- @
 {-# INLINE commandTool #-}
 commandTool ::
@@ -114,26 +115,26 @@ commandTool = do
     }
 
 
--- | Smart constructor for an Agent.Request with default config.
+-- | Smart constructor for a CommandRouter.Request with default config.
 --
 -- @
--- Agent.agent
+-- CommandRouter.route
 --   customerMessage
---   [ Agent.commandTool \@AddItem
---   , Agent.commandTool \@RemoveItem
+--   [ CommandRouter.commandTool \@AddItem
+--   , CommandRouter.commandTool \@RemoveItem
 --   ]
 --   "anthropic/claude-3.5-sonnet"
---   (\\err -> AgentFailed { error = err })
+--   (\\err -> RoutingFailed { error = err })
 -- @
-{-# INLINE agent #-}
-agent ::
+{-# INLINE route #-}
+route ::
   forall command.
   Text ->
   Array CommandTool ->
   Text ->
   (Text -> command) ->
   Request command
-agent prompt tools model onError =
+route prompt tools model onError =
   Request
     { prompt
     , tools

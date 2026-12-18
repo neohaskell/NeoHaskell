@@ -1,8 +1,8 @@
-module Integration.Agent.TypesSpec (spec) where
+module Integration.CommandRouter.TypesSpec (spec) where
 
 import Basics
 
-import Integration.Agent.Types (CommandTool (..), Config (..), defaultConfig)
+import Integration.CommandRouter.Types (CommandTool (..), Config (..), defaultConfig)
 import Json qualified
 import Maybe (Maybe (..))
 import Test.Hspec
@@ -12,7 +12,7 @@ import Text qualified
 
 spec :: Spec
 spec = do
-  describe "Integration.Agent.Types" do
+  describe "Integration.CommandRouter.Types" do
     describe "defaultConfig" do
       it "defaults match contract: systemPrompt Nothing, temperature Nothing, maxTokens Nothing, timeoutSeconds 120" do
         let config = defaultConfig

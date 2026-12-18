@@ -1,12 +1,7 @@
 cabal-version: 3.4
 name: nhintegrations
 version: 0.20.3
-synopsis: External Service Integrations for NeoHaskell
-description:
-  Provides integrations with external services following the two-persona model.
-  Jess configures requests with pure records.
-  Nick implements ToAction with retries, auth, error handling.
-  See ADR-0015 for design details.
+synopsis: Shared HTTP integration infrastructure for NeoHaskell
 homepage: https://neohaskell.org
 license: Apache-2.0
 license-file: LICENSE
@@ -30,7 +25,6 @@ common common_cfg
     DataKinds
     DeriveDataTypeable
     DuplicateRecordFields
-    ImplicitParams
     ImportQualifiedPost
     ImpredicativeTypes
     NamedFieldPuns
@@ -40,7 +34,6 @@ common common_cfg
     OverloadedLists
     OverloadedRecordDot
     OverloadedStrings
-    PackageImports
     PartialTypeSignatures
     QualifiedDo
     QuasiQuotes
@@ -50,68 +43,20 @@ common common_cfg
     TypeFamilies
     TypeOperators
 
-  build-depends:
-    base,
-    nh-auth,
-    nh-contracts,
-    nh-foundations,
-    nh-http,
-    nh-schema
-
 library
   import: common_cfg
   exposed-modules:
-    Integration.Audio.Transcribe
-    Integration.Audio.Transcribe.Internal
-    Integration.Ocr.Ai
-    Integration.Ocr.Ai.Internal
     Integration.Http
     Integration.Http.Auth
     Integration.Http.Internal
     Integration.Http.Request
     Integration.Http.Response
     Integration.Http.Retry
-    Integration.OpenRouter
-    Integration.OpenRouter.Internal
-    Integration.OpenRouter.Message
-    Integration.OpenRouter.Request
-    Integration.OpenRouter.Response
-    Integration.Agent
-    Integration.Agent.Internal
-    Integration.Agent.Types
-    Integration.Oura
-    Integration.Oura.Activity
-    Integration.Oura.DailyCardiovascularAge
-    Integration.Oura.DailyResilience
-    Integration.Oura.DailySpO2
-    Integration.Oura.DailyStress
-    Integration.Oura.EnhancedTag
-    Integration.Oura.HeartRate
-    Integration.Oura.Internal
-    Integration.Oura.PersonalInfo
-    Integration.Oura.Provider
-    Integration.Oura.Readiness
-    Integration.Oura.RestModePeriod
-    Integration.Oura.RingConfiguration
-    Integration.Oura.Session
-    Integration.Oura.Sleep
-    Integration.Oura.SleepPeriod
-    Integration.Oura.SleepTime
-    Integration.Oura.SyncAll
-    Integration.Oura.Types
-    Integration.Oura.VO2Max
-    Integration.Oura.Workout
-    Integration.Brevo
-    Integration.Brevo.Request
-    Integration.Brevo.Response
-    Integration.Brevo.Internal
-    Integration.Acs
-    Integration.Acs.Request
-    Integration.Acs.Response
-    Integration.Acs.Internal
-    Integration.AzureAI
-    Integration.AzureAI.Request
-    Integration.AzureAI.Internal
+  build-depends:
+    base,
+    nh-contracts,
+    nh-foundations,
+    nh-http
   hs-source-dirs: .
   default-language: GHC2021
 
@@ -121,42 +66,16 @@ test-suite nhintegrations-test
   main-is: Main.hs
   hs-source-dirs: test
   other-modules:
-    Integration.Audio.Transcribe.InternalSpec
     Integration.Http.AuthSpec
     Integration.Http.InternalSpec
     Integration.Http.RequestSpec
     Integration.Http.RetrySpec
-    Integration.OpenRouter.InternalSpec
-    Integration.OpenRouter.MessageSpec
-    Integration.OpenRouter.ResponseSpec
-    Integration.Oura.ActivitySpec
-    Integration.Oura.HeartRateSpec
-    Integration.Oura.InternalSpec
-    Integration.Oura.ProviderSpec
-    Integration.Oura.ReadinessSpec
-    Integration.Oura.SleepSpec
-    Integration.Oura.SyncAllSpec
-    Integration.Oura.TypesSpec
-    Integration.Ocr.Ai.InternalSpec
-    Integration.Agent.CompileSpec
-    Integration.Agent.InternalSpec
-    Integration.Agent.Spec
-    Integration.Agent.TestFixtures
-    Integration.Agent.TypesSpec
-    Integration.Brevo.RequestSpec
-    Integration.Brevo.ResponseSpec
-    Integration.Brevo.InternalSpec
-    Integration.Acs.RequestSpec
-    Integration.Acs.ResponseSpec
-    Integration.Acs.InternalSpec
-    Integration.AzureAI.RequestSpec
-    Integration.AzureAI.InternalSpec
   build-depends:
+    base,
     hspec,
-    http-types,
-    wai,
-    warp,
+    nh-contracts,
     nh-contracts-test-kit,
+    nh-foundations,
     nhintegrations
   default-language: GHC2021
   ghc-options:

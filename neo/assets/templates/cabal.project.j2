@@ -17,7 +17,8 @@ source-repository-package
           packages/nh-file-upload-web
           packages/nh-foundations
           packages/nh-http
-          packages/nh-integration-pdf
+{% for package in framework_provider_packages %}          packages/{{ package }}
+{% endfor %}          packages/nh-integration-pdf
           packages/nh-integration-video
           packages/nh-launcher
           packages/nh-postgres

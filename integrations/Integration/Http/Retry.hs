@@ -123,7 +123,10 @@ noRetry = Retry
   }
 
 
--- | Custom retry count with default backoff settings.
+-- | Set the total number of attempts while keeping the default backoff.
+--
+-- >>> (withRetries 5).maxAttempts
+-- 5
 --
 -- @
 -- -- 5 attempts with default delays
