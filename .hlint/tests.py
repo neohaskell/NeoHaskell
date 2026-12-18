@@ -99,6 +99,36 @@ class DialectContract(unittest.TestCase):
         self.check(body + SUPPRESSED, "Avoid restricted module")
         self.check(body, module="Task")
 
+    def test_lambda_case_is_rejected_even_when_the_edition_enables_it(self):
+        cabal = self.root / "core/nhcore.cabal"
+        original = cabal.read_text(encoding="utf-8")
+        self.addCleanup(cabal.write_text, original, encoding="utf-8")
+        cabal.write_text(original.replace("GHC2021", "GHC2024"), encoding="utf-8")
+        for expression in [
+            r"\case { Just value -> value; Nothing -> 0 }",
+            r"\cases { Just value _ -> value; Nothing fallback -> fallback }",
+            "\\ {- explain -}\n  case { Just value -> value; Nothing -> 0 }",
+        ]:
+            with self.subTest(expression=expression):
+                self.check("choose = " + expression + "\n" + SUPPRESSED, "NeoHaskell: name lambda arguments")
+        self.check("choose = \\input -> case input of { Just n -> n; Nothing -> 0 }\n")
+
+    def test_lambda_case_enablement_cannot_be_waived(self):
+        for prefix in ["{-# LANGUAGE LambdaCase #-}\n", "{-# LANGUAGE Strict,\n  LambdaCase #-}\n"]:
+            with self.subTest(prefix=prefix):
+                self.check("value = 1\n" + SUPPRESSED, "NeoHaskell: remove LambdaCase", prefix=prefix)
+        self.check("value = 1\n", "Source OPTIONS_GHC language flags",
+                   prefix="{-# OPTIONS_GHC -XLambdaCase #-}\n", status=2)
+
+    def test_lambda_case_ignores_literals_comments_and_longer_identifiers(self):
+        self.check(r"""-- \case
+{- nested {- \cases -} and {-# LANGUAGE LambdaCase #-} -}
+text = "\\case and \\cases"
+quote = [fmt|\case|]
+choose = \caseName -> caseName + 1
+select = \cases' -> cases' + 1
+""")
+
     def test_strict_pragmas_follow_source_order_and_ignore_comments(self):
         self.check(DEFER, prefix="{-# LANGUAGE NoStrict, Strict #-}\n")
         self.check(DEFER, LAZY_PATTERN, prefix="{-# LANGUAGE Strict, NoStrict #-}\n")

@@ -1,6 +1,3 @@
--- The isSecret predicates match ModSecret while ignoring the other field modifiers.
-{-# LANGUAGE LambdaCase #-}
-
 -- | Security tests for Config DSL secret handling.
 --
 -- These tests verify that the @secret@ modifier properly protects sensitive
@@ -64,7 +61,7 @@ spec = do
               |> doc "API key"
               |> secret
               |> defaultsTo ("key" :: Text)
-        let isSecret = \case
+        let isSecret = \modifier -> case modifier of
               ModSecret -> True
               _ -> False
         hasModifier isSecret fd |> shouldBe True
@@ -73,7 +70,7 @@ spec = do
         let fd = field @Int "port"
               |> doc "Server port"
               |> defaultsTo (8080 :: Int)
-        let isSecret = \case
+        let isSecret = \modifier -> case modifier of
               ModSecret -> True
               _ -> False
         hasModifier isSecret fd |> shouldBe False

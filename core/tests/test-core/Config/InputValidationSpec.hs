@@ -1,6 +1,3 @@
--- The validation checks extract names from individual CLI and environment modifiers.
-{-# LANGUAGE LambdaCase #-}
-
 -- | Security tests for Config DSL input validation.
 --
 -- These tests verify that field names, environment variable names,
@@ -95,7 +92,7 @@ spec = do
               |> doc "Server port"
               |> defaultsTo (8080 :: Int)
               |> envVar "MY_CUSTOM_PORT"
-        let extractEnvVar = \case
+        let extractEnvVar = \modifier -> case modifier of
               ModEnvVar v -> Just v
               _ -> Nothing
         findModifier extractEnvVar fd |> shouldBe (Just "MY_CUSTOM_PORT")
@@ -105,7 +102,7 @@ spec = do
               |> doc "API key"
               |> defaultsTo ("" :: Text)
               |> envVar "MY_APP_API_KEY"
-        let extractEnvVar = \case
+        let extractEnvVar = \modifier -> case modifier of
               ModEnvVar v -> Just v
               _ -> Nothing
         case findModifier extractEnvVar fd of
@@ -118,7 +115,7 @@ spec = do
               |> doc "Server port"
               |> defaultsTo (8080 :: Int)
               |> cliLong "server-port"
-        let extractCliLong = \case
+        let extractCliLong = \modifier -> case modifier of
               ModCliLong name -> Just name
               _ -> Nothing
         findModifier extractCliLong fd |> shouldBe (Just "server-port")
@@ -129,7 +126,7 @@ spec = do
               |> doc "Config path"
               |> defaultsTo ("" :: Text)
               |> cliLong "config-file-path"
-        let extractCliLong = \case
+        let extractCliLong = \modifier -> case modifier of
               ModCliLong name -> Just name
               _ -> Nothing
         let isValidCliLongChar c = do
@@ -149,7 +146,7 @@ spec = do
               |> doc "Server port"
               |> defaultsTo (8080 :: Int)
               |> cliShort 'p'
-        let extractCliShort = \case
+        let extractCliShort = \modifier -> case modifier of
               ModCliShort c -> Just c
               _ -> Nothing
         findModifier extractCliShort fd |> shouldBe (Just 'p')
@@ -159,7 +156,7 @@ spec = do
               |> doc "Verbose output"
               |> defaultsTo ("" :: Text)
               |> cliShort 'v'
-        let extractCliShort = \case
+        let extractCliShort = \modifier -> case modifier of
               ModCliShort c -> Just c
               _ -> Nothing
         let isAlphabetic ch = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
@@ -192,7 +189,7 @@ spec = do
         let fd = field @Int "port"
               |> doc docText
               |> defaultsTo (8080 :: Int)
-        let extractDoc = \case
+        let extractDoc = \modifier -> case modifier of
               ModDoc txt -> Just txt
               _ -> Nothing
         findModifier extractDoc fd |> shouldBe (Just docText)
@@ -202,7 +199,7 @@ spec = do
         let fd = field @Int "port"
               |> doc docText
               |> defaultsTo (8080 :: Int)
-        let extractDoc = \case
+        let extractDoc = \modifier -> case modifier of
               ModDoc txt -> Just txt
               _ -> Nothing
         case findModifier extractDoc fd of

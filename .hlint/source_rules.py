@@ -215,6 +215,20 @@ def bad_input(tokens, names):
     return bad_input(parts[-1], names)
 
 
+def lambda_case_violations(names, path):
+    for start, _, pragma in names.pragmas:
+        language = re.fullmatch(r"\{-#\s*(?i:LANGUAGE)\s+([\s\S]*?)#-}", pragma)
+        if language:
+            flags, _ = source_parts(language[1])
+            if "LambdaCase" in re.split(r"[\s,]+", flags):
+                line = names.masked.count("\n", 0, start) + 1
+                yield f"{path}:{line}: NeoHaskell: remove LambdaCase from the LANGUAGE pragma"
+
+    for match in re.finditer(r"(?<![!#$%&*+./<=>?@\\^|~:-])\\\s*cases?(?![\w'])", names.masked):
+        line = names.masked.count("\n", 0, match.start()) + 1
+        yield f"{path}:{line}: NeoHaskell: name lambda arguments and use an explicit case expression"
+
+
 def signature_violations(names, path):
     lines = names.masked.splitlines()
     declaration = r"(?:[a-z_][\w']*|\([!#$%&*+./<=>?@\\^|~:-]+\))"
@@ -281,6 +295,7 @@ def violations(scratch):
                 yield f"{path}:{idea['startLine']}:{idea['startColumn']}: {hint}\n{idea['from']}"
 
     for path, names in sources.items():
+        yield from lambda_case_violations(names, path)
         for declaration, line, signature in signature_violations(names, path.as_posix()):
             yield f"{path}:{line}: NeoHaskell: use Text parameters\n{declaration} :: {signature}"
 

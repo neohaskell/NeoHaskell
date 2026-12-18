@@ -1,6 +1,3 @@
--- The builder assertions match individual FieldModifier constructors in predicates.
-{-# LANGUAGE LambdaCase #-}
-
 module Config.BuilderSpec where
 
 import Config.Builder (cliLong, cliShort, defaultsTo, doc, envPrefix, envVar, field, required, secret)
@@ -48,14 +45,14 @@ spec = do
     describe "doc" do
       it "adds ModDoc modifier" \_ -> do
         let fd = field @Int "port" |> doc "HTTP port"
-        let isDoc = \case
+        let isDoc = \modifier -> case modifier of
               ModDoc _ -> True
               _ -> False
         hasModifier isDoc fd |> shouldBe True
 
       it "preserves the documentation text" \_ -> do
         let fd = field @Int "port" |> doc "HTTP port"
-        let extractDoc = \case
+        let extractDoc = \modifier -> case modifier of
               ModDoc txt -> Just txt
               _ -> Nothing
         findModifier extractDoc fd |> shouldBe (Just "HTTP port")
@@ -63,14 +60,14 @@ spec = do
     describe "envVar" do
       it "adds ModEnvVar modifier" \_ -> do
         let fd = field @Int "port" |> envVar "PORT"
-        let isEnvVar = \case
+        let isEnvVar = \modifier -> case modifier of
               ModEnvVar _ -> True
               _ -> False
         hasModifier isEnvVar fd |> shouldBe True
 
       it "preserves the env var name" \_ -> do
         let fd = field @Int "port" |> envVar "MY_PORT"
-        let extractEnvVar = \case
+        let extractEnvVar = \modifier -> case modifier of
               ModEnvVar name -> Just name
               _ -> Nothing
         findModifier extractEnvVar fd |> shouldBe (Just "MY_PORT")
@@ -78,7 +75,7 @@ spec = do
     describe "defaultsTo" do
       it "adds ModDefault modifier" \_ -> do
         let fd = field @Int "port" |> defaultsTo (8080 :: Int)
-        let isDefault = \case
+        let isDefault = \modifier -> case modifier of
               ModDefault _ -> True
               _ -> False
         hasModifier isDefault fd |> shouldBe True
@@ -86,7 +83,7 @@ spec = do
     describe "required" do
       it "adds ModRequired modifier" \_ -> do
         let fd = field @Int "port" |> required
-        let isRequired = \case
+        let isRequired = \modifier -> case modifier of
               ModRequired -> True
               _ -> False
         hasModifier isRequired fd |> shouldBe True
@@ -94,7 +91,7 @@ spec = do
     describe "secret" do
       it "adds ModSecret modifier" \_ -> do
         let fd = field @Text "apiKey" |> secret
-        let isSecret = \case
+        let isSecret = \modifier -> case modifier of
               ModSecret -> True
               _ -> False
         hasModifier isSecret fd |> shouldBe True
@@ -102,14 +99,14 @@ spec = do
     describe "cliLong" do
       it "adds ModCliLong modifier" \_ -> do
         let fd = field @Int "port" |> cliLong "port"
-        let isCliLong = \case
+        let isCliLong = \modifier -> case modifier of
               ModCliLong _ -> True
               _ -> False
         hasModifier isCliLong fd |> shouldBe True
 
       it "preserves the long option name" \_ -> do
         let fd = field @Int "port" |> cliLong "http-port"
-        let extractCliLong = \case
+        let extractCliLong = \modifier -> case modifier of
               ModCliLong name -> Just name
               _ -> Nothing
         findModifier extractCliLong fd |> shouldBe (Just "http-port")
@@ -117,14 +114,14 @@ spec = do
     describe "cliShort" do
       it "adds ModCliShort modifier" \_ -> do
         let fd = field @Int "port" |> cliShort 'p'
-        let isCliShort = \case
+        let isCliShort = \modifier -> case modifier of
               ModCliShort _ -> True
               _ -> False
         hasModifier isCliShort fd |> shouldBe True
 
       it "preserves the short option character" \_ -> do
         let fd = field @Int "port" |> cliShort 'p'
-        let extractCliShort = \case
+        let extractCliShort = \modifier -> case modifier of
               ModCliShort c -> Just c
               _ -> Nothing
         findModifier extractCliShort fd |> shouldBe (Just 'p')
@@ -132,14 +129,14 @@ spec = do
     describe "envPrefix" do
       it "adds ModEnvPrefix modifier" \_ -> do
         let fd = field @Int "database" |> envPrefix "DB_"
-        let isEnvPrefix = \case
+        let isEnvPrefix = \modifier -> case modifier of
               ModEnvPrefix _ -> True
               _ -> False
         hasModifier isEnvPrefix fd |> shouldBe True
 
       it "preserves the prefix" \_ -> do
         let fd = field @Int "database" |> envPrefix "DB_"
-        let extractEnvPrefix = \case
+        let extractEnvPrefix = \modifier -> case modifier of
               ModEnvPrefix prefix -> Just prefix
               _ -> Nothing
         findModifier extractEnvPrefix fd |> shouldBe (Just "DB_")
@@ -162,9 +159,9 @@ spec = do
                 |> doc "HTTP port"
                 |> required
                 |> cliLong "port"
-        let hasDoc' = hasModifier (\case ModDoc _ -> True; _ -> False) fd
-        let hasRequired' = hasModifier (\case ModRequired -> True; _ -> False) fd
-        let hasCliLong' = hasModifier (\case ModCliLong _ -> True; _ -> False) fd
+        let hasDoc' = hasModifier (\modifier -> case modifier of ModDoc _ -> True; _ -> False) fd
+        let hasRequired' = hasModifier (\modifier -> case modifier of ModRequired -> True; _ -> False) fd
+        let hasCliLong' = hasModifier (\modifier -> case modifier of ModCliLong _ -> True; _ -> False) fd
         hasDoc' |> shouldBe True
         hasRequired' |> shouldBe True
         hasCliLong' |> shouldBe True
