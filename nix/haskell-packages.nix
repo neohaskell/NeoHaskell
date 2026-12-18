@@ -20,7 +20,7 @@ pkgs.haskellPackages.extend (
     package =
       pname: root: paths:
       let
-        expression = import (./packages + "/${pname}.nix");
+        expression = import (root + "/package.nix");
         inputs = builtins.intersectAttrs (builtins.functionArgs expression) (final // { inherit pkgs; });
       in
       final.mkDerivation (

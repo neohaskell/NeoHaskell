@@ -485,7 +485,8 @@ class GateTests(unittest.TestCase):
         after = f.commit("unreviewed shell change")
         self.assertEqual(f.classify(before, after), ["nix-packaging"])
         for path in ("nix/haskell-packages.nix", "nix/mk-neo-project.nix", "nix/shells.nix",
-                     "nix/packages/neoctl.nix", "testbed/nhtestbed.cabal"):
+                     "core/package.nix", "integrations/package.nix", "testbed/package.nix",
+                     "packages/nh-th/package.nix", "packages/nh-th/test/package.nix", "testbed/nhtestbed.cabal"):
             with self.subTest(path=path):
                 f.write(path, "changed packaging input\n")
                 before, after = after, f.commit("change packaging input")
@@ -493,7 +494,7 @@ class GateTests(unittest.TestCase):
 
     def test_neoctl_linked_library_sources_require_installer_evidence(self):
         f = self.fixture()
-        for path in ("core/service/Service/Transport/Web.hs", "integrations/Integration/Http.hs"):
+        for path in ("neoctl/package.nix", "core/service/Service/Transport/Web.hs", "integrations/Integration/Http.hs"):
             with self.subTest(path=path):
                 before = f.git("rev-parse", "HEAD").stdout.strip()
                 f.write(path, "changed linked library implementation\n")
