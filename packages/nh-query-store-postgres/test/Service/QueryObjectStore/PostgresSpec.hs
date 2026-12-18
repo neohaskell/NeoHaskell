@@ -14,6 +14,7 @@ import Service.QueryObjectStore.Postgres (
 import Service.QueryObjectStore.Postgres qualified as PostgresQOS
 import Task qualified
 import Test
+import Test.Postgres (withPostgresSpec)
 import Uuid qualified
 
 
@@ -80,15 +81,18 @@ isSerializationError result =
     _ -> False
 
 
-spec :: Text -> Spec Unit
-spec socket = do
-  let testConfig = (def @PostgresQueryObjectStoreConfig) { host = socket, databaseName = "postgres", user = "neohaskell", password = "neohaskell", port = 5432 }
-  let concurrentConfig = testConfig {poolSize = 8}
+spec :: Spec Unit
+spec = withPostgresSpec \getSocket -> do
+  let getConfig = getSocket |> Task.map \socket ->
+        (def @PostgresQueryObjectStoreConfig)
+          { host = socket, databaseName = "postgres", user = "neohaskell", password = "neohaskell", port = 5432 }
   QueryObjectStoreConformance.spec do
+    testConfig <- getConfig
     identifier <- Uuid.generate
     PostgresQOS.newFromConfig testConfig (toText identifier) |> Task.mapError mkErrorToText
   describe "createQueryObjectStore" do
     it "returns QueryObjectStore with working pool on valid config" \_ -> do
+      testConfig <- getConfig
       result <-
         mkStore testConfig
           |> Task.asResult
@@ -97,6 +101,7 @@ spec socket = do
         Err err -> fail [fmt|Expected success but got: #{toText (show err)}|]
 
     it "fails with ConnectionFailed if database is unreachable" \_ -> do
+      testConfig <- getConfig
       let badConfig = testConfig { host = "unreachable.invalid", port = 9999 }
       result <-
         mkStore badConfig
@@ -107,6 +112,7 @@ spec socket = do
         Ok _ -> fail "Expected failure but got success"
 
     it "fails with ConnectionFailed if credentials are invalid" \_ -> do
+      testConfig <- getConfig
       let badConfig = testConfig { password = "wrong_password_xyz" }
       result <-
         mkStore badConfig
@@ -117,6 +123,7 @@ spec socket = do
         Ok _ -> fail "Expected failure but got success"
 
     it "fails with ConnectionFailed if database does not exist" \_ -> do
+      testConfig <- getConfig
       let badConfig = testConfig { databaseName = "nonexistent_db_xyz" }
       result <-
         mkStore badConfig
@@ -127,6 +134,7 @@ spec socket = do
         Ok _ -> fail "Expected failure but got success"
 
     it "fails with ConnectionFailed if pool size is zero or negative" \_ -> do
+      testConfig <- getConfig
       -- NOTE: PostgresQueryObjectStoreConfig now carries a 'poolSize' field
       -- (ADR-0060), but this test exercises the connection path rather than
       -- pool-size validation: we use port = 0 as a proxy for "any invalid
@@ -143,6 +151,7 @@ spec socket = do
 
   describe "atomicUpdateInPool" do
     it "inserts a new row when (query_name, instance_uuid) does not exist" \_ -> do
+      testConfig <- getConfig
       store <- mkStore testConfig |> Task.mapError mkErrorToText
       instanceId <- Uuid.generate
       let newState = simpleState "insert-test"
@@ -161,6 +170,7 @@ spec socket = do
       pending "QueryObjectStore trait's atomicUpdate has no position parameter; CAS-on-position semantics are exercised via CheckpointStore.atomicUpdate (which carries position separately)"
 
     it "second atomicUpdate on the same UUID overwrites the first" \_ -> do
+      testConfig <- getConfig
       -- Regression: trait writes used to share position = 0, so a CAS-on-position
       -- ON CONFLICT clause silently dropped every update after the first.
       store <- mkStore testConfig |> Task.mapError mkErrorToText
@@ -191,6 +201,7 @@ spec socket = do
       pending "NULL Text is unrepresentable in Haskell; NOT NULL constraint is enforced by the schema; cannot exercise StatementFailed via the public API"
 
     it "updates query_hash when schema evolves" \_ -> do
+      testConfig <- getConfig
       store <- mkStore testConfig |> Task.mapError mkErrorToText
       instanceId <- Uuid.generate
       let state = simpleState "hash-evolution"
@@ -204,6 +215,7 @@ spec socket = do
 
   describe "getFromPool" do
     it "returns Just (state, position) when row exists" \_ -> do
+      testConfig <- getConfig
       store <- mkStore testConfig |> Task.mapError mkErrorToText
       instanceId <- Uuid.generate
       let state = simpleState "get-test"
@@ -221,6 +233,7 @@ spec socket = do
         Err err -> fail [fmt|Expected Just state but got error: #{err}|]
 
     it "returns Nothing when no row exists for that query/instance pair" \_ -> do
+      testConfig <- getConfig
       store <- mkStore testConfig |> Task.mapError mkErrorToText
       nonExistentId <- Uuid.generate
       result <-
@@ -241,6 +254,7 @@ spec socket = do
       pending "Non-integer position requires direct DB manipulation to inject; cannot exercise DecodingFailed via the public API"
 
     it "returns first row if multiple instances exist for same query/name pair" \_ -> do
+      testConfig <- getConfig
       store <- mkStore testConfig |> Task.mapError mkErrorToText
       instanceIdA <- Uuid.generate
       instanceIdB <- Uuid.generate
@@ -268,6 +282,7 @@ spec socket = do
 
   describe "getAllFromPool" do
     it "returns empty Array when no rows match the query_name" \_ -> do
+      testConfig <- getConfig
       store <- mkStore testConfig |> Task.mapError mkErrorToText
       result <-
         store.getAll
@@ -278,6 +293,7 @@ spec socket = do
         Err err -> fail [fmt|Expected success (possibly empty array) but got: #{err}|]
 
     it "returns Array with one row when exactly one instance exists" \_ -> do
+      testConfig <- getConfig
       store <- mkStore testConfig |> Task.mapError mkErrorToText
       instanceId <- Uuid.generate
       let state = simpleState "single-row"
@@ -294,6 +310,7 @@ spec socket = do
         Err err -> fail [fmt|Expected success but got: #{err}|]
 
     it "returns Array with all instances when multiple instances exist for same query" \_ -> do
+      testConfig <- getConfig
       store <- mkStore testConfig |> Task.mapError mkErrorToText
       idA <- Uuid.generate
       idB <- Uuid.generate
@@ -320,6 +337,7 @@ spec socket = do
 
   describe "decoding persisted query state" do
     it "rejects an incompatible JSONB row from both get and getAll" \_ -> do
+      testConfig <- getConfig
       queryName <- Uuid.generate |> Task.map toText
       reader <- PostgresQOS.newFromConfig @Int testConfig queryName |> Task.mapError mkErrorToText
       compatibleId <- Uuid.generate
@@ -343,6 +361,7 @@ spec socket = do
 
   describe "cross-query isolation (#734)" do
     it "distinct query names isolate rows for the same instance uuid (#734)" \_ -> do
+      testConfig <- getConfig
       -- Two queries projecting the SAME entity own separate stores. Under the
       -- (query_name, instance_uuid) primary key they must persist independently.
       -- Before the fix the trait hardcodes query_name = "__trait__", so both
@@ -369,6 +388,7 @@ spec socket = do
         Err err -> fail [fmt|query-a read failed: #{err}|]
 
     it "getAll is scoped to the store's own query name (#734)" \_ -> do
+      testConfig <- getConfig
       -- query-a writes two instances; query-b writes none, so query-b.getAll must
       -- not observe query-a's rows. Before the fix both share "__trait__", so
       -- query-b.getAll returns query-a's rows (cross-query leakage).
@@ -395,6 +415,7 @@ spec socket = do
         Err err -> fail [fmt|query-b getAll failed: #{err}|]
 
     it "state round-trips under the threaded query name" \_ -> do
+      testConfig <- getConfig
       -- Preservation guard (green before and after the fix): a single named store
       -- still inserts, overwrites, and deletes correctly once state is keyed by
       -- the threaded query name.
@@ -422,6 +443,7 @@ spec socket = do
         fail [fmt|round-trip broken: insert=#{toText (show afterInsert)} overwrite=#{toText (show afterOverwrite)} delete=#{toText (show afterDelete)}|]
 
     it "getAll excludes the reserved nil-uuid checkpoint marker row (#734)" \_ -> do
+      testConfig <- getConfig
       -- Downstream safety: since #734 the checkpoint marker (written by
       -- Subscriber.rebuildFrom via CheckpointStore, keyed by the nil UUID) shares
       -- the query name with trait rows. getAll must return only real instances,
@@ -451,6 +473,7 @@ spec socket = do
         Err err -> fail [fmt|getAll failed: #{err}|]
 
     it "get excludes the reserved nil-uuid checkpoint marker row" \_ -> do
+      testConfig <- getConfig
       store <- mkStoreNamed testConfig "get-nil-marker-exclusion-query" |> Task.mapError mkErrorToText
       let markerRow = simpleState "marker-hidden-from-keyed-read"
       store.atomicUpdate Uuid.nil (\_ -> Just markerRow)
@@ -467,6 +490,8 @@ spec socket = do
 
   describe "concurrent atomicUpdate is lost-update safe (#739)" do
     it "N concurrent read-modify-write increments on one key all apply (#739)" \_ -> do
+      testConfig <- getConfig
+      let concurrentConfig = testConfig {poolSize = 8}
       -- Regression for the CodeRabbit finding on PR #739: atomicUpdate performed
       -- its read and its write as two SEPARATE pool sessions, so concurrent
       -- updates to the same (query_name, instance_uuid) both derived from stale

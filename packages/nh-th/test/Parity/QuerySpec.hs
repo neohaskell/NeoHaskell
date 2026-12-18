@@ -1,5 +1,5 @@
 -- | Compare direct query wire formats with their Generic defaults across ADT shapes.
-module Parity.Query (spec) where
+module Parity.QuerySpec (spec) where
 
 import Auth.Claims (UserClaims)
 import Data.Proxy (Proxy (..))

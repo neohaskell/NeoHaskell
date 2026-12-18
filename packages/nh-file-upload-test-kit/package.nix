@@ -1,6 +1,7 @@
 {
   base,
   hspec,
+  hspec-discover,
   nh-contracts,
   nh-contracts-test-kit,
   nh-file-upload,
@@ -23,4 +24,5 @@
     nh-file-upload
     nh-foundations
   ];
+  testToolDepends = [ hspec-discover ];
 }

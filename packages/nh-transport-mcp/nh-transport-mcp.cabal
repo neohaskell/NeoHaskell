@@ -74,6 +74,7 @@ test-suite nh-transport-mcp-test
   default-language: GHC2021
   hs-source-dirs: test
   main-is: Main.hs
+  other-modules: McpSessionSpec
   build-depends:
     base,
     hspec,

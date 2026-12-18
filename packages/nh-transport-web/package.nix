@@ -3,6 +3,7 @@
   base,
   bytestring,
   hspec,
+  hspec-discover,
   http-types,
   insert-ordered-containers,
   iproute,
@@ -52,4 +53,5 @@
     nh-foundations
     nh-http
   ];
+  testToolDepends = [ hspec-discover ];
 }

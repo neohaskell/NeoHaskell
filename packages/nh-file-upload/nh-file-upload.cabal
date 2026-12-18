@@ -72,6 +72,7 @@ test-suite nh-file-upload-test
   import: common_cfg
   type: exitcode-stdio-1.0
   main-is: Main.hs
+  other-modules: LocalBlobStoreSpec
   hs-source-dirs: test
   build-depends:
     base,

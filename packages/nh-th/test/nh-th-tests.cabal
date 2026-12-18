@@ -55,9 +55,10 @@ test-suite nh-th-test
   hs-source-dirs: .
   main-is: Main.hs
   other-modules:
-    Parity.Command
-    Parity.Config
-    Parity.Query
+    Parity.CommandSpec
+    Parity.ConfigSpec
+    Parity.QuerySpec
+    Parity.QueryTypeAliasSpec
   build-depends:
     base,
     hspec,

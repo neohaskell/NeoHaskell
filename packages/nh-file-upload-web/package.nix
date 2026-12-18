@@ -4,6 +4,7 @@
   bytestring,
   crypton,
   hspec,
+  hspec-discover,
   memory,
   nh-contracts,
   nh-file-upload,
@@ -30,4 +31,5 @@
     nh-file-upload
     nh-foundations
   ];
+  testToolDepends = [ hspec-discover ];
 }

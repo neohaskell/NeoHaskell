@@ -5,6 +5,7 @@
   hasql,
   hasql-pool,
   hspec,
+  hspec-discover,
   nh-contracts,
   nh-foundations,
 }:
@@ -18,6 +19,7 @@
     nh-foundations
   ];
   testHaskellDepends = [ base hspec nh-foundations ];
+  testToolDepends = [ hspec-discover ];
   doCheck = false;
   librarySystemDepends = [ pkgs.libpq ];
   passthru.neoRuntimeDeps = [ pkgs.postgresql ];

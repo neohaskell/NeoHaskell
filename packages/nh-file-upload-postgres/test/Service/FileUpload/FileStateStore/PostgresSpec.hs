@@ -29,6 +29,7 @@ import Service.Infra.Postgres.ConnectionConfig (ConnectionParams (..), SslMode (
 import Service.Infra.Postgres.ConnectionConfig qualified as ConnectionConfig
 import Task qualified
 import Test
+import Test.Postgres (withPostgresSpec)
 import Test.Service.FileUpload.FileStateStore qualified as FileStateStoreSpec
 import Text qualified
 
@@ -151,8 +152,9 @@ sslThreadingSpec =
         |> shouldBe (Ok False)
 
 
-spec :: Text -> Spec Unit
-spec socket = do
+spec :: Spec Unit
+spec = withPostgresSpec \getSocket -> do
+  let getConfig = getSocket |> Task.map testConfig
   sslThreadingSpec
   describe "PostgresFileStateStore" do
     -- Create store once per test. This follows the same pattern as
@@ -161,7 +163,7 @@ spec socket = do
     -- Note: newWithCleanup creates a pool internally. The pool is explicitly
     -- released after use to prevent connection leaks in tests.
     let newStore = do
-          let config = testConfig socket
+          config <- getConfig
           -- Reset table for test isolation using a short-lived pool
           (_, setupPool) <- PostgresFileStore.newWithCleanup config
           Task.finally
@@ -194,7 +196,8 @@ spec socket = do
           Task.yield FileStateStore {getState, setState, updateState, findByContentHash, reserveCreation, publishRetained}
     FileStateStoreSpec.spec newStore
     it "rolls back a rejected update before reusing the same one-connection pool" \_ -> do
-      let config = (testConfig socket) {poolSize = 1}
+      initialConfig <- getConfig
+      let config = initialConfig {poolSize = 1}
       (_, setupPool) <- PostgresFileStore.newWithCleanup config
       Task.finally
         (HasqlPool.release setupPool |> Task.fromIO)
@@ -238,7 +241,7 @@ spec socket = do
             Ok (Just (Pending _)) -> pass
             _ -> fail "A distinct update must succeed after the rejected duplicate"
     it "keeps one reservation across concurrent PostgreSQL writers, reopen, and pending cleanup" \_ -> do
-      let config = testConfig socket
+      config <- getConfig
       (_, setupPool) <- PostgresFileStore.newWithCleanup config
       Task.finally
         (HasqlPool.release setupPool |> Task.fromIO)
@@ -282,7 +285,7 @@ spec socket = do
               stillCanonical |> shouldBe first
 
     it "still deletes a confirmed state without a creation identity" \_ -> do
-      let config = testConfig socket
+      config <- getConfig
       (_, setupPool) <- PostgresFileStore.newWithCleanup config
       Task.finally
         (HasqlPool.release setupPool |> Task.fromIO)

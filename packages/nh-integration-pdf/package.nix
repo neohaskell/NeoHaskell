@@ -3,7 +3,6 @@
   base,
   directory,
   hspec,
-  hspec-discover,
   nh-contracts,
   nh-foundations,
 }:
@@ -21,7 +20,6 @@
     nh-contracts
     nh-foundations
   ];
-  testToolDepends = [ hspec-discover ];
   passthru.neoRuntimeDeps = [ pkgs.poppler-utils ];
   postPatch = ''
     substituteInPlace Integration/Pdf/ExtractText/Internal.hs \

@@ -68,6 +68,7 @@ test-suite nh-file-upload-test-kit-test
   type: exitcode-stdio-1.0
   hs-source-dirs: test
   main-is: Main.hs
+  other-modules: BlobStoreConformanceSpec
   default-language: GHC2021
   build-depends:
     base,

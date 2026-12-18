@@ -133,6 +133,7 @@ test-suite nh-contracts-test
   type: exitcode-stdio-1.0
   hs-source-dirs: test
   main-is: Main.hs
+  other-modules: EventMetadataSpec
   default-language: GHC2021
   build-depends:
     base,

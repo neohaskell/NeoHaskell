@@ -310,6 +310,8 @@ test-suite nhcore-test-auth
     -Wno-missing-home-modules
 
   other-modules:
+    Auth.OAuth2TypesSpec
+    SharedAuthSpec
     Auth.HostnameSpec
     Auth.InMemorySecretStoreSpec
     Auth.JwtSpec
@@ -366,6 +368,8 @@ test-suite nhcore-test-service
     -Wno-missing-home-modules
 
   other-modules:
+    SpecHook
+    SharedServiceSpec
     Service.ApplicationSpec
     Service.AuthSpec
     Service.CommandExecutor.THSpec
@@ -479,6 +483,8 @@ test-suite nhcore-test-integration
     -Wno-missing-home-modules
 
   other-modules:
+    SpecHook
+    SharedIntegrationSpec
     Integration.CommandSpec
     Integration.ContextSpec
     Integration.DispatcherSpec
@@ -514,6 +520,7 @@ test-suite nhcore-test-core
     -Wno-missing-home-modules
 
   other-modules:
+    SharedCoreSpec
     AsyncTask.RaceSpec
     AtomicVarSpec
     ArraySpec

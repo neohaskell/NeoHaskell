@@ -6,6 +6,7 @@
   containers,
   crypton,
   hspec,
+  hspec-discover,
   http-types,
   iproute,
   jose,
@@ -44,4 +45,5 @@
   ];
   testHaskellDepends = [ base hspec nh-foundations ];
   doCheck = false;
+  testToolDepends = [ hspec-discover ];
 }

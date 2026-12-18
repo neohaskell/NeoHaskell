@@ -2,6 +2,7 @@
   aeson,
   base,
   hspec,
+  hspec-discover,
   nh-foundations,
 }:
 {
@@ -16,4 +17,5 @@
     hspec
     nh-foundations
   ];
+  testToolDepends = [ hspec-discover ];
 }

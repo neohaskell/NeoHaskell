@@ -62,6 +62,7 @@ test-suite nh-integration-pdf-test
   import: common_cfg
   type: exitcode-stdio-1.0
   main-is: Main.hs
+  other-modules: PdfExtractionSpec
   hs-source-dirs: test
   build-depends:
     base,

@@ -1,5 +1,5 @@
 -- | Compare direct command codecs and schemas with their Generic defaults.
-module Parity.Command (spec) where
+module Parity.CommandSpec (spec) where
 
 import Decider qualified
 import GHC.Generics (Rep)

@@ -2,6 +2,7 @@
   aeson,
   base,
   hspec,
+  hspec-discover,
   bytestring,
   containers,
   crypton,
@@ -30,4 +31,5 @@
     hspec
     nh-foundations
   ];
+  testToolDepends = [ hspec-discover ];
 }

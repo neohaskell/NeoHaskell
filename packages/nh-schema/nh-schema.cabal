@@ -65,6 +65,7 @@ test-suite nh-schema-test
   type: exitcode-stdio-1.0
   hs-source-dirs: test
   main-is: Main.hs
+  other-modules: DerivedRecordSchemaSpec
   default-language: GHC2021
   build-depends:
     base,

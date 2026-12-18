@@ -1,5 +1,5 @@
 -- | Verify the generated configuration JSON preserves field names and secret redaction.
-module Parity.Config (spec) where
+module Parity.ConfigSpec (spec) where
 
 import Config.Builder qualified as ConfigBuilder
 import Config.TH (defineConfig)

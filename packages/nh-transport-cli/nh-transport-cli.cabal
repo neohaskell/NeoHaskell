@@ -71,6 +71,7 @@ test-suite nh-transport-cli-test
   default-language: GHC2021
   hs-source-dirs: test
   main-is: Main.hs
+  other-modules: CliDispatchSpec
   build-depends:
     base,
     hspec,

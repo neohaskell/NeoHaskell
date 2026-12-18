@@ -200,6 +200,40 @@ def has_hurl_assertions(content: str) -> bool:
     return False
 
 
+def registered_spec(root: Path, runner: str, path: str) -> bool:
+    driver = safe_file(root, runner, "test runner")
+    if driver.read_text().strip() != "{-# OPTIONS_GHC -F -pgmF hspec-discover #-}":
+        return False
+    if not path.endswith("Spec.hs"):
+        return False
+    directory = driver.parent
+    package = directory.parent
+    manifests = list(package.glob("*.cabal"))
+    if len(manifests) != 1:
+        return False
+    manifest = manifests[0]
+    stanza = next((stanza for stanza in manifest.read_text().split("\ntest-suite ")[1:]
+                   if re.search(rf"(?m)^  hs-source-dirs: {re.escape(directory.name)}(?:,|$)", stanza)), "")
+    if "  main-is: Main.hs" not in stanza:
+        return False
+    modules = {line.strip() for line in stanza.splitlines() if line.startswith("    ")}
+    source = root / path
+    if source.is_relative_to(directory):
+        module = ".".join(source.relative_to(directory).with_suffix("").parts)
+        return module in modules
+    # The focused core suites also compose specs owned by the shared test tree.
+    shared = package / "test"
+    if not source.is_relative_to(shared) or f"hs-source-dirs: {directory.name}, test" not in stanza:
+        return False
+    module = ".".join(source.relative_to(shared).with_suffix("").parts)
+    return module in modules and any(
+        bridge.stem in modules and re.search(
+            rf"(?m)^  Hspec\.describe .+ {re.escape(module)}\.spec$", bridge.read_text()
+        )
+        for bridge in directory.glob("Shared*Spec.hs")
+    )
+
+
 def checkout_revision(root: Path) -> str:
     result = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True)
     if result.returncode:
@@ -298,8 +332,7 @@ def validate(root: Path, prepare_reviews: bool = False) -> tuple[list[str], dict
                 raise CorpusError(f"{PRIVATE_POLICY}: {name} needs the owned consumer contract")
             if kind in ("service-spec", "auth-spec", "file-upload-s3-spec"):
                 suite = EVIDENCE_RUNNERS[kind]
-                module = Path(path).stem
-                if not path.endswith("Spec.hs") or module not in (root / suite).read_text(encoding="utf-8"):
+                if not registered_spec(root, suite, path):
                     raise CorpusError(f"{PRIVATE_POLICY}: {name} spec is not registered in {suite}")
             evidence[kind].add(path)
             named_checks.add((kind, path))

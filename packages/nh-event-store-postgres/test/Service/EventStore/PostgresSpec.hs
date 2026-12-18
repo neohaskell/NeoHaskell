@@ -10,6 +10,7 @@ import Service.EventStore.Postgres.Core qualified as PostgresCore
 import Service.EventStore.Postgres.Sessions qualified as Sessions
 import Task qualified
 import Test
+import Test.Postgres (withPostgresSpec)
 import Test.Service.CommandHandler qualified as CommandHandler
 import Test.Service.EntityFetcher qualified as EntityFetcherSpec
 import Test.Service.EntityFetcher.Core qualified as EntityFetcherCore
@@ -39,10 +40,10 @@ import Hasql.Statement (Statement)
 import Hasql.Statement qualified as HasqlStatement
 
 
-spec :: Text -> Spec Unit
-spec socket = do
+spec :: Spec Unit
+spec = withPostgresSpec \getSocket -> do
   describe "PostgresEventStore" do
-    let config =
+    let getConfig = getSocket |> Task.map \socket ->
           Internal.PostgresEventStore
             { Internal.host = socket,
               Internal.databaseName = "postgres",
@@ -56,6 +57,7 @@ spec socket = do
             }
     describe "new method" do
       it "acquires the connection" \_ -> do
+        config <- getConfig
         (ops, observe) <- mockNewOps
         Internal.new ops config
           |> Task.mapError toText
@@ -64,6 +66,7 @@ spec socket = do
           |> varContents shouldBe 1
 
       it "initializes the table" \_ -> do
+        config <- getConfig
         (ops, observe) <- mockNewOps
         Internal.new ops config
           |> Task.mapError toText
@@ -72,6 +75,7 @@ spec socket = do
           |> varContents shouldBe 1
 
       it "initializes the subscriptions" \_ -> do
+        config <- getConfig
         (ops, observe) <- mockNewOps
         Internal.new ops config
           |> Task.mapError toText
@@ -80,6 +84,7 @@ spec socket = do
           |> varContents shouldBe 1
 
       it "operations reuse the store-owned pool until close" \_ -> do
+        config <- getConfig
         (ops, observe) <- mockNewOps
         store <- Internal.new ops config |> Task.mapError toText
         store.readAllEventsForwardFrom (StreamPosition 0) (EventStoreCore.Limit 1)
@@ -92,6 +97,7 @@ spec socket = do
         observe.releaseCalls |> varContents shouldBe 1
 
     let newStore = do
+          config <- getConfig
           let ops = Internal.defaultOps
           prevStore <- Postgres.new config |> Task.mapError toText
           prevStore.close |> discard
@@ -108,6 +114,7 @@ spec socket = do
     EntityFetcherSpec.spec newStoreAndFetcher
 
     let newCartStore = do
+          config <- getConfig
           let ops = Internal.defaultOps
           prevStore <- Postgres.new config |> Task.mapError toText
           prevStore.close |> discard
@@ -119,6 +126,7 @@ spec socket = do
 
     describe "idempotent replay" do
       it "accepts an exact replay of an InsertAfter whose events are already stored" \_ -> do
+        config <- getConfig
         (store, entityName, streamId) <- seededStream config
         payload <- Event.payloadFromEvents entityName streamId [ItemAdded {entityId = def, itemId = def, amount = 1}]
         let afterCreation = payload {Event.insertionType = Event.InsertAfter (StreamPosition 0)}
@@ -131,6 +139,7 @@ spec socket = do
     describe "per-stream connection release (ADR-0063)" do
       whenEnvVar "POSTGRES_AVAILABLE" do
         it "releases the dedicated connection across N stream subscribe/unsubscribe cycles (no leak)" \_ -> do
+          config <- getConfig
           -- Regression for issue #683: each subscribeToStreamEvents opens a
           -- dedicated unpooled connection; unsubscribe must release it. With the
           -- leak, the backend connection count climbs by N across N cycles.

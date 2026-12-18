@@ -74,6 +74,7 @@ test-suite nh-file-upload-web-test
   default-language: GHC2021
   hs-source-dirs: test
   main-is: Main.hs
+  other-modules: OwnedFileRoutesSpec
   build-depends:
     base,
     hspec,

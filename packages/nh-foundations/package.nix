@@ -3,6 +3,7 @@
   async,
   base,
   hspec,
+  hspec-discover,
   base64-bytestring,
   bytestring,
   containers,
@@ -89,4 +90,5 @@
     base
     hspec
   ];
+  testToolDepends = [ hspec-discover ];
 }

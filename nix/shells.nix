@@ -24,6 +24,8 @@ in
           export NIX_GHC="${ghc}/bin/ghc"
           export NIX_GHCPKG="${ghc}/bin/ghc-pkg"
           export NIX_GHC_LIBDIR=$("$NIX_GHC" --print-libdir)
+        '' + lib.optionalString workspace ''
+          export HSPEC_OPTIONS="''${HSPEC_OPTIONS:-} --fail-on=empty"
         '';
       };
       dev = pkgs.mkShell {

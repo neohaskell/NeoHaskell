@@ -173,6 +173,7 @@ test-suite nh-foundations-test
   type: exitcode-stdio-1.0
   hs-source-dirs: test
   main-is: Main.hs
+  other-modules: StreamMappingSpec
   default-language: GHC2021
   build-depends:
     base,

@@ -1,6 +1,7 @@
 {
   base,
   hspec,
+  hspec-discover,
   nh-contracts,
   nh-foundations,
   nh-runtime,
@@ -21,4 +22,5 @@
     nh-foundations
     nh-runtime
   ];
+  testToolDepends = [ hspec-discover ];
 }

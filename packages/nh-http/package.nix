@@ -4,6 +4,7 @@
   case-insensitive,
   crypton-connection,
   hspec,
+  hspec-discover,
   http-client,
   http-client-tls,
   http-conduit,
@@ -28,4 +29,5 @@
   ];
   testHaskellDepends = [ base hspec http-types nh-foundations wai warp ];
   doCheck = false;
+  testToolDepends = [ hspec-discover ];
 }

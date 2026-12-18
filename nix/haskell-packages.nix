@@ -35,6 +35,9 @@ pkgs.haskellPackages.extend (
           license = lib.licenses.asl20;
           passthru.neoRuntimeDeps = [ ];
         }
+        // lib.optionalAttrs (inputs ? hspec-discover) {
+          preCheck = "export HSPEC_OPTIONS=--fail-on=empty";
+        }
         // expression inputs
       );
   in

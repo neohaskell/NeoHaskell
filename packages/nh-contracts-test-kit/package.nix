@@ -6,6 +6,7 @@
   bytestring,
   deepseq,
   hspec,
+  hspec-discover,
   jose,
   lens,
   nh-auth,
@@ -51,4 +52,5 @@
     hspec
     nh-foundations
   ];
+  testToolDepends = [ hspec-discover ];
 }

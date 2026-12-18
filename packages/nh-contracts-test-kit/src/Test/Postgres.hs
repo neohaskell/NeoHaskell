@@ -1,5 +1,5 @@
 -- | Run a store suite against a fresh PostgreSQL cluster on a private Unix socket.
-module Test.Postgres (withPostgres) where
+module Test.Postgres (withPostgres, withPostgresSpec) where
 
 import Data.String (fromString)
 import Directory qualified
@@ -8,7 +8,9 @@ import System.Posix.Temp (mkdtemp)
 import System.Process (callProcess)
 import Task (Task)
 import Task qualified
+import Test.Hspec qualified as Hspec
 import Text (Text, fromLinkedList)
+import Var qualified
 
 
 withPostgres :: (Text -> IO ()) -> IO ()
@@ -20,6 +22,24 @@ withPostgres run = Task.runNoErrors do
             (\err -> Task.fromIO (fail ("Failed to remove PostgreSQL test folder " ++ folder ++ ": " ++ show err)))
             (Directory.removeRecursive (fromString folder))
     Task.finally removeFolder (restore (runWithCluster folder run))
+
+
+-- | Share one cluster across a spec whose test factories read the socket in a 'Task'.
+withPostgresSpec :: (Task Text Text -> Hspec.Spec) -> Hspec.Spec
+withPostgresSpec buildSpec = do
+  activeSocket <- Hspec.runIO (Task.runNoErrors (Var.new Nothing))
+  let withSocket run =
+        withPostgres \socket ->
+          Task.runNoErrors do
+            Task.withCancellationDeferred \restore -> do
+              Var.set (Just socket) activeSocket
+              Task.finally (Var.set Nothing activeSocket) (restore (Task.fromIO run))
+  let getSocket = do
+        current <- Var.get activeSocket
+        case current of
+          Just socket -> Task.yield socket
+          Nothing -> Task.throw (fromString "PostgreSQL test cluster is not active")
+  Hspec.aroundAll_ withSocket (buildSpec getSocket)
 
 
 runWithCluster :: FilePath -> (Text -> IO ()) -> Task err ()

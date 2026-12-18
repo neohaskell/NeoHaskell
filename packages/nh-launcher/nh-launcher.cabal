@@ -66,6 +66,7 @@ test-suite nh-launcher-test
   default-language: GHC2021
   hs-source-dirs: test
   main-is: Main.hs
+  other-modules: ApplicationLauncherSpec
   build-depends:
     base,
     hspec,
