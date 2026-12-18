@@ -52,6 +52,13 @@ class SuiteSelection(unittest.TestCase):
     def test_markdown_is_not_code(self):
         self.assertEqual(scope([Path("packages/nh-runtime/README.md"), Path("docs/index.mdx")]), "none")
 
+    def test_standalone_fixtures_require_their_workflow_steps(self):
+        for path in ["core/tests/test/Http/transport_fixture.py",
+                     "core/tests/test/Service/Event/Compile/ValidPayload.hs"]:
+            with self.subTest(path=path):
+                self.assertEqual(scope([Path(path)]), "full")
+        self.assertEqual(scope([Path("core/tests/test/Http/ClientRawSpec.hs")]), "affected")
+
     def test_unknown_owner_and_infrastructure_fall_back_to_full(self):
         for path in [".github/workflows/ci.yml", "nix/shells.nix", "cabal.project", "unknown/build.py"]:
             with self.subTest(path=path):

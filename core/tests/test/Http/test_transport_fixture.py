@@ -166,7 +166,7 @@ nix() {
   if [ "${1-}" = develop ]; then
     shift
     while [ "$#" -gt 0 ] && [ "$1" != --command ]; do shift; done
-    if [ "${2-}" = core/test/Http/transport_fixture.py ]; then
+    if [ "${2-}" = core/tests/test/Http/transport_fixture.py ]; then
       shift 2
       probe "$@"
       return
@@ -183,10 +183,10 @@ probe() {
   if [ "$control" != missing-marker ]; then echo 'fixture: Http.Client.syntheticTransport'; fi
   case "$control" in
     missing-receipt) return 0 ;;
-    wrong-receipt) echo 'PASS script:core/test/Http/transport_fixture.py#tls'; return 0 ;;
-    duplicate-receipt) echo "PASS script:core/test/Http/transport_fixture.py#$mode" ;;
+    wrong-receipt) echo 'PASS script:core/tests/test/Http/transport_fixture.py#tls'; return 0 ;;
+    duplicate-receipt) echo "PASS script:core/tests/test/Http/transport_fixture.py#$mode" ;;
   esac
-  echo "PASS script:core/test/Http/transport_fixture.py#$mode"
+  echo "PASS script:core/tests/test/Http/transport_fixture.py#$mode"
   if [ "$control" = unavailable ]; then return 77; fi
 }
 """

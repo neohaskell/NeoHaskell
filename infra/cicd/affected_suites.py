@@ -23,6 +23,9 @@ def scope(paths):
         root = path.parts[0]
         if path.parts[:2] == ("testbed", "scripts") or root == "testbed" and path.suffix == ".hurl":
             return "full"
+        # These fixtures run as separate workflow steps outside Cabal's test graph.
+        if path.parts[:2] == ("core", "tests") and (path.suffix == ".py" or "Compile" in path.parts):
+            return "full"
         if root in {"core", "integrations", "neoctl", "packages", "testbed"}:
             selected = "affected"
         elif path.parts[:2] == ("neo", "starter"):
