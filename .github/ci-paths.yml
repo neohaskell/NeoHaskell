@@ -17,11 +17,10 @@ dialect:
   - '.hlint/**'
   - 'infra/cicd/lint-dialect.sh'
 framework:
-  - '{core,integrations,testbed,packages}/**/!(*.md|*.mdx)'
   - 'cabal.project*'
   - 'flake.{nix,lock}'
   - 'nix/{act,haskell-packages,mk-neo-project,shells}.nix'
-  - '{core,integrations,neoctl,testbed,packages}/**/package.nix'
+  - '**/package.nix'
 ide:
   - 'neo/assets/ide/**'
 installer:
@@ -36,15 +35,13 @@ rust:
 package:
   - 'neo/**'
   - 'nix/{haskell-packages,mk-neo-project,neo-package,shells}.nix'
-  - '{core,integrations,neoctl,testbed,packages}/**/package.nix'
+  - '**/package.nix'
   - 'flake.{nix,lock}'
   - 'installer/**'
-  - '{core,integrations,neoctl,packages}/**/!(*.md|*.mdx)'
   - 'infra/cicd/smoke-consumer.sh'
 consumer:
-  - '{core,integrations,neoctl,packages}/**/!(*.md|*.mdx)'
   - 'nix/{haskell-packages,mk-neo-project,neo-package,shells}.nix'
-  - '{core,integrations,neoctl,testbed,packages}/**/package.nix'
+  - '**/package.nix'
   - 'neo/{Cargo.toml,Cargo.lock,build.rs,src/**,.cargo/**,lifecycle/**,starter/**,assets/templates/**,assets/ide/dist/**}'
   - '.cargo/**'
   - 'flake.{nix,lock}'

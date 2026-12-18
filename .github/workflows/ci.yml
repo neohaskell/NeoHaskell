@@ -32,11 +32,12 @@ jobs:
       agent-tools: ${{ steps.paths.outputs.agent-tools }}
       dialect: ${{ steps.select.outputs.rehearse == 'true' || steps.paths.outputs.dialect == 'true' }}
       framework: ${{ steps.select.outputs.rehearse == 'true' || steps.scope.outputs.mode != 'none' || steps.paths.outputs.framework == 'true' }}
+      cabal-input: ${{ steps.scope.outputs.cabal-input }}
       framework-mode: ${{ steps.scope.outputs.mode }}
       full-framework: ${{ steps.select.outputs.full == 'true' || steps.scope.outputs.mode != 'affected' }}
-      package: ${{ steps.select.outputs.rehearse == 'true' || (steps.select.outputs.full == 'true' && steps.paths.outputs.package == 'true') }}
-      consumer: ${{ steps.select.outputs.rehearse == 'true' || steps.paths.outputs.consumer == 'true' }}
-      publish-cache: ${{ steps.select.outputs.publish == 'true' && (steps.paths.outputs.framework == 'true' || steps.paths.outputs.package == 'true') }}
+      package: ${{ steps.select.outputs.rehearse == 'true' || (steps.select.outputs.full == 'true' && (steps.paths.outputs.package == 'true' || steps.scope.outputs.cabal-input == 'package')) }}
+      consumer: ${{ steps.select.outputs.rehearse == 'true' || steps.paths.outputs.consumer == 'true' || steps.scope.outputs.cabal-input == 'package' }}
+      publish-cache: ${{ steps.select.outputs.publish == 'true' && (steps.scope.outputs.cabal-input != 'none' || steps.paths.outputs.framework == 'true' || steps.paths.outputs.package == 'true') }}
       trusted-queue: ${{ steps.select.outputs.publish }}
       source-evidence: ${{ steps.select.outputs.evidence }}
       ide: ${{ steps.select.outputs.rehearse == 'true' || steps.paths.outputs.ide == 'true' }}
@@ -52,9 +53,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
         run: |
-          mode=$(python3 infra/cicd/affected_suites.py "$BASE_SHA" --scope-only)
-          [[ "$mode" =~ ^(none|affected|full)$ ]]
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          python3 infra/cicd/affected_suites.py "$BASE_SHA" --scope-only --output "$GITHUB_OUTPUT"
       - id: paths
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
@@ -236,7 +235,6 @@ jobs:
         run: |
           nix develop "$RUNNER_TEMP/ci-profile" --command cabal configure --enable-tests --disable-documentation
           nix develop "$RUNNER_TEMP/ci-profile" --command cabal build all --dry-run
-          python3 -B infra/cicd/test_affected_suites.py
       - name: Build and test affected components
         id: affected
         if: needs.changes.outputs.full-framework != 'true'
@@ -259,6 +257,8 @@ jobs:
             --test-show-details=direct --test-option=--no-color --test-option=--match \
             --test-option='Erasable key store' | tee "$RUNNER_TEMP/erasable-service.log"
           grep -Ex '12 examples, 0 failures' "$RUNNER_TEMP/erasable-service.log"
+      - name: Check suite selection against the tested plan
+        run: nix develop "$RUNNER_TEMP/ci-profile" --command python3 -B infra/cicd/test_affected_suites.py
       - name: Run doctest examples from the compiled package plan
         if: *full-framework
         run: |
@@ -628,13 +628,18 @@ jobs:
             | ($full == "true" and ($paths | index("ci-implementation") != null)
                and .["source-evidence"] == "true") as $rehearsal
             | . as $out
-            | (.framework == (($rehearsal or .["framework-mode"] != "none" or
+            | (.["cabal-input"] == "package") as $cabal
+            | (.["framework-mode"] | IN("none", "affected", "full"))
+            and (.["cabal-input"] | IN("none", "framework", "package"))
+            and (.framework == (($rehearsal or .["framework-mode"] != "none" or
                 ($paths | index("framework") != null)) | tostring))
             and all("package", "rust";
                 . as $job | $out[$job] == (($rehearsal or
-                  (($queue or $full == "true") and ($paths | index($job) != null))) | tostring))
+                  (($queue or $full == "true") and
+                   (($job == "package" and $cabal) or ($paths | index($job) != null)))) | tostring))
+            and (.consumer == (($rehearsal or $cabal or ($paths | index("consumer") != null)) | tostring))
             and (.["publish-cache"] == (($queue and
-              ($paths | any(. == "framework" or . == "package"))) | tostring))
+              (.["cabal-input"] != "none" or ($paths | any(. == "framework" or . == "package")))) | tostring))
           ' <<< "$OUTPUTS"
 
   ci-gate:

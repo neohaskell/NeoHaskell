@@ -12,7 +12,7 @@ Pull requests run the checks selected in [CI](../../.github/workflows/ci.yml). T
 
 ## Framework test selection
 
-An ordinary PR runs Cabal suites owned by the changed packages and their reverse dependencies in Cabal's local component plan. The closest package directory owns a file, including its Nix recipe. A change to a nested test package therefore selects that package directly. The plan includes test-only dependencies such as `nh-contracts-test-kit` and `nh-file-upload-test-kit`.
+An ordinary PR runs Cabal suites owned by the changed packages and their reverse dependencies in Cabal's local component plan. Git's tracked Cabal manifests route changes without starting Nix. Cabal's resolved local sources determine ownership. The closest package owns its source files and Nix recipe. Both library dependencies and build tools propagate changes to consumers. A change to a nested test package therefore selects that package directly. The plan includes test-only dependencies such as `nh-contracts-test-kit` and `nh-file-upload-test-kit`.
 
 To inspect the selection locally, use `nix develop .#ci` and run these commands against the base commit and your committed changes.
 
@@ -22,7 +22,7 @@ python3 -B infra/cicd/test_affected_suites.py
 python3 infra/cicd/affected_suites.py origin/main --scope-only
 ```
 
-For `affected`, run `python3 infra/cicd/affected_suites.py origin/main` to build and execute the selected suites. A Markdown-only change selects no framework tests. Changes to shared build inputs, workflows, the starter or testbed scenarios select the full gate. Unknown paths or missing owners fall back to full verification. The merge queue and `run-full-ci` keep all suites and composite checks whenever the framework is selected. The generated consumer still has a separate gate.
+For `affected`, run `python3 infra/cicd/affected_suites.py origin/main --output /dev/stdout` to build and execute the selected suites. The selector reports `full=true` to the workflow if the plan is incomplete, ownership is ambiguous or a changed package reaches no suite. Changes to package manifests also request full verification so moves and deletions cannot disappear from the current plan. A Markdown-only change selects no framework tests. Changes to shared build inputs, workflows, the starter or testbed scenarios select the full gate. Unknown paths or missing owners fall back to full verification. The merge queue and `run-full-ci` keep all suites and composite checks whenever the framework is selected. The generated consumer still has a separate gate.
 
 ## Release verification
 
