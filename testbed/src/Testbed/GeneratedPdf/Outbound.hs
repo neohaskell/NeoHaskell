@@ -51,7 +51,7 @@ handleEvent _ payload =
         ]
 
 
-generatedPdf :: Bytes.Bytes
+generatedPdf :: Bytes
 generatedPdf =
   Bytes.pack
     [ 37,

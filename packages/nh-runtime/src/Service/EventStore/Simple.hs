@@ -11,7 +11,7 @@ import ConcurrentVar qualified
 import Foundation.Prelude
 import Directory qualified
 import DurableChannel qualified
-import Erasable.Internal qualified as Erasable
+import Erasable.Internal qualified as ErasableInternal
 import File qualified
 import Json qualified
 import LinkedList qualified
@@ -68,7 +68,7 @@ new config = do
                 then insertSupported config store insertionLock payload
                 else rejectProtected payload,
             renderProtectedJson = \value ->
-              case Erasable.references value of
+              case ErasableInternal.references value of
                 Err _ -> Task.throw (StorageFailure "Malformed erasable envelope")
                 Ok refs ->
                   if Array.isEmpty refs
@@ -96,10 +96,10 @@ new config = do
 
 
 insertSupported ::
-  SimpleEventStore -> StreamStore -> Lock.Lock -> InsertionPayload Json.Value -> Task Error InsertionSuccess
+  SimpleEventStore -> StreamStore -> Lock -> InsertionPayload Json.Value -> Task Error InsertionSuccess
 insertSupported config store insertionLock payload = do
   let protected = payload.insertions |> Array.any (\insertion ->
-        case Erasable.references insertion.event of
+        case ErasableInternal.references insertion.event of
           Err _ -> True
           Ok references -> not (Array.isEmpty references))
   if protected
@@ -306,7 +306,7 @@ ensureStream entityName streamId store = do
 insertImpl ::
   SimpleEventStore ->
   StreamStore ->
-  Lock.Lock ->
+  Lock ->
   InsertionPayload Json.Value ->
   Task Error InsertionSuccess
 insertImpl config store insertionLock payload = do

@@ -34,6 +34,7 @@ module Bytes (
 import Basics
 import Bytes.Internal (Bytes (..))
 import Crypto.Random qualified as Random
+import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64 qualified as Base64
 import Data.ByteString.Lazy (LazyByteString)
@@ -48,11 +49,11 @@ import Text qualified
 import Prelude qualified as GhcPrelude
 
 
-unwrap :: Bytes -> ByteString.ByteString
+unwrap :: Bytes -> ByteString
 unwrap (INTERNAL_CORE_BYTES_CONSTRUCTOR bytes) = bytes
 
 
-fromLegacy :: ByteString.ByteString -> Bytes
+fromLegacy :: ByteString -> Bytes
 fromLegacy = INTERNAL_CORE_BYTES_CONSTRUCTOR
 
 

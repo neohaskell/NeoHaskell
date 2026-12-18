@@ -7,7 +7,7 @@ import Service.Event (Event (..))
 import Service.Event qualified as Event
 import Service.Event.EventMetadata (EventMetadata (..))
 import Service.EventStore (EventStore (..))
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Stream qualified
 import Task qualified
 import Test
@@ -38,38 +38,38 @@ specWithCount newStore eventCount = do
     before (Context.initialize newStore eventCount) do
       it "reads all events from start in order" \context -> do
         let startPosition = Event.StreamPosition 0
-        let limit = EventStore.Limit (fromIntegral (context.eventCount * 2)) -- Double the limit since we have two entities
+        let limit = EventStoreCore.Limit (fromIntegral (context.eventCount * 2)) -- Double the limit since we have two entities
         events <-
           context.store.readAllEventsForwardFrom startPosition limit
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-            |> Task.map EventStore.collectAllEvents
+            |> Task.map EventStoreCore.collectAllEvents
 
         Array.length events
           |> shouldBe (context.eventCount * 2)
 
       it "has all events in order" \context -> do
         let startPosition = Event.StreamPosition 0
-        let limit = EventStore.Limit (fromIntegral (context.eventCount * 2))
+        let limit = EventStoreCore.Limit (fromIntegral (context.eventCount * 2))
         events <-
           context.store.readAllEventsForwardFrom startPosition limit
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-            |> Task.map EventStore.collectAllEvents
+            |> Task.map EventStoreCore.collectAllEvents
 
         let positions = events |> Array.map (\e -> e.metadata.globalPosition |> Maybe.getOrDie)
         positions |> shouldHaveIncreasingOrder
 
       it "has all events from entity1 in order" \context -> do
         let startPosition = Event.StreamPosition 0
-        let limit = EventStore.Limit (fromIntegral (context.eventCount * 2))
+        let limit = EventStoreCore.Limit (fromIntegral (context.eventCount * 2))
 
         streamMessages <-
           context.store.readStreamForwardFrom context.entity1Id context.streamId startPosition limit
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
 
-        let events = EventStore.collectStreamEvents streamMessages
+        let events = EventStoreCore.collectStreamEvents streamMessages
         let eventsFromEntity = events |> Array.takeIf (\event -> event.entityName == context.entity1Id)
         eventsFromEntity
           |> Array.length
@@ -80,13 +80,13 @@ specWithCount newStore eventCount = do
         let batchSize = 3 -- Small batch to force multiple reads
 
         -- Read all events in batches, resuming from last position
-        let readInBatches :: Event.StreamPosition -> Array (Event.Event CartEvent) -> Task Text (Array (Event.Event CartEvent))
+        let readInBatches :: Event.StreamPosition -> Array (Event CartEvent) -> Task Text (Array (Event CartEvent))
             readInBatches currentPosition accumulatedEvents = do
               batch <-
-                context.store.readAllEventsForwardFrom currentPosition (EventStore.Limit batchSize)
+                context.store.readAllEventsForwardFrom currentPosition (EventStoreCore.Limit batchSize)
                   |> Task.mapError toText
                   |> Task.andThen Stream.toArray
-                  |> Task.map EventStore.collectAllEvents
+                  |> Task.map EventStoreCore.collectAllEvents
 
               case Array.length batch of
                 0 ->
@@ -108,10 +108,10 @@ specWithCount newStore eventCount = do
 
         -- Compare with single read to ensure no events lost/duplicated
         allEventsSingle <-
-          context.store.readAllEventsForwardFrom (Event.StreamPosition 0) (EventStore.Limit totalEvents)
+          context.store.readAllEventsForwardFrom (Event.StreamPosition 0) (EventStoreCore.Limit totalEvents)
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-            |> Task.map EventStore.collectAllEvents
+            |> Task.map EventStoreCore.collectAllEvents
 
         -- Should have same number of events
         Array.length allEventsBatched
@@ -128,12 +128,12 @@ specWithCount newStore eventCount = do
       it "reads from arbitrary middle position with correct skip count" \context -> do
         -- First, find the global position of the 5th event (arbitrary middle position)
         let skipCount = 5
-        let limit = EventStore.Limit skipCount
+        let limit = EventStoreCore.Limit skipCount
         firstEvents <-
           context.store.readAllEventsForwardFrom (Event.StreamPosition 0) limit
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-            |> Task.map EventStore.collectAllEvents
+            |> Task.map EventStoreCore.collectAllEvents
 
         case Array.get (fromIntegral (skipCount - 1)) firstEvents of
           Nothing ->
@@ -144,12 +144,12 @@ specWithCount newStore eventCount = do
             let readFromPosition = Event.StreamPosition (startPos + 1) -- Read from after the 5th event
 
             -- Read remaining events from that position
-            let remainingLimit = EventStore.Limit (fromIntegral (context.eventCount * 2))
+            let remainingLimit = EventStoreCore.Limit (fromIntegral (context.eventCount * 2))
             remainingEvents <-
               context.store.readAllEventsForwardFrom readFromPosition remainingLimit
                 |> Task.mapError toText
                 |> Task.andThen Stream.toArray
-                |> Task.map EventStore.collectAllEvents
+                |> Task.map EventStoreCore.collectAllEvents
 
             -- Should get exactly (totalEvents - skipCount) events
             let expectedRemaining = (context.eventCount * 2 |> fromIntegral) - skipCount
@@ -166,14 +166,14 @@ specWithCount newStore eventCount = do
 
       it "filters events by single entity ID from start" \context -> do
         let startPosition = Event.StreamPosition 0
-        let limit = EventStore.Limit (fromIntegral (context.eventCount * 2))
+        let limit = EventStoreCore.Limit (fromIntegral (context.eventCount * 2))
         let entityFilter = [context.entity1Id]
 
         filteredEvents <-
           context.store.readAllEventsForwardFromFiltered startPosition limit entityFilter
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-            |> Task.map EventStore.collectAllEvents
+            |> Task.map EventStoreCore.collectAllEvents
 
         -- Should only contain events from entity1
         filteredEvents |> Task.forEach \event -> do
@@ -189,14 +189,14 @@ specWithCount newStore eventCount = do
 
       it "filters events by multiple entity IDs from start" \context -> do
         let startPosition = Event.StreamPosition 0
-        let limit = EventStore.Limit (fromIntegral (context.eventCount * 2))
+        let limit = EventStoreCore.Limit (fromIntegral (context.eventCount * 2))
         let entityFilter = [context.entity1Id, context.entity2Id]
 
         filteredEvents <-
           context.store.readAllEventsForwardFromFiltered startPosition limit entityFilter
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-            |> Task.map EventStore.collectAllEvents
+            |> Task.map EventStoreCore.collectAllEvents
 
         -- Should contain events from both entities
         let entity1Events = filteredEvents |> Array.takeIf (\e -> e.entityName == context.entity1Id)
@@ -216,12 +216,12 @@ specWithCount newStore eventCount = do
       it "filters events by entity ID from middle position" \context -> do
         -- Start from 5th event position
         let skipCount = 5
-        let firstLimit = EventStore.Limit skipCount
+        let firstLimit = EventStoreCore.Limit skipCount
         firstEvents <-
           context.store.readAllEventsForwardFrom (Event.StreamPosition 0) firstLimit
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-            |> Task.map EventStore.collectAllEvents
+            |> Task.map EventStoreCore.collectAllEvents
 
         case Array.get (fromIntegral (skipCount - 1)) firstEvents of
           Nothing ->
@@ -231,13 +231,13 @@ specWithCount newStore eventCount = do
             let Event.StreamPosition startPos = startPosition
             let readFromPosition = Event.StreamPosition (startPos + 1)
             let entityFilter = [context.entity1Id]
-            let limit = EventStore.Limit (fromIntegral (context.eventCount * 2))
+            let limit = EventStoreCore.Limit (fromIntegral (context.eventCount * 2))
 
             filteredEvents <-
               context.store.readAllEventsForwardFromFiltered readFromPosition limit entityFilter
                 |> Task.mapError toText
                 |> Task.andThen Stream.toArray
-                |> Task.map EventStore.collectAllEvents
+                |> Task.map EventStoreCore.collectAllEvents
 
             -- Should only contain events from entity1
             filteredEvents |> Task.forEach \event -> do
@@ -253,7 +253,7 @@ specWithCount newStore eventCount = do
 
       it "returns empty array when filtering by non-existent entity" \context -> do
         let startPosition = Event.StreamPosition 0
-        let limit = EventStore.Limit 100
+        let limit = EventStoreCore.Limit 100
         nonExistentEntityText <- Uuid.generate |> Task.map toText
         let nonExistentEntityName = Event.EntityName nonExistentEntityText
         let entityFilter = [nonExistentEntityName]
@@ -262,21 +262,21 @@ specWithCount newStore eventCount = do
           context.store.readAllEventsForwardFromFiltered startPosition limit entityFilter
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-            |> Task.map EventStore.collectAllEvents
+            |> Task.map EventStoreCore.collectAllEvents
 
         Array.length filteredEvents
           |> shouldBe 0
 
       it "respects limit when filtering by entity" \context -> do
         let startPosition = Event.StreamPosition 0
-        let smallLimit = EventStore.Limit 3 -- Small limit to test
+        let smallLimit = EventStoreCore.Limit 3 -- Small limit to test
         let entityFilter = [context.entity1Id, context.entity2Id]
 
         filteredEvents <-
           context.store.readAllEventsForwardFromFiltered startPosition smallLimit entityFilter
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-            |> Task.map EventStore.collectAllEvents
+            |> Task.map EventStoreCore.collectAllEvents
 
         -- Should return exactly 3 events (the limit)
         Array.length filteredEvents
@@ -289,7 +289,7 @@ specWithCount newStore eventCount = do
 
       it "maintains global order when filtering mixed entities" \context -> do
         let startPosition = Event.StreamPosition 0
-        let limit = EventStore.Limit (fromIntegral (context.eventCount * 2))
+        let limit = EventStoreCore.Limit (fromIntegral (context.eventCount * 2))
         let entityFilter = [context.entity1Id, context.entity2Id]
 
         -- Get all events without filtering for comparison
@@ -297,14 +297,14 @@ specWithCount newStore eventCount = do
           context.store.readAllEventsForwardFrom startPosition limit
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-            |> Task.map EventStore.collectAllEvents
+            |> Task.map EventStoreCore.collectAllEvents
 
         -- Get filtered events
         filteredEvents <-
           context.store.readAllEventsForwardFromFiltered startPosition limit entityFilter
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-            |> Task.map EventStore.collectAllEvents
+            |> Task.map EventStoreCore.collectAllEvents
 
         -- Filtered events should be exactly the same as all events (since we're filtering by both entities)
         filteredEvents |> shouldBe allEvents

@@ -20,7 +20,7 @@ import ReusableIntegration from '@components/learn/ReusableIntegration.astro';
 
 汎用コードは`src/MyShop`の外にある`src/Shipping/Booking.hs`に置きます。NeoHaskellのモジュールやプロバイダー用のユーティリティはインポートできますが、ショップのエンティティ、イベント、コマンドはインポートしません。そうしないと、次に使うアプリケーションが配送の手配にマグカップ店へ依存することになります。
 
-[Shipping.Bookingモジュールの全体](/examples/shipping-booking.hs)を出発点にして、アプリケーションから`Shipping.Booking qualified as Shipping`としてインポートします。このHTTP構成は認証なしで、制御下にあるローカルのプロバイダーに接続できます。デプロイ先のプロバイダーが必要とする認証を設定してください。
+[Shipping.Bookingモジュールの全体](/examples/shipping-booking.hs)を出発点にして、アプリケーションから`Shipping.Booking qualified as Booking`としてインポートします。このHTTP構成は認証なしで、制御下にあるローカルのプロバイダーに接続できます。デプロイ先のプロバイダーが必要とする認証を設定してください。
 
 以下の抜粋では、用意されている`Integration.Http`統合を使った小さなラッパーを説明します。完全なアプリケーションではなく、契約と対応付けの箇所を示します。`Request`と`Booking`は`Shipping.Booking`で定義する型です。
 
@@ -71,10 +71,10 @@ onError = Just (\_ ->
 
 ## 対応付けはMyShop側に置く
 
-ショップのイベントハンドラーは、受理された注文から`Shipping.Request`を構築し、結果の対応付けを渡します。この例では、`event`は新しい注文のペイロード、`request`はプロバイダー入力です。コールバックは、アプリケーションが選んだ配送IDを保ちます。
+ショップのイベントハンドラーは、受理された注文から`Booking.Request`を構築し、結果の対応付けを渡します。この例では、`event`は新しい注文のペイロード、`request`はプロバイダー入力です。コールバックは、アプリケーションが選んだ配送IDを保ちます。
 
 ```haskell
-Shipping.request providerUrl request \result ->
+Booking.request providerUrl request \result ->
   case result of
     Ok booking -> RecordShipmentBooking {
       entityId = event.shipmentId,

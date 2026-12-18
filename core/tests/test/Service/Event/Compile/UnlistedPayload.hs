@@ -4,7 +4,7 @@
 module Service.Event.Compile.UnlistedPayload where
 
 import Core
-import Service.Entity.Core qualified as Entity
+import Service.Entity.Core qualified as EntityCore
 import Uuid qualified
 
 
@@ -26,7 +26,7 @@ deriveEvent ''ProposalCreated
 type instance EntityOf ProposalCreated = Proposal
 
 
-instance Entity.Event ProposalCreated where
+instance EntityCore.Event ProposalCreated where
   getEventEntityIdImpl _ = Uuid.nil
 
 

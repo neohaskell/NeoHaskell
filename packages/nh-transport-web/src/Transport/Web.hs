@@ -64,7 +64,7 @@ import Service.Application.Transports (guardQueryByIdEndpoint, guardQueryEndpoin
 import Service.Application.Types (ApiInfo (..), defaultApiInfo)
 import Service.FileUpload.Core (InternalFileUploadConfig (..))
 import Service.FileUpload.Web (FileUploadSetup (..))
-import Service.FileUpload.Web qualified as FileUpload
+import Service.FileUpload.Web qualified as FileUploadWeb
 import Service.Query.Subscriber qualified as Subscriber
 import Service.Transport (Endpoints (..), QueryByIdEndpoint (..), Transport (..))
 import Service.Transport.Web (CorsConfig (..), TrustedProxyAddress, WebTransport (..), server, trustedProxyAddressFromText)
@@ -365,7 +365,7 @@ runWebTransport transport resources subscriber endpoints = do
         Just (setup :: FileUploadSetup) ->
           ready
             { fileUploadEnabled = Just Web.FileUploadEnabled
-                { Web.fileUploadRoutes = FileUpload.createRoutes setup
+                { Web.fileUploadRoutes = FileUploadWeb.createRoutes setup
                 , Web.maxRequestBodyBytes = setup.config.maxFileSizeBytes
                 }
             , maxBodySize = max ready.maxBodySize (fromIntegral setup.config.maxFileSizeBytes)

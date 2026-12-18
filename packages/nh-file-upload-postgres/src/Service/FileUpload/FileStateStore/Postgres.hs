@@ -61,6 +61,7 @@ import Hasql.Decoders qualified as Decoders
 import Hasql.Encoders qualified as Encoders
 import Hasql.Pool (Pool)
 import Hasql.Pool qualified as HasqlPool
+import Hasql.Session (Session)
 import Hasql.Session qualified as Session
 import Prelude qualified
 import Hasql.Statement (Statement (..))
@@ -140,7 +141,7 @@ new config = do
 --     blobStore.delete blobKey
 --     PostgresFileStore.deleteFileState pool fileRef
 -- @
-newWithCleanup :: PostgresEventStore -> Task Text (FileStateStore, HasqlPool.Pool)
+newWithCleanup :: PostgresEventStore -> Task Text (FileStateStore, Pool)
 newWithCleanup config = do
   -- Create connection pool
   pool <- createPool config
@@ -206,7 +207,7 @@ toEventStoreConfig backend =
 -- The FileUpload state-store pool shares the EventStore config's 'poolSize'
 -- field (ADR-0060): there is no independent FileUpload size knob — sizing the
 -- shared connection budget once keeps the aggregate B1ms budget coherent.
-createPool :: PostgresEventStore -> Task PostgresFileStoreError HasqlPool.Pool
+createPool :: PostgresEventStore -> Task PostgresFileStoreError Pool
 createPool cfg = do
   let size = cfg.poolSize
   if size <= 0
@@ -231,7 +232,7 @@ createPool cfg = do
 
 
 -- | Create the file_upload_state table if it doesn't exist.
-initializeTable :: HasqlPool.Pool -> Task PostgresFileStoreError ()
+initializeTable :: Pool -> Task PostgresFileStoreError ()
 initializeTable pool = do
   let session = createTableSession
   runPool pool session
@@ -242,7 +243,7 @@ initializeTable pool = do
 -- ==========================================================================
 
 -- | Get file state by FileRef
-getStateImpl :: HasqlPool.Pool -> FileRef -> Task Text (Maybe FileUploadState)
+getStateImpl :: Pool -> FileRef -> Task Text (Maybe FileUploadState)
 getStateImpl pool (FileRef fileRefText) = do
   let session = selectStateSession fileRefText
   result <- runPool pool session
@@ -256,7 +257,7 @@ getStateImpl pool (FileRef fileRefText) = do
 
 
 -- | Set file state (upsert)
-setStateImpl :: HasqlPool.Pool -> FileRef -> FileUploadState -> Task Text ()
+setStateImpl :: Pool -> FileRef -> FileUploadState -> Task Text ()
 setStateImpl pool (FileRef fileRefText) state = do
   let row = serializeState fileRefText state
   let session = upsertStateSession row
@@ -267,7 +268,7 @@ setStateImpl pool (FileRef fileRefText) state = do
 -- | Update state by applying an event atomically.
 -- Uses SELECT FOR UPDATE to prevent race conditions between concurrent updates.
 -- Returns an error if the existing row has corrupted state (rather than masking it).
-updateStateImpl :: HasqlPool.Pool -> FileRef -> FileUploadEvent -> Task Text ()
+updateStateImpl :: Pool -> FileRef -> FileUploadEvent -> Task Text ()
 updateStateImpl pool (FileRef fileRefText) event = do
   let session = updateStateAtomicSession fileRefText event
   result <- runPool pool session
@@ -278,7 +279,7 @@ updateStateImpl pool (FileRef fileRefText) event = do
 
 
 -- | Find an existing non-deleted file with matching owner and content hash.
-findByContentHashImpl :: HasqlPool.Pool -> OwnerHash -> ContentHash -> Task Text (Maybe FileRef)
+findByContentHashImpl :: Pool -> OwnerHash -> ContentHash -> Task Text (Maybe FileRef)
 findByContentHashImpl pool (OwnerHash ownerHashText) (ContentHash contentHashText) = do
   let session = findByContentHashSession ownerHashText contentHashText
   result <- runPool pool session
@@ -288,7 +289,7 @@ findByContentHashImpl pool (OwnerHash ownerHashText) (ContentHash contentHashTex
     Just fileRefText -> Task.yield (Just (FileRef fileRefText))
 
 
-reserveCreationImpl :: HasqlPool.Pool -> FileCreation -> Task Text FileCreation
+reserveCreationImpl :: Pool -> FileCreation -> Task Text FileCreation
 reserveCreationImpl pool candidate = do
   let session = reserveCreationSession candidate
   maybeCreation <- runPool pool session
@@ -298,7 +299,7 @@ reserveCreationImpl pool candidate = do
     Just creation -> Task.yield creation
 
 
-publishRetainedImpl :: HasqlPool.Pool -> FileCreation -> Task Text ()
+publishRetainedImpl :: Pool -> FileCreation -> Task Text ()
 publishRetainedImpl pool creation = do
   let session = publishRetainedSession creation
   result <- runPool pool session
@@ -326,7 +327,7 @@ publishRetainedImpl pool creation = do
 --   PostgresFileStore.deleteFileState pool fileRef
 -- @
 findExpiredPendingFiles ::
-  HasqlPool.Pool ->
+  Pool ->
   Int64 ->  -- Current epoch time
   Task Text [(FileRef, BlobKey)]
 findExpiredPendingFiles pool currentTime = do
@@ -341,7 +342,7 @@ findExpiredPendingFiles pool currentTime = do
 -- cleanup worker cannot erase the identity needed to prevent resurrection.
 --
 -- IMPORTANT: Use the pool from 'newWithCleanup'. Do NOT create pools per-call.
-deleteFileState :: HasqlPool.Pool -> FileRef -> Task Text ()
+deleteFileState :: Pool -> FileRef -> Task Text ()
 deleteFileState pool (FileRef fileRefText) = do
   let session = deleteStateSession fileRefText
   runPool pool session
@@ -555,7 +556,7 @@ unwrapContentHash (ContentHash t) = t
 -- ==========================================================================
 
 -- | Run a session on the pool
-runPool :: HasqlPool.Pool -> Session.Session a -> Task PostgresFileStoreError a
+runPool :: Pool -> Session a -> Task PostgresFileStoreError a
 runPool pool session = do
   result <- HasqlPool.use pool session
     |> Task.fromIO
@@ -566,7 +567,7 @@ runPool pool session = do
 
 
 -- | Create table if not exists
-createTableSession :: Session.Session ()
+createTableSession :: Session ()
 createTableSession =
   Session.sql
     [fmt|
@@ -620,7 +621,7 @@ createTableSession =
 
 
 -- | Select state by file_ref
-selectStateSession :: Text -> Session.Session (Maybe FileStateRow)
+selectStateSession :: Text -> Session (Maybe FileStateRow)
 selectStateSession fileRefText = do
   let sql =
         "SELECT file_ref, status, blob_key, owner_hash, filename, content_type, \
@@ -662,7 +663,7 @@ rowDecoder = do
 
 
 -- | Upsert state (INSERT ... ON CONFLICT UPDATE)
-upsertStateSession :: FileStateRow -> Session.Session ()
+upsertStateSession :: FileStateRow -> Session ()
 upsertStateSession row = do
   let sql =
         "INSERT INTO file_upload_state \
@@ -701,14 +702,14 @@ upsertStateSession row = do
 -- | Atomically update state by applying an event.
 -- Uses a transaction with SELECT FOR UPDATE to prevent race conditions.
 -- Returns an error if the existing row has corrupted/invalid state.
-updateStateAtomicSession :: Text -> FileUploadEvent -> Session.Session (Result Text ())
+updateStateAtomicSession :: Text -> FileUploadEvent -> Session (Result Text ())
 updateStateAtomicSession fileRefText event =
   catchError
     (updateStateAtomicTransaction fileRefText event)
     rollbackFailedUpdateStateTransaction
 
 
-updateStateAtomicTransaction :: Text -> FileUploadEvent -> Session.Session (Result Text ())
+updateStateAtomicTransaction :: Text -> FileUploadEvent -> Session (Result Text ())
 updateStateAtomicTransaction fileRefText event = do
   Session.sql "BEGIN"
   
@@ -741,7 +742,7 @@ updateStateAtomicTransaction fileRefText event = do
           pure (Ok ())
 
 
-rollbackFailedUpdateStateTransaction :: Session.SessionError -> Session.Session (Result Text ())
+rollbackFailedUpdateStateTransaction :: Session.SessionError -> Session (Result Text ())
 rollbackFailedUpdateStateTransaction sessionError = do
   Session.sql "ROLLBACK"
   throwError sessionError
@@ -750,7 +751,7 @@ rollbackFailedUpdateStateTransaction sessionError = do
 -- | Ensure a row exists for the given file_ref.
 -- Uses INSERT ... ON CONFLICT DO NOTHING to create an initial state row if missing.
 -- This allows SELECT FOR UPDATE to acquire a lock even for new file_refs.
-ensureRowExistsSession :: Text -> Session.Session ()
+ensureRowExistsSession :: Text -> Session ()
 ensureRowExistsSession fileRefText = do
   let initialRow = serializeState fileRefText Lifecycle.initialState
   let sql =
@@ -777,7 +778,7 @@ ensureRowExistsSession fileRefText = do
 
 
 -- | Select state with FOR UPDATE lock (for atomic updates)
-selectForUpdateSession :: Text -> Session.Session (Maybe FileStateRow)
+selectForUpdateSession :: Text -> Session (Maybe FileStateRow)
 selectForUpdateSession fileRefText = do
   let sql =
         "SELECT file_ref, status, blob_key, owner_hash, filename, content_type, \
@@ -790,7 +791,7 @@ selectForUpdateSession fileRefText = do
 
 
 -- | SQL session for content hash lookup.
-findByContentHashSession :: Text -> Text -> Session.Session (Maybe Text)
+findByContentHashSession :: Text -> Text -> Session (Maybe Text)
 findByContentHashSession ownerHashText contentHashText = do
   let sql =
         "SELECT file_ref FROM file_upload_state \
@@ -805,7 +806,7 @@ findByContentHashSession ownerHashText contentHashText = do
   Session.statement (ownerHashText, contentHashText) statement
 
 
-reserveCreationSession :: FileCreation -> Session.Session (Maybe FileCreation)
+reserveCreationSession :: FileCreation -> Session (Maybe FileCreation)
 reserveCreationSession candidate = do
   let insertSql =
         "INSERT INTO file_creation \
@@ -859,7 +860,7 @@ fileCreationDecoder = do
     }
 
 
-publishRetainedSession :: FileCreation -> Session.Session (Result Text ())
+publishRetainedSession :: FileCreation -> Session (Result Text ())
 publishRetainedSession creation = do
   let fileRefText = unwrapFileRef creation.fileRef
   let row = serializeState fileRefText (retainedState creation)
@@ -928,7 +929,7 @@ retainedFileFromCreation creation = Lifecycle.RetainedFile
 
 
 -- | Select expired pending files for cleanup
-selectExpiredPendingSession :: Int64 -> Session.Session [(FileRef, BlobKey)]
+selectExpiredPendingSession :: Int64 -> Session [(FileRef, BlobKey)]
 selectExpiredPendingSession currentTime = do
   let sql =
         "SELECT file_ref, blob_key FROM file_upload_state \
@@ -943,7 +944,7 @@ selectExpiredPendingSession currentTime = do
 
 
 -- | Delete a file state record
-deleteStateSession :: Text -> Session.Session ()
+deleteStateSession :: Text -> Session ()
 deleteStateSession fileRefText = do
   let sql =
         "DELETE FROM file_upload_state \

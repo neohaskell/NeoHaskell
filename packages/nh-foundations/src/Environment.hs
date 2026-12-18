@@ -38,7 +38,7 @@ module Environment (
 import Basics
 import Configuration.Dotenv qualified as Dotenv
 import Result qualified
-import System.Directory qualified as GhcDir
+import System.Directory qualified as GhcDirectory
 import System.Environment qualified
 import Task (Task)
 import Task qualified
@@ -100,6 +100,6 @@ loadEnvFile filePath = do
 loadEnvFileIfPresent :: Text -> Task Text ()
 loadEnvFileIfPresent filePath = do
   let path = Text.toLinkedList filePath
-  exists <- Task.fromIO (GhcDir.doesFileExist path)
+  exists <- Task.fromIO (GhcDirectory.doesFileExist path)
   Task.when exists do
     loadEnvFile filePath

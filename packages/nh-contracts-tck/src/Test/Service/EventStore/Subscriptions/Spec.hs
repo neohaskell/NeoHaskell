@@ -13,7 +13,7 @@ import Service.Event qualified as Event
 import Service.Event.EventMetadata (EventMetadata (..))
 import Service.Event.StreamId qualified as StreamId
 import Service.EventStore (EventStore (..))
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Stream qualified
 import Task qualified
 import Test
@@ -229,7 +229,7 @@ spec newStore = do
               Just event -> do
                 context.store.insert event |> Task.asResult
               Nothing -> do
-                Task.yield (Err (EventStore.StorageFailure "No test event"))
+                Task.yield (Err (EventStoreCore.StorageFailure "No test event"))
 
             -- Event store operation should succeed
             insertResult
@@ -244,12 +244,12 @@ spec newStore = do
                 context.entityName
                 context.streamId
                 (Event.StreamPosition 0)
-                (EventStore.Limit 1)
+                (EventStoreCore.Limit 1)
                 |> Task.mapError toText
                 |> Task.andThen Stream.toArray
 
             events
-              |> EventStore.collectStreamEvents
+              |> EventStoreCore.collectStreamEvents
               |> Array.length
               |> shouldBe 1
 
@@ -772,7 +772,7 @@ spec newStore = do
                   event.entityName
                   event.streamId
                   (Event.StreamPosition 0)
-                  (EventStore.Limit 100)
+                  (EventStoreCore.Limit 100)
                   |> Task.mapError toText
                   |> Task.andThen Stream.toArray
                   |> discard

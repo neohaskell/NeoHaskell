@@ -2,26 +2,27 @@ module Service.EventStore.Postgres.Sessions where
 
 import Array qualified
 import Bytes qualified
-import Contravariant.Extras qualified as Contravariant
+import Contravariant.Extras qualified as ContravariantExtras
 import Foundation.Prelude
-import Data.ByteString qualified as ByteString
+import Data.ByteString (ByteString)
 import Data.Functor.Contravariant ((>$<))
 import Data.Semigroup ((<>))
 import Data.Tuple (fst, snd)
-import Data.UUID qualified as UUID
+import Data.UUID (UUID)
 import Data.Vector (Vector)
 import Data.Vector qualified as Vector
 import Hasql.Connection qualified as HasqlConnection
 import Hasql.Decoders qualified as Decoders
 import Hasql.Encoders qualified as Encoders
+import Hasql.Pool (Pool)
 import Hasql.Pool qualified as HasqlPool
+import Hasql.Session (Session)
 import Hasql.Session qualified as Session
 import Hasql.Statement (Statement (..))
-import Hasql.Statement qualified as Hasql
 import Hasql.TH qualified as TH
 import Erasable.Cipher qualified as Cipher
 import Erasable.Internal (NewKey (..))
-import Erasable.Internal qualified as Erasable
+import Erasable.Internal qualified as ErasableInternal
 import Json qualified
 import Mappable qualified
 import Maybe qualified
@@ -39,7 +40,7 @@ import Var qualified
 
 
 data Connection
-  = Connection HasqlPool.Pool
+  = Connection Pool
   | MockConnection
 
 
@@ -76,7 +77,7 @@ postgresRecordToEvent ::
   Result Text (Event Json.Value)
 postgresRecordToEvent record = do
   let recordId = record.eventId
-  Erasable.validateStorageContext [fmt|event:#{Uuid.toText recordId}|] record.eventData
+  ErasableInternal.validateStorageContext [fmt|event:#{Uuid.toText recordId}|] record.eventData
   rawMetadata <- Json.decode record.metadata
   let metadata =
         rawMetadata
@@ -108,7 +109,7 @@ insertionRecordToEvent record = do
 run ::
   (Default result) =>
   Connection ->
-  Session.Session result ->
+  Session result ->
   Task HasqlPool.UsageError result
 run connection session = do
   case connection of
@@ -126,7 +127,7 @@ run connection session = do
 runConnection ::
   (Default result) =>
   HasqlConnection.Connection ->
-  Session.Session result ->
+  Session result ->
   Task Session.SessionError result
 runConnection connection session = do
   result <- Session.run session connection |> Task.fromIO |> Task.map Result.fromEither
@@ -139,7 +140,7 @@ runConnection connection session = do
 
 selectEventByGlobalPositionSession ::
   Int64 ->
-  Session.Session (Maybe PostgresEventRecord)
+  Session (Maybe PostgresEventRecord)
 selectEventByGlobalPositionSession globalPos = do
   let query :: Text = "SELECT EventId, GlobalPosition, LocalPosition, InlinedStreamId, Entity, EventData, Metadata FROM Events WHERE GlobalPosition = $1"
   let encoder = Encoders.param (Encoders.nonNullable Encoders.int8)
@@ -161,7 +162,7 @@ selectEventByGlobalPositionSession globalPos = do
 selectEventsForwardFromGlobalPositionSession ::
   Int64 ->
   Int64 ->
-  Session.Session (Array PostgresEventRecord)
+  Session (Array PostgresEventRecord)
 selectEventsForwardFromGlobalPositionSession cursor limit = do
   let query :: Text = "SELECT EventId, GlobalPosition, LocalPosition, InlinedStreamId, Entity, EventData, Metadata FROM Events WHERE GlobalPosition > $1 ORDER BY GlobalPosition ASC LIMIT $2"
   let encoder =
@@ -174,7 +175,7 @@ selectEventsForwardFromGlobalPositionSession cursor limit = do
   Session.statement (cursor, limit) statement
 
 
-createEventsTableSession :: Session.Session Unit
+createEventsTableSession :: Session Unit
 createEventsTableSession =
   Session.sql
     [fmt|
@@ -199,7 +200,7 @@ createEventsTableSession =
           |]
 
 
-dropEventsTableSession :: Session.Session Unit
+dropEventsTableSession :: Session Unit
 dropEventsTableSession =
   Session.sql
     [fmt|
@@ -207,7 +208,7 @@ dropEventsTableSession =
           |]
 
 
-createEventNotificationTriggerFunctionSession :: Session.Session Unit
+createEventNotificationTriggerFunctionSession :: Session Unit
 createEventNotificationTriggerFunctionSession =
   Session.sql
     [fmt|
@@ -239,7 +240,7 @@ createEventNotificationTriggerFunctionSession =
           |]
 
 
-createEventNotificationTriggerSession :: Session.Session Unit
+createEventNotificationTriggerSession :: Session Unit
 createEventNotificationTriggerSession =
   Session.sql
     [fmt|
@@ -258,9 +259,9 @@ createEventNotificationTriggerSession =
           |]
 
 
-selectExistingIdsSession :: Array Uuid -> Session.Session (Array Uuid)
+selectExistingIdsSession :: Array Uuid -> Session (Array Uuid)
 selectExistingIdsSession ids = do
-  let s :: Hasql.Statement (Vector UUID.UUID) (Vector UUID.UUID) =
+  let s :: Statement (Vector UUID) (Vector UUID) =
         [TH.vectorStatement|
     SELECT EventId :: uuid
     FROM Events
@@ -271,9 +272,9 @@ selectExistingIdsSession ids = do
     |> Mappable.map fromLegacyUuids
 
 
-selectExistingEventDataSession :: Array Uuid -> Session.Session (Array Json.Value)
+selectExistingEventDataSession :: Array Uuid -> Session (Array Json.Value)
 selectExistingEventDataSession ids = do
-  let statement :: Statement (Vector UUID.UUID) (Array Json.Value) =
+  let statement :: Statement (Vector UUID) (Array Json.Value) =
         Statement
           "SELECT EventData FROM Events WHERE EventId = ANY ($1 :: uuid[])"
           (Encoders.param (Encoders.nonNullable (Encoders.foldableArray (Encoders.nonNullable Encoders.uuid))))
@@ -283,14 +284,14 @@ selectExistingEventDataSession ids = do
   Session.statement (toLegacyUuids ids) statement
 
 
-toLegacyUuids :: Array Uuid -> Vector UUID.UUID
+toLegacyUuids :: Array Uuid -> Vector UUID
 toLegacyUuids ids =
   ids
     |> Array.map (Uuid.toLegacy)
     |> Array.unwrap
 
 
-fromLegacyUuids :: Vector UUID.UUID -> Array Uuid
+fromLegacyUuids :: Vector UUID -> Array Uuid
 fromLegacyUuids legacyIds =
   legacyIds
     |> Array.fromLegacy
@@ -300,9 +301,9 @@ fromLegacyUuids legacyIds =
 selectLatestEventInStream ::
   EntityName ->
   StreamId ->
-  Session.Session (Maybe (StreamPosition, StreamPosition))
+  Session (Maybe (StreamPosition, StreamPosition))
 selectLatestEventInStream (EntityName entityName) (StreamId streamIdText) = do
-  let s :: Hasql.Statement (Text, Text) (Maybe (Int64, Int64)) =
+  let s :: Statement (Text, Text) (Maybe (Int64, Int64)) =
         [TH.maybeStatement|
     SELECT GlobalPosition :: int8, LocalPosition :: int8
     FROM Events
@@ -318,9 +319,9 @@ selectLatestEventInStream (EntityName entityName) (StreamId streamIdText) = do
       )
 
 
-selectMaxGlobalPosition :: Session.Session (Maybe StreamPosition)
+selectMaxGlobalPosition :: Session (Maybe StreamPosition)
 selectMaxGlobalPosition = do
-  let s :: Hasql.Statement () (Maybe Int64) =
+  let s :: Statement () (Maybe Int64) =
         [TH.singletonStatement|
     SELECT MAX(GlobalPosition) :: int8?
     FROM Events
@@ -331,9 +332,9 @@ selectMaxGlobalPosition = do
 
 selectInsertedEvent ::
   Uuid ->
-  Session.Session (Maybe (StreamPosition, StreamPosition))
+  Session (Maybe (StreamPosition, StreamPosition))
 selectInsertedEvent eventId = do
-  let s :: Hasql.Statement UUID.UUID (Maybe (Int64, Int64)) =
+  let s :: Statement UUID (Maybe (Int64, Int64)) =
         [TH.maybeStatement|
     SELECT GlobalPosition :: int8, LocalPosition :: int8
     FROM Events
@@ -351,7 +352,7 @@ selectInsertedEvent eventId = do
 
 insertRecordsIntoStream ::
   Array EventInsertionRecord ->
-  Session.Session Unit
+  Session Unit
 insertRecordsIntoStream events = do
   let statement :: Statement (Vector EventInsertionRecord) Unit =
         Statement sql encoder decoder True
@@ -360,7 +361,7 @@ insertRecordsIntoStream events = do
           "INSERT INTO Events (EventId, LocalPosition, InlinedStreamId, Entity, EventData, Metadata) SELECT * FROM UNNEST ($1, $2, $3, $4, $5, $6)"
         encoder =
           extractFields
-            >$< Contravariant.contrazip6
+            >$< ContravariantExtras.contrazip6
               (Encoders.param (Encoders.nonNullable (Encoders.foldableArray (Encoders.nonNullable Encoders.uuid))))
               (Encoders.param (Encoders.nonNullable (Encoders.foldableArray (Encoders.nonNullable Encoders.int8))))
               (Encoders.param (Encoders.nonNullable (Encoders.foldableArray (Encoders.nonNullable Encoders.text))))
@@ -385,7 +386,7 @@ insertRecordsIntoStream events = do
 
 
 insertRecordsWithKeys ::
-  Text -> Array NewKey -> Array EventInsertionRecord -> Session.Session Unit
+  Text -> Array NewKey -> Array EventInsertionRecord -> Session Unit
 insertRecordsWithKeys applicationScope newKeys events = do
   let sql = [fmt|
     WITH inserted_keys AS (
@@ -402,7 +403,7 @@ insertRecordsWithKeys applicationScope newKeys events = do
   |]
   let eventEncoder =
         keyAndEventFields
-          >$< Contravariant.contrazip8
+          >$< ContravariantExtras.contrazip8
             (Encoders.param (Encoders.nonNullable (Encoders.foldableArray (Encoders.nonNullable Encoders.text))))
             (Encoders.param (Encoders.nonNullable (Encoders.foldableArray (Encoders.nonNullable Encoders.bytea))))
             (Encoders.param (Encoders.nonNullable (Encoders.foldableArray (Encoders.nonNullable Encoders.uuid))))
@@ -422,8 +423,8 @@ insertRecordsWithKeys applicationScope newKeys events = do
 keyAndEventFields ::
   (Array NewKey, Array EventInsertionRecord) ->
   ( Vector Text,
-    Vector ByteString.ByteString,
-    Vector UUID.UUID,
+    Vector ByteString,
+    Vector UUID,
     Vector Int64,
     Vector Text,
     Vector Text,
@@ -447,7 +448,7 @@ selectEventBatch ::
   Maybe RelativePosition ->
   Maybe ReadDirection ->
   Maybe (Array EntityName) ->
-  Task PostgresStoreError (Session.Session (Array (PostgresEventRecord)))
+  Task PostgresStoreError (Session (Array (PostgresEventRecord)))
 selectEventBatch positionRef relative readDirection entityNames = do
   let direction = toPostgresDirection relative readDirection
   let positionComparison = toPostgresGlobalPositionComparison readDirection
@@ -476,7 +477,7 @@ selectStreamEventBatch ::
   StreamId ->
   Maybe RelativePosition ->
   Maybe ReadDirection ->
-  Task PostgresStoreError (Session.Session (Array (PostgresEventRecord)))
+  Task PostgresStoreError (Session (Array (PostgresEventRecord)))
 selectStreamEventBatch positionRef (EntityName entityName) (StreamId streamIdText) relative readDirection = do
   let direction = toPostgresDirection relative readDirection
   position <- Var.get positionRef
@@ -512,9 +513,9 @@ truncateStreamSession ::
   EntityName ->
   StreamId ->
   StreamPosition ->
-  Session.Session Unit
+  Session Unit
 truncateStreamSession (EntityName entityName) (StreamId streamIdText) (StreamPosition truncateBefore) = do
-  let s :: Hasql.Statement (Text, Text, Int64) Unit =
+  let s :: Statement (Text, Text, Int64) Unit =
         [TH.resultlessStatement|
     DELETE FROM Events
     WHERE Entity = $1 :: text

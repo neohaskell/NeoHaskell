@@ -5,6 +5,7 @@ module Service.FileUpload.CreateSpec where
 import Array qualified
 import AsyncTask qualified
 import Bytes qualified
+import Control.Concurrent.MVar (MVar)
 import Control.Concurrent.MVar qualified as GhcMVar
 import Core
 import Directory qualified
@@ -178,8 +179,8 @@ spec = do
 
     it "recovers after cancellation between storing canonical bytes and publishing retained state" \_ -> do
       withCreateEnv \env -> do
-        stored <- Task.fromIO (GhcMVar.newEmptyMVar :: IO (GhcMVar.MVar ()))
-        releasePublication <- Task.fromIO (GhcMVar.newEmptyMVar :: IO (GhcMVar.MVar ()))
+        stored <- Task.fromIO (GhcMVar.newEmptyMVar :: IO (MVar ()))
+        releasePublication <- Task.fromIO (GhcMVar.newEmptyMVar :: IO (MVar ()))
         (recordingStore, reservedCreation) <- recordReservation env.setup.stateStore
         let originalBlobStore = env.setup.blobStore
         let blockedBlobStore =
@@ -323,9 +324,9 @@ data CreateEnv = CreateEnv
   }
 
 
-recordReservation :: FileStateStore -> Task Text (FileStateStore, GhcMVar.MVar FileCreation)
+recordReservation :: FileStateStore -> Task Text (FileStateStore, MVar FileCreation)
 recordReservation original = do
-  canonicalCreation <- Task.fromIO (GhcMVar.newEmptyMVar :: IO (GhcMVar.MVar FileCreation))
+  canonicalCreation <- Task.fromIO (GhcMVar.newEmptyMVar :: IO (MVar FileCreation))
   let stateStore =
         original
           { reserveCreation = \candidate -> do
@@ -354,11 +355,11 @@ withCreateEnv action = Directory.withTemporaryFolder toText \tempDir -> do
   action env
 
 
-request :: Text -> Text -> Text -> Bytes.Bytes -> CreateFileRequest
+request :: Text -> Text -> Text -> Bytes -> CreateFileRequest
 request ownerText key fileName content = requestWithContentType ownerText key fileName "application/pdf" content
 
 
-requestWithContentType :: Text -> Text -> Text -> Text -> Bytes.Bytes -> CreateFileRequest
+requestWithContentType :: Text -> Text -> Text -> Text -> Bytes -> CreateFileRequest
 requestWithContentType ownerText key fileName typeText content =
   CreateFileRequest
     { owner = ownerText,
@@ -373,7 +374,7 @@ createFile :: FileUploadSetup -> CreateFileRequest -> Task Text FileRef
 createFile setup requestValue = Create.create setup requestValue |> Task.mapError toText
 
 
-reservedCreation :: Text -> Text -> Bytes.Bytes -> FileCreation
+reservedCreation :: Text -> Text -> Bytes -> FileCreation
 reservedCreation ownerText key content =
   FileCreation
     { ownerHash = OwnerHash ownerText,

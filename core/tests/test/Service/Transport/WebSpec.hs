@@ -6,13 +6,14 @@ import Auth.Middleware (extractToken)
 import Bytes qualified
 import ConcurrentVar qualified
 import Core
-import Data.ByteString qualified as GhcBS
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
 import Data.Text.Encoding qualified as GhcTextEncoding
 import Data.Word qualified as GhcWord
 import Json qualified
 import LinkedList qualified
 import Map qualified
-import Network.HTTP.Types.Header qualified as HTTP
+import Network.HTTP.Types.Header qualified as Header
 import Network.HTTP.Types.Method qualified as HTTPMethod
 import Network.HTTP.Types.Status qualified as HTTPStatus
 import Network.Socket qualified as Socket
@@ -22,7 +23,7 @@ import Network.Wai.Test qualified as WaiTest
 import Result qualified
 import Service.Application.Transports qualified as Transports
 import Service.AccessControl (AccessError (..))
-import Service.AccessControl qualified as Auth
+import Service.AccessControl qualified as AccessControl
 import Service.Auth (RequestContext (..), RequestOrigin (..))
 import Service.Query.Core qualified
 import Service.Query.Endpoint qualified as Endpoint
@@ -37,7 +38,7 @@ import Service.Response qualified as Response
 import Set qualified as Set
 import Task qualified
 import Test
-import Test.Auth.Jwt.Core qualified as Jwt
+import Test.Auth.Jwt.Core qualified as JwtCore
 import Text qualified
 import ToText qualified
 import Uuid qualified
@@ -185,7 +186,7 @@ spec = do
       let request =
             originRequest
               [ ("X-Forwarded-For", headerValue "198.51.100.10, 192.0.2.50, 127.0.0.2")
-              , (HTTP.hUserAgent, headerValue "origin-test-agent")
+              , (Header.hUserAgent, headerValue "origin-test-agent")
               ]
       intermediateContext <- runOriginProbe transport intermediateRequest
       requestContext <- runOriginProbe transport request
@@ -206,7 +207,7 @@ spec = do
       let request =
             ( originRequest
                 [ ("X-Forwarded-For", headerValue "198.51.100.10")
-                , (HTTP.hUserAgent, headerValue "independent-user-agent")
+                , (Header.hUserAgent, headerValue "independent-user-agent")
                 ]
             )
               { Wai.remoteHost = socketAddress (192, 0, 2, 9)
@@ -223,11 +224,11 @@ spec = do
             originRequest
               [ ("X-Forwarded-For", headerValue "198.51.100.10")
               , ("X-Forwarded-For", headerValue "198.51.100.11")
-              , (HTTP.hUserAgent, headerValue "first-agent")
-              , (HTTP.hUserAgent, headerValue "second-agent")
+              , (Header.hUserAgent, headerValue "first-agent")
+              , (Header.hUserAgent, headerValue "second-agent")
               ]
       let oversizedRequest =
-            originRequest [("X-Forwarded-For", GhcBS.replicate 4097 120)]
+            originRequest [("X-Forwarded-For", ByteString.replicate 4097 120)]
       malformedContext <- runOriginProbe transport malformedRequest
       duplicateContext <- runOriginProbe transport duplicateRequest
       oversizedContext <- runOriginProbe transport oversizedRequest
@@ -238,14 +239,14 @@ spec = do
     it "falls back to the socket peer for non-UTF-8 forwarding input" \_ -> do
       trustedProxy <- trustedProxyAddressForTest "127.0.0.1"
       let transport = Web.server {Web.trustedProxyAddresses = Set.singleton trustedProxy}
-      let forwardedHeader = GhcBS.append (headerValue "198.51.100.10, ") invalidUtf8HeaderValue
+      let forwardedHeader = ByteString.append (headerValue "198.51.100.10, ") invalidUtf8HeaderValue
       let request = originRequest [("X-Forwarded-For", forwardedHeader)]
       requestContext <- runOriginProbe transport request
       requestContext.origin
         |> shouldBe (Just RequestOrigin {clientAddress = Just "127.0.0.1", userAgent = Nothing})
 
     it "omits a non-UTF-8 User-Agent without failing the command" \_ -> do
-      let request = originRequest [(HTTP.hUserAgent, invalidUtf8HeaderValue)]
+      let request = originRequest [(Header.hUserAgent, invalidUtf8HeaderValue)]
       requestContext <- runOriginProbe Web.server request
       requestContext.origin
         |> shouldBe (Just RequestOrigin {clientAddress = Just "127.0.0.1", userAgent = Nothing})
@@ -278,7 +279,7 @@ spec = do
               }
       response <- runWebRequest (webEndpoints "WebQueryByIdFixture" handler) request
       HTTPStatus.statusCode response.simpleStatus |> shouldBe 200
-      case response.simpleHeaders |> LinkedList.find (\(name, _) -> name == HTTP.hContentType) of
+      case response.simpleHeaders |> LinkedList.find (\(name, _) -> name == Header.hContentType) of
         Just (_, contentType) -> contentType |> Bytes.fromLegacy |> Text.fromBytes |> shouldBe "application/json"
         Nothing -> fail "Expected the keyed response to set its content type"
       case Json.decodeText @WebQueryByIdFixture (responseBodyText response) of
@@ -306,10 +307,10 @@ spec = do
       responseBodyText missing |> shouldBe "{\"error\":\"Query object not found\"}"
 
     it "preserves configured JWT claims for query object authorization" \_ -> do
-      keys <- Jwt.testKeys
-      manager <- Jwt.createTestManager keys
-      ownerToken <- Jwt.signTokenWithSub keys "user-1"
-      otherToken <- Jwt.signTokenWithSub keys "user-2"
+      keys <- JwtCore.testKeys
+      manager <- JwtCore.createTestManager keys
+      ownerToken <- JwtCore.signTokenWithSub keys "user-1"
+      otherToken <- JwtCore.signTokenWithSub keys "user-2"
       store <- InMemoryStore.new @WebQueryByIdFixture |> Task.mapError toText
       ownedId <- Uuid.generate
       publicId <- Uuid.generate
@@ -325,17 +326,17 @@ spec = do
                 store.get queryId
             }
       let handler userClaims queryId = Endpoint.createQueryByIdEndpoint @WebQueryByIdFixture keyedStore userClaims queryId
-      let authEnabled = Web.AuthEnabled {jwksManager = manager, authConfig = Jwt.testConfig}
+      let authEnabled = Web.AuthEnabled {jwksManager = manager, authConfig = JwtCore.testConfig}
       let endpoints = (webEndpoints "WebQueryByIdFixture" handler)
             { Transport.transport = Web.server {Web.authEnabled = Just authEnabled}
             }
-      let requestFor :: Uuid.Uuid -> Maybe Text -> Wai.Request
+      let requestFor :: Uuid -> Maybe Text -> Wai.Request
           requestFor queryId maybeToken =
             case maybeToken of
               Nothing -> queryByIdRequest "GET" "WebQueryByIdFixture" (Uuid.toText queryId)
               Just token -> (queryByIdRequest "GET" "WebQueryByIdFixture" (Uuid.toText queryId))
                 { Wai.requestHeaders =
-                    [ (HTTP.hAuthorization, [fmt|Bearer #{token}|] |> Text.toBytes |> Bytes.unwrap)
+                    [ (Header.hAuthorization, [fmt|Bearer #{token}|] |> Text.toBytes |> Bytes.unwrap)
                     ]
                 }
       ownerResponse <- runWebRequest endpoints (requestFor ownedId (Just ownerToken))
@@ -355,7 +356,7 @@ spec = do
         Ok decoded -> decoded.webQueryValue |> shouldBe "public"
         Err _ -> fail "Expected configured auth to permit an anonymous public query object"
       lookupIdsBeforeInvalidToken <- lookupIds |> ConcurrentVar.peek
-      let invalidTokenRequest = requestFor ownedId (Just Jwt.makeMalformedToken)
+      let invalidTokenRequest = requestFor ownedId (Just JwtCore.makeMalformedToken)
       invalidTokenResponse <- runWebRequest endpoints invalidTokenRequest
       HTTPStatus.statusCode invalidTokenResponse.simpleStatus |> shouldBe 401
       lookupIdsAfterInvalidToken <- lookupIds |> ConcurrentVar.peek
@@ -424,7 +425,7 @@ spec = do
       let decodeFailureStore = baseStore
             { get = \_ -> Task.throw (Service.QueryObjectStore.Core.SerializationError "private decode detail")
             }
-      let renderFailure _value = Task.throw (Auth.StorageError "private renderer detail")
+      let renderFailure _value = Task.throw (AccessControl.StorageError "private renderer detail")
       let storageHandler userClaims requestedId = Endpoint.createQueryByIdEndpoint @WebQueryByIdFixture storageFailureStore userClaims requestedId
       let decodeHandler userClaims requestedId = Endpoint.createQueryByIdEndpoint @WebQueryByIdFixture decodeFailureStore userClaims requestedId
       let renderHandler userClaims requestedId = Endpoint.createQueryByIdEndpointWithProtection renderFailure baseStore userClaims requestedId
@@ -483,7 +484,7 @@ spec = do
 
         -- Verify: Should get Unauthenticated error (maps to HTTP 401)
         case result of
-          Err (Auth.AuthorizationError Unauthenticated) -> pass
+          Err (AccessControl.AuthorizationError Unauthenticated) -> pass
           Err other -> fail [fmt|Expected Unauthenticated, got: #{ToText.toText other}|]
           Ok _ -> fail "Expected 401 Unauthenticated error, but query succeeded"
 
@@ -499,7 +500,7 @@ spec = do
         result <- Endpoint.createQueryEndpoint @ProtectedQuery store Nothing Nothing defaultPageRequest |> Task.asResult
 
         case result of
-          Err (Auth.AuthorizationError Unauthenticated) -> pass
+          Err (AccessControl.AuthorizationError Unauthenticated) -> pass
           _ -> fail "Expected Unauthenticated when no user claims provided"
 
     describe "403 Forbidden responses" do
@@ -516,7 +517,7 @@ spec = do
 
         -- Verify: Should get InsufficientPermissions error (maps to HTTP 403)
         case result of
-          Err (Auth.AuthorizationError (InsufficientPermissions perms)) -> do
+          Err (AccessControl.AuthorizationError (InsufficientPermissions perms)) -> do
             perms |> shouldBe ["admin:read"]
           Err other -> fail [fmt|Expected InsufficientPermissions, got: #{ToText.toText other}|]
           Ok _ -> fail "Expected 403 InsufficientPermissions error, but query succeeded"
@@ -536,7 +537,7 @@ spec = do
         -- The error contains permissions for logging, but the HTTP layer
         -- (WebTransport) returns "Insufficient permissions" without specifics
         case result of
-          Err (Auth.AuthorizationError (InsufficientPermissions _)) -> pass
+          Err (AccessControl.AuthorizationError (InsufficientPermissions _)) -> pass
           _ -> fail "Expected InsufficientPermissions error"
 
     describe "malformed auth headers" do
@@ -670,7 +671,7 @@ mockRequestWithAuth :: Text -> Wai.Request
 mockRequestWithAuth authHeader =
   Wai.defaultRequest
     { WaiInternal.requestHeaders =
-        [(HTTP.hAuthorization, GhcTextEncoding.encodeUtf8 authHeader)]
+        [(Header.hAuthorization, GhcTextEncoding.encodeUtf8 authHeader)]
     }
 
 
@@ -681,21 +682,21 @@ errorToText err = case err of
   SerializationError msg -> msg
 
 
-trustedProxyAddressForTest :: Text -> Task.Task Text Web.TrustedProxyAddress
+trustedProxyAddressForTest :: Text -> Task Text Web.TrustedProxyAddress
 trustedProxyAddressForTest addressText =
   case Web.trustedProxyAddressFromText addressText of
     Result.Ok address -> Task.yield address
     Result.Err errorMessage -> Task.throw errorMessage
 
 
-forwardedChainForTest :: Int -> GhcBS.ByteString -> GhcBS.ByteString
+forwardedChainForTest :: Int -> ByteString -> ByteString
 forwardedChainForTest remainingHops address =
   if remainingHops == 0
     then address
-    else GhcBS.append address (GhcBS.append ", " (forwardedChainForTest (remainingHops - 1) address))
+    else ByteString.append address (ByteString.append ", " (forwardedChainForTest (remainingHops - 1) address))
 
 
-runOriginProbe :: Web.WebTransport -> Wai.Request -> Task.Task Text RequestContext
+runOriginProbe :: Web.WebTransport -> Wai.Request -> Task Text RequestContext
 runOriginProbe webTransport request = do
   observedContext <- Var.new Nothing
   let application = originProbeApplication webTransport observedContext
@@ -706,7 +707,7 @@ runOriginProbe webTransport request = do
     Just requestContext -> Task.yield requestContext
 
 
-originProbeApplication :: Web.WebTransport -> Var.Var (Maybe RequestContext) -> Wai.Application
+originProbeApplication :: Web.WebTransport -> Var (Maybe RequestContext) -> Wai.Application
 originProbeApplication webTransport observedContext request respond = do
   let endpoints =
         Transport.Endpoints
@@ -722,7 +723,7 @@ originProbeApplication webTransport observedContext request respond = do
     |> Task.runOrPanic
 
 
-originProbeHandler :: Var.Var (Maybe RequestContext) -> EndpointHandler
+originProbeHandler :: Var (Maybe RequestContext) -> EndpointHandler
 originProbeHandler observedContext requestContext _body respond = do
   Var.set (Just requestContext) observedContext
   let commandResponse = Response.Accepted {entityId = "origin-probe"}
@@ -730,7 +731,7 @@ originProbeHandler observedContext requestContext _body respond = do
   respond (commandResponse, responseBody)
 
 
-originRequest :: [(HTTP.HeaderName, GhcBS.ByteString)] -> Wai.Request
+originRequest :: [(Header.HeaderName, ByteString)] -> Wai.Request
 originRequest headers =
   Wai.defaultRequest
     { Wai.requestMethod = HTTPMethod.methodPost
@@ -745,9 +746,9 @@ socketAddress :: (GhcWord.Word8, GhcWord.Word8, GhcWord.Word8, GhcWord.Word8) ->
 socketAddress octets = Socket.SockAddrInet 12345 (Socket.tupleToHostAddress octets)
 
 
-headerValue :: Text -> GhcBS.ByteString
+headerValue :: Text -> ByteString
 headerValue headerText = headerText |> Text.toBytes |> Bytes.unwrap
 
 
-invalidUtf8HeaderValue :: GhcBS.ByteString
-invalidUtf8HeaderValue = GhcBS.pack [255]
+invalidUtf8HeaderValue :: ByteString
+invalidUtf8HeaderValue = ByteString.pack [255]

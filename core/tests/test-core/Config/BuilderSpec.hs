@@ -6,7 +6,7 @@ import Config.Builder (cliLong, cliShort, defaultsTo, doc, envPrefix, envVar, fi
 import Config.Core (FieldDef (..), FieldModifier (..))
 import Core
 import Data.Maybe qualified as GhcMaybe
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as Syntax
 import LinkedList qualified
 import Test
 
@@ -41,7 +41,7 @@ spec = do
         let fd = field @Int "port"
         -- The fieldType should be a TH.ConT with the type name
         case fd.fieldType of
-          TH.ConT _ -> True |> shouldBe True
+          Syntax.ConT _ -> True |> shouldBe True
           _ -> fail "Expected TH.ConT"
 
     describe "doc" do

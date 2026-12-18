@@ -2,7 +2,7 @@ module Service.Entity.TH.NoShowFixture where
 
 import Core
 import Json qualified
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as Syntax
 import Uuid qualified
 
 -- An entity field can be serializable without being printable.
@@ -30,7 +30,7 @@ getEventEntityId _ = Uuid.nil
 deriveEntity ''QuietEntity ''QuietEvent
 
 $(do
-    instances <- TH.reifyInstances ''Show [TH.ConT ''QuietEntity]
+    instances <- Syntax.reifyInstances ''Show [Syntax.ConT ''QuietEntity]
     case instances of
       [] -> [d| hasEntityShow :: Bool; hasEntityShow = False |]
       _ : _ -> [d| hasEntityShow :: Bool; hasEntityShow = True |])

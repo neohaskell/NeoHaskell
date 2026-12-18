@@ -20,7 +20,7 @@ import ReusableIntegration from '@components/learn/ReusableIntegration.astro';
 
 将通用代码放在 `src/Shipping/Booking.hs` 中，也就是 `src/MyShop` 之外。它可以导入 NeoHaskell 模块和提供方工具，但不应导入商店的实体、事件或命令。否则，其他应用就必须依赖马克杯商店才能预订配送。
 
-以[完整的 Shipping.Booking 模块](/examples/shipping-booking.hs)为起点，并在应用中将它导入为 `Shipping.Booking qualified as Shipping`。其中的 HTTP 配置不使用身份验证，因此可以连接到受控的本地提供方服务；部署时请配置你的提供方所要求的身份验证。
+以[完整的 Shipping.Booking 模块](/examples/shipping-booking.hs)为起点，并在应用中将它导入为 `Shipping.Booking qualified as Booking`。其中的 HTTP 配置不使用身份验证，因此可以连接到受控的本地提供方服务；部署时请配置你的提供方所要求的身份验证。
 
 以下代码片段展示了围绕提供的 `Integration.Http` 集成构建的小型封装，说明其中的契约和映射位置，并非完整应用。`Request` 和 `Booking` 是我们在 `Shipping.Booking` 中定义的类型：
 
@@ -71,10 +71,10 @@ onError = Just (\_ ->
 
 ## 映射留在 MyShop 中
 
-商店的事件处理器根据已接受的订单构造 `Shipping.Request`，并提供结果映射。在这个改写后的片段中，`event` 是新订单的载荷，`request` 是提供方输入，而回调会保留应用选定的配送标识：
+商店的事件处理器根据已接受的订单构造 `Booking.Request`，并提供结果映射。在这个改写后的片段中，`event` 是新订单的载荷，`request` 是提供方输入，而回调会保留应用选定的配送标识：
 
 ```haskell
-Shipping.request providerUrl request \result ->
+Booking.request providerUrl request \result ->
   case result of
     Ok booking -> RecordShipmentBooking {
       entityId = event.shipmentId,

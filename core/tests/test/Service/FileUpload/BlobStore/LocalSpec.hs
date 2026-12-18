@@ -13,14 +13,14 @@ import Service.FileUpload.BlobStore.Local (LocalBlobStoreConfig (..), createBlob
 import Service.FileUpload.Core (BlobKey (..))
 import Task qualified
 import Test
-import Test.Service.FileUpload.BlobStore qualified as Conformance
+import Test.Service.FileUpload.BlobStore qualified as TestBlobStore
 import Text qualified
 import Uuid qualified
 
 
 spec :: Spec Unit
 spec = do
-  Conformance.spec withTempBlobStore
+  TestBlobStore.spec withTempBlobStore
   describe "Service.FileUpload.BlobStore.Local" do
     -- ==========================================================================
     -- Basic Operations

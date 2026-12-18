@@ -3,7 +3,7 @@
 module Service.Transport.Web.AcronymRoutingSpec where
 
 import Core
-import Data.ByteString.Lazy qualified as GhcLBS
+import Data.ByteString.Lazy qualified as ByteStringLazy
 import Decider qualified
 import Bytes qualified
 import Json qualified
@@ -20,12 +20,12 @@ import Service.Auth qualified as Auth
 import Service.Response (CommandResponse (Unauthorized))
 import Service.Command.Core (TransportsOf)
 import Service.CommandExecutor.TH (command)
-import Service.EntityFetcher.Core qualified as EntityFetcher
+import Service.EntityFetcher.Core qualified as EntityFetcherCore
 import Service.Event.EntityName (EntityName (..))
 import Service.Event.StreamId qualified as StreamId
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.EventStore.InMemory qualified as InMemory
-import Service.ServiceDefinition.Core qualified as ServiceDefinition
+import Service.ServiceDefinition.Core qualified as ServiceDefinitionCore
 import Service.Transport qualified as Transport
 import Service.Transport.Internal (InternalTransport)
 import Service.Transport.Mcp (McpTransport (..))
@@ -68,8 +68,8 @@ spec = do
       eventStore <- InMemory.new |> Task.mapError toText
       let runner = Service.new |> Service.command @WebDecodeProbeCOMMAND |> Service.toServiceRunner
       let transports = Map.fromArray
-            [ ("WebTransport", ServiceDefinition.TransportValue Web.server)
-            , ("McpTransport", ServiceDefinition.TransportValue McpTransport {serverName = "test", serverVersion = "1.0"})
+            [ ("WebTransport", ServiceDefinitionCore.TransportValue Web.server)
+            , ("McpTransport", ServiceDefinitionCore.TransportValue McpTransport {serverName = "test", serverVersion = "1.0"})
             ]
       (handlers, schemas, _) <- runner.getEndpointsByTransport eventStore transports
       let webHandlers = handlers |> Map.get "WebTransport" |> Maybe.withDefault Map.empty
@@ -94,25 +94,25 @@ spec = do
       let payload = Json.encodeText WebDecodeProbeCOMMAND {probeId}
             |> Text.toBytes
             |> Bytes.unwrap
-            |> GhcLBS.fromStrict
+            |> ByteStringLazy.fromStrict
       response <- WaiTest.runSession (WaiTest.srequest (WaiTest.SRequest request payload)) app |> Task.fromIO
       let statusCode = response.simpleStatus |> HTTPStatus.statusCode
       Task.unless (statusCode == 200) do
-        let responseBody = response.simpleBody |> GhcLBS.toStrict |> Bytes.fromLegacy |> Text.fromBytes
+        let responseBody = response.simpleBody |> ByteStringLazy.toStrict |> Bytes.fromLegacy |> Text.fromBytes
         fail [fmt|Expected HTTP 200, got #{statusCode}: #{responseBody}|]
-      let typedEventStore = eventStore |> EventStore.castEventStore @WebDecodeProbeEvent
-      fetcher <- EntityFetcher.new typedEventStore (initialStateImpl @WebDecodeProbeEntity) (updateImpl @WebDecodeProbeEntity) |> Task.mapError toText
+      let typedEventStore = eventStore |> EventStoreCore.castEventStore @WebDecodeProbeEvent
+      fetcher <- EntityFetcherCore.new typedEventStore (initialStateImpl @WebDecodeProbeEntity) (updateImpl @WebDecodeProbeEntity) |> Task.mapError toText
       found <- fetcher.fetch (EntityName "WebDecodeProbeEntity") (StreamId.toStreamId probeId) |> Task.mapError toText
       case found of
-        EntityFetcher.EntityNotFound -> fail "Expected the Web command to create the probe"
-        EntityFetcher.EntityFound probe -> probe.state.probeExists |> shouldBe True
+        EntityFetcherCore.EntityNotFound -> fail "Expected the Web command to create the probe"
+        EntityFetcherCore.EntityFound probe -> probe.state.probeExists |> shouldBe True
 
     it "uses the URL key only for Web and keeps the canonical MCP name" \_ -> do
       eventStore <- InMemory.new |> Task.mapError toText
       let runner = Service.new |> Service.command @WebDecodeProbeCOMMAND |> Service.toServiceRunner
       let transports = Map.fromArray
-            [ ("WebTransport", ServiceDefinition.TransportValue Web.server)
-            , ("McpTransport", ServiceDefinition.TransportValue McpTransport {serverName = "test", serverVersion = "1.0"})
+            [ ("WebTransport", ServiceDefinitionCore.TransportValue Web.server)
+            , ("McpTransport", ServiceDefinitionCore.TransportValue McpTransport {serverName = "test", serverVersion = "1.0"})
             ]
       (handlers, schemas, dispatch) <- runner.getEndpointsByTransport eventStore transports
       let webHandlers = handlers |> Map.get "WebTransport"
@@ -128,8 +128,8 @@ spec = do
       eventStore <- InMemory.new |> Task.mapError toText
       let runner = Service.new |> Service.command @WebDecodeProbeCOMMAND |> Service.toServiceRunner
       let adapters = Map.fromArray
-            [ ("WebTransport", ServiceDefinition.TransportValue Web.server)
-            , ("McpTransport", ServiceDefinition.TransportValue McpTransport {serverName = "test", serverVersion = "1.0"})
+            [ ("WebTransport", ServiceDefinitionCore.TransportValue Web.server)
+            , ("McpTransport", ServiceDefinitionCore.TransportValue McpTransport {serverName = "test", serverVersion = "1.0"})
             ]
       (handlers, _, dispatch) <- runner.getEndpointsByTransport eventStore adapters
       let web = handlers |> Map.get "WebTransport" |> Maybe.andThen (Map.get "web-decode-probe-command")
@@ -146,7 +146,7 @@ spec = do
     it "rejects an explicitly selected missing adapter with a startup error" \_ -> do
       eventStore <- InMemory.new |> Task.mapError toText
       let runner = Service.new |> Service.command @WebDecodeProbeCOMMAND |> Service.toServiceRunner
-      let adapters = Map.fromArray [("WebTransport", ServiceDefinition.TransportValue Web.server)]
+      let adapters = Map.fromArray [("WebTransport", ServiceDefinitionCore.TransportValue Web.server)]
       result <- runner.getEndpointsByTransport eventStore adapters |> Task.asResult
       case result of
         Err message -> message |> shouldSatisfy (Text.contains "Command WebDecodeProbeCOMMAND selects unregistered transport McpTransport")
@@ -160,8 +160,8 @@ spec = do
               |> Service.command @WebDecodeProbeCOMMAND
               |> Service.toServiceRunner
       let transports = Map.fromArray
-            [ ("WebTransport", ServiceDefinition.TransportValue Web.server)
-            , ("McpTransport", ServiceDefinition.TransportValue McpTransport {serverName = "test", serverVersion = "1.0"})
+            [ ("WebTransport", ServiceDefinitionCore.TransportValue Web.server)
+            , ("McpTransport", ServiceDefinitionCore.TransportValue McpTransport {serverName = "test", serverVersion = "1.0"})
             ]
       result <- Task.asResultSafe do
         (handlers, _, _) <- runner.getEndpointsByTransport eventStore transports

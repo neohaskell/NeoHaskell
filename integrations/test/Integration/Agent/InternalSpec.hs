@@ -12,7 +12,7 @@ import Integration.Agent.Types (CommandTool (..), Config (..), Request (..), def
 import Integration.Http.Response (Response (..))
 import Integration.OpenRouter.Message qualified as Message
 import Integration.OpenRouter.Response (Choice (..), Response (..), ToolCall (..), ToolCallFunction (..))
-import Integration.OpenRouter.Response qualified as OpenRouter
+import Integration.OpenRouter.Response qualified as OpenRouterResponse
 import Json qualified
 import Maybe (Maybe (..))
 import Redacted qualified
@@ -34,15 +34,15 @@ makeHttpResponse statusCode body =
 
 
 -- | Build a minimal valid OpenRouter Response with one tool call.
-makeResponseWithToolCall :: Text -> Text -> OpenRouter.Response
+makeResponseWithToolCall :: Text -> Text -> OpenRouterResponse.Response
 makeResponseWithToolCall toolName argsText =
-  OpenRouter.Response
+  OpenRouterResponse.Response
     { id = "gen-test"
     , model = "test-model"
     , choices = Array.fromLinkedList
         [ Choice
             { message = Message.assistant ""
-            , finishReason = OpenRouter.Stop
+            , finishReason = OpenRouterResponse.Stop
             , index = 0
             , toolCalls = Array.fromLinkedList
                 [ ToolCall
@@ -60,15 +60,15 @@ makeResponseWithToolCall toolName argsText =
 
 
 -- | Build a minimal valid OpenRouter Response with no tool calls.
-makeResponseNoToolCalls :: OpenRouter.Response
+makeResponseNoToolCalls :: OpenRouterResponse.Response
 makeResponseNoToolCalls =
-  OpenRouter.Response
+  OpenRouterResponse.Response
     { id = "gen-test"
     , model = "test-model"
     , choices = Array.fromLinkedList
         [ Choice
             { message = Message.assistant "No tool"
-            , finishReason = OpenRouter.Stop
+            , finishReason = OpenRouterResponse.Stop
             , index = 0
             , toolCalls = Array.empty
             }
@@ -121,7 +121,7 @@ spec = do
 
     describe "parseFirstToolCall" do
       it "no choices returns error: No choices in OpenRouter response" do
-        let response = OpenRouter.Response
+        let response = OpenRouterResponse.Response
               { id = "gen-1"
               , model = "m"
               , choices = Array.empty
@@ -150,19 +150,19 @@ spec = do
           Err err -> expectationFailure (Text.toLinkedList [fmt|Expected Ok, got Err: #{err}|])
 
       it "ignores later choices - uses only first choice" do
-        let response = OpenRouter.Response
+        let response = OpenRouterResponse.Response
               { id = "gen-1"
               , model = "m"
               , choices = Array.fromLinkedList
                   [ Choice
                       { message = Message.assistant ""
-                      , finishReason = OpenRouter.Stop
+                      , finishReason = OpenRouterResponse.Stop
                       , index = 0
                       , toolCalls = Array.empty  -- first choice has no tool calls
                       }
                   , Choice
                       { message = Message.assistant ""
-                      , finishReason = OpenRouter.Stop
+                      , finishReason = OpenRouterResponse.Stop
                       , index = 1
                       , toolCalls = Array.fromLinkedList
                           [ ToolCall
@@ -184,13 +184,13 @@ spec = do
           Ok _ -> expectationFailure "Expected Err from empty first choice"
 
       it "ignores additional calls in first choice - returns only first" do
-        let response = OpenRouter.Response
+        let response = OpenRouterResponse.Response
               { id = "gen-1"
               , model = "m"
               , choices = Array.fromLinkedList
                   [ Choice
                       { message = Message.assistant ""
-                      , finishReason = OpenRouter.Stop
+                      , finishReason = OpenRouterResponse.Stop
                       , index = 0
                       , toolCalls = Array.fromLinkedList
                           [ ToolCall { id = "call_a", function = ToolCallFunction { name = "CallA", arguments = Redacted.wrap ("{}" :: Text) } }
@@ -415,7 +415,7 @@ spec = do
         result `shouldBe` CommandError "OpenRouter server error (HTTP 503)"
 
       it "200 with no choices returns no-choices error" do
-        let emptyChoicesResponse = OpenRouter.Response
+        let emptyChoicesResponse = OpenRouterResponse.Response
               { id = "gen-1", model = "m"
               , choices = Array.empty
               , usage = Nothing

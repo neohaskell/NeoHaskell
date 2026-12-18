@@ -43,7 +43,7 @@ import Data.Kind (Constraint)
 import Data.Proxy (Proxy (..))
 import Default (Default)
 import EventVariantOf (EventVariantOf)
-import GHC.TypeLits qualified as GHC
+import GHC.TypeLits qualified as TypeLits
 import Json qualified
 import Map (Map)
 import Maybe (Maybe)
@@ -94,7 +94,7 @@ data Primary context where
   StateChange ::
     (Entity entity, Typeable entity) => Proxy entity -> CommandRoot entity command -> Primary ('Change entity command)
   StateView ::
-    (Query query, Typeable query, Schema.ToSchema query, Json.ToJSON query, Json.FromJSON query, GHC.KnownSymbol (NameOf query), WireEntities (EntitiesOf query) query) =>
+    (Query query, Typeable query, Schema.ToSchema query, Json.ToJSON query, Json.FromJSON query, TypeLits.KnownSymbol (NameOf query), WireEntities (EntitiesOf query) query) =>
     Proxy query -> [ReadSource query] -> [QueryRoute] -> Primary ('View query)
   OutboundTranslation ::
     ( OutboundIntegration handler,
@@ -132,7 +132,7 @@ data ReadSource query where
       QueryOf entity query,
       QuerySourceMember entity query (EntitiesOf query),
       Typeable entity,
-      GHC.KnownSymbol (NameOf entity),
+      TypeLits.KnownSymbol (NameOf entity),
       Json.FromJSON (EventOf entity)
     ) =>
     Proxy entity -> [EventRef entity] -> ReadSource query
@@ -146,11 +146,11 @@ data EventRef entity where
 
 type family QuerySourceMember (entity :: Type) (query :: Type) (entities :: [Type]) :: Constraint where
   QuerySourceMember entity query '[] =
-    GHC.TypeError
-      ( GHC.Text "Query source "
-          GHC.:<>: GHC.ShowType entity
-          GHC.:<>: GHC.Text " is absent from EntitiesOf "
-          GHC.:<>: GHC.ShowType query
+    TypeLits.TypeError
+      ( TypeLits.Text "Query source "
+          TypeLits.:<>: TypeLits.ShowType entity
+          TypeLits.:<>: TypeLits.Text " is absent from EntitiesOf "
+          TypeLits.:<>: TypeLits.ShowType query
       )
   QuerySourceMember entity query (entity ': rest) = ()
   QuerySourceMember entity query (other ': rest) = QuerySourceMember entity query rest
@@ -253,7 +253,7 @@ data RuleSample where
     (Entity entity, Typeable entity, RunnableCommand command, Json.ToJSON (EventOf entity), Typeable command, EntityOf command ~ entity) =>
     Proxy entity -> Proxy command -> Text -> RuleCase ('Change entity command) -> RuleSample
   ViewSample ::
-    (Query query, Typeable query, Json.ToJSON query, Json.FromJSON query, GHC.KnownSymbol (NameOf query), WireEntities (EntitiesOf query) query) =>
+    (Query query, Typeable query, Json.ToJSON query, Json.FromJSON query, TypeLits.KnownSymbol (NameOf query), WireEntities (EntitiesOf query) query) =>
     Proxy query -> [ReadSource query] -> Text -> RuleCase ('View query) -> RuleSample
 
 
@@ -265,7 +265,7 @@ data HistoricalEvent where
       EntityOf payload ~ entity,
       EventVariantOf (EventOf entity) payload,
       StreamId.ToStreamId (EntityIdType entity),
-      GHC.KnownSymbol (NameOf entity),
+      TypeLits.KnownSymbol (NameOf entity),
       Json.ToJSON (EventOf entity),
       Typeable entity,
       Typeable payload
@@ -282,7 +282,7 @@ data WhenValue context where
       EntityOf payload ~ entity,
       EventVariantOf (EventOf entity) payload,
       StreamId.ToStreamId (EntityIdType entity),
-      GHC.KnownSymbol (NameOf entity),
+      TypeLits.KnownSymbol (NameOf entity),
       Json.ToJSON (EventOf entity),
       QueryOf entity query,
       QuerySourceMember entity query (EntitiesOf query),

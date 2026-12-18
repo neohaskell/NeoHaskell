@@ -11,7 +11,7 @@ import Array qualified
 import Core
 import Json qualified
 import Service.EntityFetcher.Core (EntityFetcher)
-import Service.EntityFetcher.Core qualified as EntityFetcher
+import Service.EntityFetcher.Core qualified as EntityFetcherCore
 import Service.EventStore.Core (EventStore)
 import Service.SnapshotCache.Core (SnapshotCache)
 import Test.Service.EventStore.Core (CartEvent (..))
@@ -88,15 +88,15 @@ addOrUpdateItem items itemId amount = do
 
 
 -- | Create a new entity fetcher for carts
-newFetcher :: EventStore CartEvent -> Task EntityFetcher.Error (EntityFetcher CartState CartEvent)
+newFetcher :: EventStore CartEvent -> Task EntityFetcherCore.Error (EntityFetcher CartState CartEvent)
 newFetcher eventStore = do
-  EntityFetcher.new eventStore initialState applyEvent
+  EntityFetcherCore.new eventStore initialState applyEvent
 
 
 -- | Create a new entity fetcher for carts with cache support
 newFetcherWithCache ::
   EventStore CartEvent ->
   SnapshotCache CartState ->
-  Task EntityFetcher.Error (EntityFetcher CartState CartEvent)
+  Task EntityFetcherCore.Error (EntityFetcher CartState CartEvent)
 newFetcherWithCache eventStore cache = do
-  EntityFetcher.newWithCache eventStore cache initialState applyEvent
+  EntityFetcherCore.newWithCache eventStore cache initialState applyEvent

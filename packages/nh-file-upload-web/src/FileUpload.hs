@@ -20,10 +20,10 @@ import Service.FileUpload.BlobStore (BlobStore (..), BlobStoreConfig)
 import Service.FileUpload.BlobStore qualified as BlobStore
 import Service.FileUpload.Core (FileUploadConfig (..), FileStateStoreBackend (..), InternalFileUploadConfig (..))
 import Service.FileUpload.Core qualified as FileUploadCore
-import Service.FileUpload.Create qualified as FileCreation
+import Service.FileUpload.Create qualified as FileUploadCreate
 import Service.FileUpload.Lifecycle qualified as FileLifecycle
 import Service.FileUpload.Web (FileStateStore (..), FileUploadSetup (..))
-import Service.FileUpload.Web qualified as UploadRoutes
+import Service.FileUpload.Web qualified as FileUploadWeb
 import Task (Task)
 import Task qualified
 import Text (Text)
@@ -93,8 +93,8 @@ initializeFileUpload openStateStore fileConfig = do
   blobStore <- BlobStore.createBlobStore fileConfig.blobStore
   (stateStore, cleanup) <- case fileConfig.stateStoreBackend of
     InMemoryStateStore -> do
-      store <- UploadRoutes.newInMemoryFileStateStore
-      Task.yield (UploadRoutes.inMemoryFileStateStore store, pass)
+      store <- FileUploadWeb.newInMemoryFileStateStore
+      Task.yield (FileUploadWeb.inMemoryFileStateStore store, pass)
     backend@PostgresStateStore {} -> openStateStore backend
   let config = InternalFileUploadConfig
         { pendingTtlSeconds = pendingTtl
@@ -177,5 +177,5 @@ createFileAccessContext setup = do
                 , FileUploadCore.contentType = lifecycleMeta.contentType
                 , FileUploadCore.sizeBytes = lifecycleMeta.sizeBytes
                 }
-    , Integration.createFile = FileCreation.create setup
+    , Integration.createFile = FileUploadCreate.create setup
     }

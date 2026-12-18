@@ -7,7 +7,7 @@ import Service.Event (Event (..))
 import Service.Event qualified as Event
 import Service.Event.EventMetadata (EventMetadata (..))
 import Service.EventStore (EventStore (..))
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Stream qualified
 import Task qualified
 import Test
@@ -45,11 +45,11 @@ spec newStore = do
 
         -- Verify all 10 events are there
         eventsBeforeTruncateMessages <-
-          context.store.readStreamForwardFrom entityName context.streamId (Event.StreamPosition 0) (EventStore.Limit 20)
+          context.store.readStreamForwardFrom entityName context.streamId (Event.StreamPosition 0) (EventStoreCore.Limit 20)
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
 
-        let eventsBeforeTruncate = EventStore.collectStreamEvents eventsBeforeTruncateMessages
+        let eventsBeforeTruncate = EventStoreCore.collectStreamEvents eventsBeforeTruncateMessages
 
         eventsBeforeTruncate
           |> Array.length
@@ -62,11 +62,11 @@ spec newStore = do
 
         -- Read after truncation
         eventsAfterTruncateMessages <-
-          context.store.readStreamForwardFrom entityName context.streamId (Event.StreamPosition 0) (EventStore.Limit 20)
+          context.store.readStreamForwardFrom entityName context.streamId (Event.StreamPosition 0) (EventStoreCore.Limit 20)
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
 
-        let eventsAfterTruncate = EventStore.collectStreamEvents eventsAfterTruncateMessages
+        let eventsAfterTruncate = EventStoreCore.collectStreamEvents eventsAfterTruncateMessages
 
         -- Should have 5 events remaining (positions 5, 6, 7, 8, 9)
         let expectedCount = eventCount - (eventCount // 2)
@@ -114,11 +114,11 @@ spec newStore = do
 
         -- Read after truncation - should still have all events (nothing before 0)
         eventsAfterTruncateMessages <-
-          context.store.readStreamForwardFrom entityName context.streamId (Event.StreamPosition 0) (EventStore.Limit 20)
+          context.store.readStreamForwardFrom entityName context.streamId (Event.StreamPosition 0) (EventStoreCore.Limit 20)
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
 
-        let eventsAfterTruncate = EventStore.collectStreamEvents eventsAfterTruncateMessages
+        let eventsAfterTruncate = EventStoreCore.collectStreamEvents eventsAfterTruncateMessages
 
         eventsAfterTruncate
           |> Array.length
@@ -152,11 +152,11 @@ spec newStore = do
 
         -- Read after truncation - should have no events (all removed)
         eventsAfterTruncateMessages <-
-          context.store.readStreamForwardFrom entityName context.streamId (Event.StreamPosition 0) (EventStore.Limit 20)
+          context.store.readStreamForwardFrom entityName context.streamId (Event.StreamPosition 0) (EventStoreCore.Limit 20)
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
 
-        let eventsAfterTruncate = EventStore.collectStreamEvents eventsAfterTruncateMessages
+        let eventsAfterTruncate = EventStoreCore.collectStreamEvents eventsAfterTruncateMessages
 
         eventsAfterTruncate
           |> Array.length

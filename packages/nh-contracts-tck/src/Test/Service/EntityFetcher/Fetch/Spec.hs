@@ -5,12 +5,12 @@ import AsyncTask qualified
 import Core
 import Result qualified
 import Service.EntityFetcher.Core (EntityFetcher, EntityFetchResult (..), FetchedEntity (..))
-import Service.EntityFetcher.Core qualified as EntityFetcher
+import Service.EntityFetcher.Core qualified as EntityFetcherCore
 import Service.Event qualified as Event
 import Service.Event.EventMetadata qualified as EventMetadata
 import Service.Event.StreamId qualified as StreamId
 import Service.EventStore (EventStore)
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Task qualified
 import Test
 import Test.Service.EntityFetcher.Core (CartEvent (..), CartState (..))

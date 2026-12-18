@@ -13,7 +13,7 @@ module Service.Integration.DispatchRegistry
 where
 
 import Basics
-import Data.Map.Strict qualified as GhcMap
+import Data.Map.Strict qualified as GhcStrictMap
 import Data.Proxy (Proxy (..))
 import Data.Typeable (TypeRep, Typeable, typeRep)
 import Maybe (Maybe (..))
@@ -25,12 +25,12 @@ import Unknown qualified
 
 
 -- | Map of 'TypeRep' to a type-erased dispatcher closure.
-newtype DispatchRegistry = DispatchRegistry (GhcMap.Map TypeRep Unknown)
+newtype DispatchRegistry = DispatchRegistry (GhcStrictMap.Map TypeRep Unknown)
 
 
 -- | Empty registry.
 empty :: DispatchRegistry
-empty = DispatchRegistry GhcMap.empty
+empty = DispatchRegistry GhcStrictMap.empty
 {-# INLINE empty #-}
 
 
@@ -46,7 +46,7 @@ register ::
 register closure (DispatchRegistry m) = do
   let key = typeRep (Proxy @request)
   let erased = Unknown.fromValue closure
-  DispatchRegistry (GhcMap.insert key erased m)
+  DispatchRegistry (GhcStrictMap.insert key erased m)
 {-# INLINE register #-}
 
 
@@ -68,7 +68,7 @@ lookup ::
   Maybe (request -> Task IntegrationError (Response request))
 lookup (DispatchRegistry m) = do
   let key = typeRep (Proxy @request)
-  case GhcMap.lookup key m of
+  case GhcStrictMap.lookup key m of
     Nothing -> Nothing
     Just erased -> Unknown.toValue erased
 {-# INLINE lookup #-}
@@ -76,5 +76,5 @@ lookup (DispatchRegistry m) = do
 
 -- | Count of registrations.
 size :: DispatchRegistry -> Int
-size (DispatchRegistry m) = GhcMap.size m
+size (DispatchRegistry m) = GhcStrictMap.size m
 {-# INLINE size #-}

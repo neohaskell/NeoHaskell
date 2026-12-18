@@ -6,7 +6,7 @@ import Integration.Http qualified as Http
 import Integration.OpenRouter.Internal
 import Integration.OpenRouter.Message qualified as Message
 import Integration.OpenRouter.Request (Request (..))
-import Integration.OpenRouter.Request qualified as OpenRouter
+import Integration.OpenRouter.Request qualified as OpenRouterRequest
 import Json qualified
 import Maybe (Maybe (..))
 import Test.Hspec
@@ -38,23 +38,23 @@ spec = do
       httpRequest.retry `shouldBe` Http.noRetry
 
     it "uses timeout from config" do
-      let request = makeTestRequest {config = OpenRouter.defaultConfig {OpenRouter.timeoutSeconds = 120}}
+      let request = makeTestRequest {config = OpenRouterRequest.defaultConfig {OpenRouterRequest.timeoutSeconds = 120}}
       let httpRequest = toHttpRequest request
       httpRequest.timeoutSeconds `shouldBe` 120
 
   describe "buildHeaders" do
     it "includes Referer header when set" do
-      let config = OpenRouter.defaultConfig {OpenRouter.referer = Just "https://myapp.com"}
+      let config = OpenRouterRequest.defaultConfig {OpenRouterRequest.referer = Just "https://myapp.com"}
       let headers = buildHeaders config
       Array.contains ("HTTP-Referer", "https://myapp.com") headers `shouldBe` True
 
     it "includes X-Title header when set" do
-      let config = OpenRouter.defaultConfig {OpenRouter.title = Just "My App"}
+      let config = OpenRouterRequest.defaultConfig {OpenRouterRequest.title = Just "My App"}
       let headers = buildHeaders config
       Array.contains ("X-Title", "My App") headers `shouldBe` True
 
     it "returns empty array when no optional headers set" do
-      let headers = buildHeaders OpenRouter.defaultConfig
+      let headers = buildHeaders OpenRouterRequest.defaultConfig
       Array.isEmpty headers `shouldBe` True
 
   describe "RequestBody JSON encoding" do
@@ -163,7 +163,7 @@ makeTestRequest =
   Request
     { messages = [Message.user "Hello"]
     , model = "anthropic/claude-3.5-sonnet"
-    , config = OpenRouter.defaultConfig
+    , config = OpenRouterRequest.defaultConfig
     , onSuccess = \_ -> "success"
     , onError = \_ -> "error"
     }

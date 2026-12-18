@@ -27,6 +27,7 @@ import Data.Hashable (Hashable)
 import Data.List qualified as GhcList
 import ListT qualified
 import Maybe (Maybe (..))
+import StmContainers.Map (Map)
 import StmContainers.Map qualified as STMMap
 import Task (Task)
 import Task qualified
@@ -37,7 +38,7 @@ import Transaction.Internal qualified as TransactionInternal
 
 -- | A concurrent map that supports high-throughput concurrent access.
 -- Uses STM (Software Transactional Memory) internally for lock-free operations.
-newtype ConcurrentMap key value = ConcurrentMap (STMMap.Map key value)
+newtype ConcurrentMap key value = ConcurrentMap (Map key value)
 
 
 -- | Create a new empty ConcurrentMap.

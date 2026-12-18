@@ -38,7 +38,7 @@ import Basics
 import ConcurrentVar (ConcurrentVar)
 import ConcurrentVar qualified
 import Log qualified
-import Data.Time.Clock.POSIX qualified as GhcPosix
+import Data.Time.Clock.POSIX qualified as GhcPOSIX
 import Map (Map)
 import Map qualified
 import Maybe (Maybe (..))
@@ -176,6 +176,6 @@ startReaper storage = do
 -- | Get current time as Unix seconds.
 getCurrentTimeSeconds :: forall error. Task error Int
 getCurrentTimeSeconds = do
-  posixTime <- GhcPosix.getPOSIXTime |> Task.fromIO
+  posixTime <- GhcPOSIX.getPOSIXTime |> Task.fromIO
   let seconds :: Int = GhcPrelude.floor (GhcPrelude.realToFrac posixTime :: GhcPrelude.Double)
   Task.yield seconds

@@ -11,16 +11,17 @@ import Maybe (Maybe (..))
 import Maybe qualified
 import Service.Auth qualified as Auth
 import Service.CommandExecutor.CommandExecutionFailure qualified as CommandExecutionFailure
-import Service.CommandExecutor.Core qualified as Executor
-import Service.EntityFetcher.Core qualified as Fetcher
+import Service.CommandExecutor.Core qualified as CommandExecutorCore
+import Service.EntityFetcher.Core qualified as EntityFetcherCore
 import Service.Event (Event)
 import Service.Event qualified as Event
 import Service.Event.EventMetadata (EventMetadata (..))
 import Service.Event.EventMetadata qualified as EventMetadata
 import Service.Event.EntityName (EntityName (..))
+import Service.Event.StreamId (StreamId)
 import Service.Event.StreamId qualified as StreamId
 import Service.EventStore.Core (EventStore)
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.EventStore.Postgres qualified as Postgres
 import Service.EventStore.Postgres.Internal (PostgresEventStore (..))
 import Service.EventStore.Simple (SimpleEventStore (..))
@@ -34,6 +35,7 @@ import Test.Service.Command.Core (AddItemToCart (..), applyCartEvent, initialCar
 import Test.Service.EventStore.Core (CartEvent (..))
 import ToText (toText)
 import Text (Text)
+import Uuid (Uuid)
 import Uuid qualified
 
 
@@ -45,7 +47,7 @@ spec = do
       Directory.withTemporaryFolder toText \basePath -> do
         let config = SimpleEventStore {basePath, persistent = True}
         rawStore <- Simple.new config
-        let store = EventStore.castEventStore @CartEvent rawStore
+        let store = EventStoreCore.castEventStore @CartEvent rawStore
         let cleanup = store.close |> Task.ignoreError
         Task.finally cleanup do
           cartId <- Uuid.generate
@@ -84,7 +86,7 @@ spec = do
 
             store.close |> Task.mapError toText
             restartedRawStore <- Simple.new config
-            let restartedStore = EventStore.castEventStore @CartEvent restartedRawStore
+            let restartedStore = EventStoreCore.castEventStore @CartEvent restartedRawStore
             Task.finally (restartedStore.close |> Task.ignoreError) do
               eventsAfterRestart <- readStreamEvents restartedStore entityName streamId
               Array.length eventsAfterRestart |> shouldBe 2
@@ -114,7 +116,7 @@ spec = do
         let entityName = EntityName [fmt|StorageMetadataPostgres#{Uuid.toText runId}|]
         let streamId = StreamId.toStreamId cartId
         rawStore <- Postgres.new config |> Task.mapError toText
-        let store = EventStore.castEventStore @CartEvent rawStore
+        let store = EventStoreCore.castEventStore @CartEvent rawStore
         (seedEvent, sourceMetadata, savedEvent) <- Task.finally (store.close |> Task.ignoreError) do
           seedPayload <- Event.payloadFromEvents entityName streamId [CartCreated cartId]
           store.insert seedPayload |> Task.mapError toText |> discard
@@ -147,7 +149,7 @@ spec = do
             Task.yield (seedEvent, sourceMetadata, savedEvent)
 
         reopenedRawStore <- Postgres.new config |> Task.mapError toText
-        let reopenedStore = EventStore.castEventStore @CartEvent reopenedRawStore
+        let reopenedStore = EventStoreCore.castEventStore @CartEvent reopenedRawStore
         Task.finally (reopenedStore.close |> Task.ignoreError) do
           eventsAfterReopen <- readStreamEvents reopenedStore entityName streamId
           Array.length eventsAfterReopen |> shouldBe 2
@@ -170,27 +172,27 @@ sourceMetadataForCommand = do
       }
 
 
-executeAddItem :: EventStore CartEvent -> EntityName -> Uuid.Uuid -> EventMetadata -> Task Text Executor.ExecutionResult
+executeAddItem :: EventStore CartEvent -> EntityName -> Uuid -> EventMetadata -> Task Text CommandExecutorCore.ExecutionResult
 executeAddItem eventStore entityName cartId sourceMetadata = do
-  fetcher <- Fetcher.new eventStore initialCartState applyCartEvent |> Task.mapError toText
-  Executor.execute
-    (Executor.ExecutionDependencies
-      { Executor.eventStore = eventStore,
-        Executor.entityFetcher = fetcher,
-        Executor.entityName = entityName
+  fetcher <- EntityFetcherCore.new eventStore initialCartState applyCartEvent |> Task.mapError toText
+  CommandExecutorCore.execute
+    (CommandExecutorCore.ExecutionDependencies
+      { CommandExecutorCore.eventStore = eventStore,
+        CommandExecutorCore.entityFetcher = fetcher,
+        CommandExecutorCore.entityName = entityName
       })
-    (Executor.FromEvent Auth.emptyContext sourceMetadata)
+    (CommandExecutorCore.FromEvent Auth.emptyContext sourceMetadata)
     AddItemToCart {cartId, itemId = Uuid.nil, amount = 1}
     |> Task.mapError CommandExecutionFailure.message
 
 
-assertAccepted :: Executor.ExecutionResult -> Task Text Unit
+assertAccepted :: CommandExecutorCore.ExecutionResult -> Task Text Unit
 assertAccepted result = case result of
-  Executor.CommandAccepted {eventsAppended} -> eventsAppended |> shouldBe 1
+  CommandExecutorCore.CommandAccepted {eventsAppended} -> eventsAppended |> shouldBe 1
   other -> fail [fmt|Expected one accepted command event, received #{toText other}|]
 
 
-assertCommandEvent :: Event CartEvent -> EventMetadata -> Uuid.Uuid -> Event CartEvent -> Task Text Unit
+assertCommandEvent :: Event CartEvent -> EventMetadata -> Uuid -> Event CartEvent -> Task Text Unit
 assertCommandEvent seedEvent sourceMetadata cartId savedEvent = do
   savedEvent.event |> shouldBe (ItemAdded {entityId = cartId, itemId = Uuid.nil, amount = 1})
   savedEvent.metadata.eventId |> shouldSatisfy (\eventId -> eventId != seedEvent.metadata.eventId)
@@ -223,17 +225,17 @@ assertGlobalCommandEvent savedEvent globalEvents = do
 readGlobalEvents :: EventStore CartEvent -> EntityName -> Task Text (Array (Event CartEvent))
 readGlobalEvents eventStore entityName = do
   stream <-
-    eventStore.readAllEventsForwardFromFiltered (Event.StreamPosition 0) (EventStore.Limit 10) [entityName]
+    eventStore.readAllEventsForwardFromFiltered (Event.StreamPosition 0) (EventStoreCore.Limit 10) [entityName]
       |> Task.mapError toText
   messages <- Stream.toArray stream
-  Task.yield (EventStore.collectAllEvents messages)
+  Task.yield (EventStoreCore.collectAllEvents messages)
 
 
-readStreamEvents :: EventStore CartEvent -> EntityName -> StreamId.StreamId -> Task Text (Array (Event CartEvent))
+readStreamEvents :: EventStore CartEvent -> EntityName -> StreamId -> Task Text (Array (Event CartEvent))
 readStreamEvents eventStore entityName streamId = do
   stream <- eventStore.readAllStreamEvents entityName streamId |> Task.mapError toText
   messages <- Stream.toArray stream
-  Task.yield (EventStore.collectStreamEvents messages)
+  Task.yield (EventStoreCore.collectStreamEvents messages)
 
 
 recordEvent :: ConcurrentVar (Array (Event CartEvent)) -> Event CartEvent -> Task Text Unit

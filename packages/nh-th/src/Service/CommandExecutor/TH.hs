@@ -14,7 +14,7 @@ import Data.List qualified as GhcList
 import GHC.Base (String)
 import Language.Haskell.TH.Lib qualified as THLib
 import Language.Haskell.TH.Ppr qualified as THPpr
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as THSyntax
 import Service.TH.Boilerplate (emitDirectJsonAndDerivingBoilerplate)
 import Service.TH.Schema (emitToSchema)
 
@@ -27,21 +27,21 @@ data MultiTenancyMode
 
 data FunctionInfo = FunctionInfo
   { functionName :: String,
-    thName :: TH.Name,
+    thName :: THSyntax.Name,
     expectedSignatureWithUuid :: String,
     expectedSignatureWithoutUuid :: String
   }
   deriving (Generic)
 
 
-determineMultiTenancyMode :: Maybe TH.Name -> TH.Q MultiTenancyMode
+determineMultiTenancyMode :: Maybe THSyntax.Name -> THSyntax.Q MultiTenancyMode
 determineMultiTenancyMode maybeMultiTenancy = do
   case maybeMultiTenancy of
     Just multiTenancyName -> do
-      multiTenancyInfo <- TH.reify multiTenancyName
+      multiTenancyInfo <- THSyntax.reify multiTenancyName
       let isMultiTenancyTrue = case multiTenancyInfo of
-            TH.TyConI (TH.TySynD _ _ (TH.PromotedT trueName)) ->
-              TH.nameBase trueName == "True"
+            THSyntax.TyConI (THSyntax.TySynD _ _ (THSyntax.PromotedT trueName)) ->
+              THSyntax.nameBase trueName == "True"
             _ -> False
       if isMultiTenancyTrue
         then pure MustHaveUuid
@@ -156,11 +156,11 @@ validateFunctionSignature ::
   MultiTenancyMode ->
   String ->
   String ->
-  TH.Q ()
+  THSyntax.Q ()
 validateFunctionSignature funcInfo mode expectedEntityIdType _commandName = do
-  functionInfo <- TH.reify funcInfo.thName
+  functionInfo <- THSyntax.reify funcInfo.thName
   case functionInfo of
-    TH.VarI _ functionType _ -> do
+    THSyntax.VarI _ functionType _ -> do
       let typeStr = THPpr.pprint functionType
       let hasUuidParam = checkTypeContainsUuidParam typeStr
 
@@ -222,7 +222,7 @@ deriveKnownHash nameStr = do
 
   -- Generate KnownHash instance for the string
   knownHashClassName <-
-    TH.lookupTypeName "KnownHash"
+    THSyntax.lookupTypeName "KnownHash"
       >>= orError
         [fmt|
 ERROR: KnownHash type class not found.
@@ -230,7 +230,7 @@ ERROR: KnownHash type class not found.
 Please ensure you have `import Core` at the top of your module.
 |]
 
-  let nameLit = TH.LitT (TH.StrTyLit nameStr)
+  let nameLit = THSyntax.LitT (THSyntax.StrTyLit nameStr)
 
   -- Compute hash at compile time using hashable
   let nameHash = Hashable.hash nameStr
@@ -238,15 +238,15 @@ Please ensure you have `import Core` at the top of your module.
   -- Generate: instance KnownHash "nameStr" where
   --             hashVal _ = <computed hash>
   let knownHashInstance =
-        TH.InstanceD
+        THSyntax.InstanceD
           Nothing
           []
-          (TH.ConT knownHashClassName `TH.AppT` nameLit)
-          [ TH.FunD
-              (TH.mkName "hashVal")
-              [ TH.Clause
-                  [TH.WildP]
-                  (TH.NormalB (TH.LitE (TH.IntegerL (fromIntegral nameHash))))
+          (THSyntax.ConT knownHashClassName `THSyntax.AppT` nameLit)
+          [ THSyntax.FunD
+              (THSyntax.mkName "hashVal")
+              [ THSyntax.Clause
+                  [THSyntax.WildP]
+                  (THSyntax.NormalB (THSyntax.LitE (THSyntax.IntegerL (fromIntegral nameHash))))
                   []
               ]
           ]
@@ -256,23 +256,23 @@ Please ensure you have `import Core` at the top of your module.
 
 
 -- | Derive the command instances from its decision and routing declarations.
-deriveCommand :: TH.Name -> THLib.DecsQ
+deriveCommand :: THSyntax.Name -> THLib.DecsQ
 deriveCommand = command
 {-# INLINE deriveCommand #-}
 
 
-command :: TH.Name -> THLib.DecsQ
+command :: THSyntax.Name -> THLib.DecsQ
 command someName = do
   entityType <- resolveCommandEntity someName
   deriveCommandFor someName entityType
 
 
-resolveCommandEntity :: TH.Name -> TH.Q TH.Name
+resolveCommandEntity :: THSyntax.Name -> THSyntax.Q THSyntax.Name
 resolveCommandEntity someName = do
-  let commandNameStr = TH.nameBase someName
+  let commandNameStr = THSyntax.nameBase someName
   -- Try to resolve the EntityOf type instance for this command
   -- We use reifyInstances to check if there's a type instance defined
-  entityTypeFamilyName <- TH.lookupTypeName "EntityOf"
+  entityTypeFamilyName <- THSyntax.lookupTypeName "EntityOf"
   entityTypeInstances <-
     case entityTypeFamilyName of
       Nothing ->
@@ -282,7 +282,7 @@ ERROR: EntityOf type family not found.
 
 Please ensure you have `import Core` at the top of your module.
 |]
-      Just typeFamilyName -> TH.reifyInstances typeFamilyName [TH.ConT someName]
+      Just typeFamilyName -> THSyntax.reifyInstances typeFamilyName [THSyntax.ConT someName]
 
   case entityTypeInstances of
       [] ->
@@ -300,9 +300,9 @@ Please add the following type instance to your module:
 
 For more information on what commands and entities are, take a look at the docs: FIXME: ADD DOCS
 |]
-      (TH.TySynInstD (TH.TySynEqn _ _ entityTypeExpr) : _) ->
+      (THSyntax.TySynInstD (THSyntax.TySynEqn _ _ entityTypeExpr) : _) ->
         case entityTypeExpr of
-          TH.ConT name -> pure name
+          THSyntax.ConT name -> pure name
           _ ->
             MonadFail.fail
               [fmt|
@@ -329,37 +329,37 @@ Please ensure your type instance follows this format:
 
 
 -- | Build command instances for an explicitly selected entity.
-deriveCommandFor :: TH.Name -> TH.Name -> THLib.DecsQ
+deriveCommandFor :: THSyntax.Name -> THSyntax.Name -> THLib.DecsQ
 deriveCommandFor someName entityType = do
   let orError errMsg mVal =
         case mVal of
           Just x -> pure x
           Nothing -> MonadFail.fail errMsg
 
-  let commandNameStr = TH.nameBase someName
+  let commandNameStr = THSyntax.nameBase someName
 
-  maybeGetEntityId <- TH.lookupValueName "getEntityId"
-  maybeDecide <- TH.lookupValueName "decide"
+  maybeGetEntityId <- THSyntax.lookupValueName "getEntityId"
+  maybeDecide <- THSyntax.lookupValueName "decide"
 
-  let entityTypeStr = TH.nameBase entityType
+  let entityTypeStr = THSyntax.nameBase entityType
 
   -- Try to resolve the EntityIdType type instance for this entity
   -- EntityIdType is an associated type family in the Entity class
   -- Look up EntityIdType associated type family
-  entityIdTypeFamilyName <- TH.lookupTypeName "EntityIdType"
+  entityIdTypeFamilyName <- THSyntax.lookupTypeName "EntityIdType"
 
   entityIdTypeInstances <-
     case entityIdTypeFamilyName of
       Nothing ->
         -- If we can't find EntityIdType, default to Uuid
         pure []
-      Just typeFamilyName -> TH.reifyInstances typeFamilyName [TH.ConT entityType]
+      Just typeFamilyName -> THSyntax.reifyInstances typeFamilyName [THSyntax.ConT entityType]
 
   entityIdType <-
     case entityIdTypeInstances of
       [] -> do
         -- No instance defined, use the default type Uuid
-        maybeUuidType <- TH.lookupTypeName "Uuid"
+        maybeUuidType <- THSyntax.lookupTypeName "Uuid"
         case maybeUuidType of
           Just uuidType -> pure uuidType
           Nothing ->
@@ -369,9 +369,9 @@ ERROR: Uuid type not found and no EntityIdType instance defined.
 
 Please ensure you have `import Core` at the top of your module.
 |]
-      (TH.TySynInstD (TH.TySynEqn _ _ entityIdTypeExpr) : _) ->
+      (THSyntax.TySynInstD (THSyntax.TySynEqn _ _ entityIdTypeExpr) : _) ->
         case entityIdTypeExpr of
-          TH.ConT name -> pure name
+          THSyntax.ConT name -> pure name
           _ ->
             MonadFail.fail
               [fmt|
@@ -389,7 +389,7 @@ Please ensure your EntityIdType uses a concrete type like Uuid or Text.
 ERROR: Unexpected EntityIdType instance format for entity '#{entityTypeStr}'.
 |]
 
-  let entityIdTypeStr = TH.nameBase entityIdType
+  let entityIdTypeStr = THSyntax.nameBase entityIdType
 
   getEntityId <-
     maybeGetEntityId
@@ -444,7 +444,7 @@ Example implementations:
 For more information on what commands and entities are, take a look at the docs: FIXME: ADD DOCS
 |]
 
-  maybeMultiTenancy <- TH.lookupTypeName "MultiTenancy"
+  maybeMultiTenancy <- THSyntax.lookupTypeName "MultiTenancy"
   multiTenancyMode <- determineMultiTenancyMode maybeMultiTenancy
 
   let getEntityIdFuncInfo =
@@ -469,14 +469,14 @@ For more information on what commands and entities are, take a look at the docs:
 
   let multiTenancyDecl = case maybeMultiTenancy of
         Just multiTenancyType ->
-          [ TH.TySynInstD
-              (TH.TySynEqn Nothing (TH.ConT (TH.mkName "IsMultiTenant") `TH.AppT` TH.ConT someName) (TH.ConT multiTenancyType))
+          [ THSyntax.TySynInstD
+              (THSyntax.TySynEqn Nothing (THSyntax.ConT (THSyntax.mkName "IsMultiTenant") `THSyntax.AppT` THSyntax.ConT someName) (THSyntax.ConT multiTenancyType))
           ]
         Nothing -> []
 
   -- Generate NameOf type instance
   nameOfTypeFamilyName <-
-    TH.lookupTypeName "NameOf"
+    THSyntax.lookupTypeName "NameOf"
       >>= orError
         [fmt|
 ERROR: NameOf type family not found.
@@ -486,7 +486,7 @@ Please ensure you have `import Core` at the top of your module.
 
   -- Lookup Command class for instance generation
   commandClassName <-
-    TH.lookupTypeName "Command"
+    THSyntax.lookupTypeName "Command"
       >>= orError
         [fmt|
 ERROR: Command type class not found.
@@ -496,7 +496,7 @@ Please ensure you have `import Core` at the top of your module.
 
   -- Lookup ToSchema class for automatic schema derivation
   toSchemaClassName <-
-    TH.lookupTypeName "ToSchema"
+    THSyntax.lookupTypeName "ToSchema"
       >>= orError
         [fmt|
 ERROR: ToSchema type class not found.
@@ -506,12 +506,12 @@ Please ensure you have `import Core` at the top of your module.
 
   -- NameOf uses the actual type name (e.g., "CreateCart") for command dispatch matching
   -- Kebab-case conversion for HTTP URLs is handled by the transport layer
-  let commandNameLit = TH.LitT (TH.StrTyLit commandNameStr)
+  let commandNameLit = THSyntax.LitT (THSyntax.StrTyLit commandNameStr)
 
   -- Generate: type instance NameOf CommandName = "CreateCart"
   let nameOfInstance =
-        TH.TySynInstD
-          (TH.TySynEqn Nothing (TH.ConT nameOfTypeFamilyName `TH.AppT` TH.ConT someName) commandNameLit)
+        THSyntax.TySynInstD
+          (THSyntax.TySynEqn Nothing (THSyntax.ConT nameOfTypeFamilyName `THSyntax.AppT` THSyntax.ConT someName) commandNameLit)
 
   -- Generate KnownHash instance using type name (same as NameOf)
   knownHashInstance <- deriveKnownHash commandNameStr
@@ -519,26 +519,26 @@ Please ensure you have `import Core` at the top of your module.
   -- Look up optional user-defined 'canAccess' function.
   -- If present, bind it to 'canExecuteImpl'; otherwise the typeclass
   -- default ('authenticatedAccess') applies.
-  maybeCanAccess <- TH.lookupValueName "canAccess"
+  maybeCanAccess <- THSyntax.lookupValueName "canAccess"
 
   let canAccessBinding = case maybeCanAccess of
         Just canAccessName ->
           -- User defined a top-level 'canAccess' function: wire it into the
           -- typeclass method 'canExecuteImpl'.  GHC type-checks the body and
           -- will report a mismatch against 'canAccess' if the type is wrong.
-          [TH.ValD (TH.VarP (TH.mkName "canExecuteImpl")) (TH.NormalB (TH.VarE canAccessName)) []]
+          [THSyntax.ValD (THSyntax.VarP (THSyntax.mkName "canExecuteImpl")) (THSyntax.NormalB (THSyntax.VarE canAccessName)) []]
         Nothing ->
           -- No user-defined canAccess; typeclass default ('authenticatedAccess') applies.
           []
 
   let commandInstance =
-        TH.InstanceD
+        THSyntax.InstanceD
           Nothing
           []
-          (TH.ConT commandClassName `TH.AppT` TH.ConT someName)
+          (THSyntax.ConT commandClassName `THSyntax.AppT` THSyntax.ConT someName)
           ( multiTenancyDecl
-              ++ [ TH.ValD (TH.VarP (TH.mkName "getEntityIdImpl")) (TH.NormalB (TH.VarE getEntityId)) [],
-                   TH.ValD (TH.VarP (TH.mkName "decideImpl")) (TH.NormalB (TH.VarE decide)) []
+              ++ [ THSyntax.ValD (THSyntax.VarP (THSyntax.mkName "getEntityIdImpl")) (THSyntax.NormalB (THSyntax.VarE getEntityId)) [],
+                   THSyntax.ValD (THSyntax.VarP (THSyntax.mkName "decideImpl")) (THSyntax.NormalB (THSyntax.VarE decide)) []
                  ]
               ++ canAccessBinding
           )

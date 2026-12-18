@@ -7,16 +7,18 @@ import Core
 import Array qualified
 import AsyncTask qualified
 import Bytes qualified
-import Data.ByteString qualified as ByteString
+import Data.ByteString (ByteString)
 import Data.Functor.Contravariant ((>$<))
 import Data.Semigroup ((<>))
 import Decider (Decision (..), DecisionContext (..))
 import Decider qualified
+import Erasable (Erasable)
 import Erasable qualified
 import Environment qualified
 import Hasql.Decoders qualified as Decoders
 import Hasql.Encoders qualified as Encoders
 import Hasql.Pool qualified as HasqlPool
+import Hasql.Session (Session)
 import Hasql.Session qualified as Session
 import Hasql.Statement (Statement (..))
 import Json qualified
@@ -24,11 +26,11 @@ import Result qualified
 import Service.Event qualified as Event
 import Service.AccessControl qualified as AccessControl
 import Service.Event.EventMetadata (EventMetadata (..))
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.EventStore.Postgres qualified as PostgresStore
-import Service.EventStore.Postgres.Internal qualified as Postgres
+import Service.EventStore.Postgres.Internal qualified as PostgresInternal
 import Service.Infra.Postgres.ConnectionConfig qualified as ConnectionConfig
-import Service.QueryObjectStore.Postgres qualified as QueryStore
+import Service.QueryObjectStore.Postgres qualified as QueryStorePostgres
 import Service.QueryObjectStore.Core (QueryObjectStore (..))
 import Service.Query.Endpoint qualified as QueryEndpoint
 import Service.Query.Pagination (QueryPageRequest (..))
@@ -37,11 +39,11 @@ import Test
 import Text qualified
 import Uuid qualified
 import Stream qualified
-import Data.UUID qualified as UUID
+import Data.UUID (UUID)
 
 
 data ProtectedRead = ProtectedRead
-  { secret :: Erasable.Erasable Json.Value
+  { secret :: Erasable Json.Value
   }
   deriving (Generic)
 
@@ -123,7 +125,7 @@ instance Json.FromJSON StoredNonce where
     Json.yield StoredNonce {nonce}
 
 
-storedNonceBytes :: Json.Value -> Task Text Bytes.Bytes
+storedNonceBytes :: Json.Value -> Task Text Bytes
 storedNonceBytes envelope = do
   storedNonce <- case Json.decode @StoredNonce envelope of
     Err reason -> Task.throw reason
@@ -138,20 +140,20 @@ instance Query ProtectedRead where
   canViewImpl _ _ = Nothing
 
 
-runReal :: Postgres.Connection -> Session.Session value -> Task Text value
+runReal :: PostgresInternal.Connection -> Session value -> Task Text value
 runReal connection session =
   case connection of
-    Postgres.MockConnection -> Task.throw "Expected PostgreSQL connection"
-    Postgres.Connection pool -> do
+    PostgresInternal.MockConnection -> Task.throw "Expected PostgreSQL connection"
+    PostgresInternal.Connection pool -> do
       outcome <- HasqlPool.use pool session |> Task.fromIO
       case Result.fromEither outcome of
         Err err -> Task.throw (toText (show err))
         Ok value -> Task.yield value
 
 
-config :: Text -> Int -> Postgres.PostgresEventStore
+config :: Text -> Int -> PostgresInternal.PostgresEventStore
 config databaseName databasePort =
-  Postgres.PostgresEventStore
+  PostgresInternal.PostgresEventStore
     { host = "127.0.0.1",
       databaseName,
       user = "neohaskell",
@@ -164,8 +166,8 @@ config databaseName databasePort =
     }
 
 
-queryConfig :: Text -> Int -> QueryStore.PostgresQueryObjectStoreConfig
-queryConfig databaseName databasePort = QueryStore.PostgresQueryObjectStoreConfig
+queryConfig :: Text -> Int -> QueryStorePostgres.PostgresQueryObjectStoreConfig
+queryConfig databaseName databasePort = QueryStorePostgres.PostgresQueryObjectStoreConfig
   { host = "127.0.0.1",
     databaseName,
     user = "neohaskell",
@@ -241,15 +243,15 @@ spec = do
         created <- Event.payloadFromEvents entityName streamId [initial]
         writer.insertWithErasableKeys keys (created {Event.insertionType = Event.StreamCreation}) |> Task.mapError toText |> discard
         staleMessages <- writer.readAllStreamEvents entityName streamId |> Task.mapError toText |> Task.andThen Stream.toArray
-        stale <- case Array.first (EventStore.collectStreamEvents staleMessages) of
+        stale <- case Array.first (EventStoreCore.collectStreamEvents staleMessages) of
           Nothing -> Task.throw "Expected a stored event"
           Just event -> Task.yield event.event
         let queryName = [fmt|erasable-race-#{Uuid.toText queryNameId}|]
-        queryWriter <- QueryStore.newFromConfig @ProtectedRead privateQueryConfig queryName |> Task.mapError toText
+        queryWriter <- QueryStorePostgres.newFromConfig @ProtectedRead privateQueryConfig queryName |> Task.mapError toText
         queryWriter.atomicUpdate queryId (\_ -> Just (ProtectedRead {secret = second})) |> Task.mapError toText
         postEraseQueryId <- Uuid.generate
         queryWriter.atomicUpdate postEraseQueryId (\_ -> Just (ProtectedRead {secret = second})) |> Task.mapError toText
-        let target = EventStore.ErasureTarget
+        let target = EventStoreCore.ErasureTarget
               { reference = Erasable.reference first,
                 entityName,
                 streamId
@@ -259,13 +261,13 @@ spec = do
         appendTask <- AsyncTask.run (writer.insert (staleAppend {Event.insertionType = Event.AnyStreamState}) |> Task.mapError toText)
         queryTask <- AsyncTask.run (queryWriter.atomicUpdate queryId (\_ -> Just (ProtectedRead {secret = mapped})) |> Task.mapError toText)
         erasedNow <- AsyncTask.waitFor eraseTask
-        erasedNow |> shouldBe EventStore.ErasedNow
+        erasedNow |> shouldBe EventStoreCore.ErasedNow
         AsyncTask.waitFor appendTask |> discard
         AsyncTask.waitFor queryTask |> discard
         postEraseAppend <- Event.payloadFromEvents entityName streamId [stale]
         writer.insert (postEraseAppend {Event.insertionType = Event.AnyStreamState}) |> Task.mapError toText |> discard
         queryWriter.atomicUpdate postEraseQueryId (\_ -> Just (ProtectedRead {secret = mapped})) |> Task.mapError toText
-        connection <- Postgres.defaultOps.acquire privateConfig
+        connection <- PostgresInternal.defaultOps.acquire privateConfig
         tombstone <- runReal connection (keyRecord (Erasable.reference first))
         tombstone |> shouldBe (Just Nothing)
         raceQuery <- runReal connection (queryJsonText queryId)
@@ -282,7 +284,7 @@ spec = do
             && not (Text.contains "private-one" stored)
             && not (Text.contains "private-two" stored)
           Nothing -> False)
-        Postgres.defaultOps.release connection
+        PostgresInternal.defaultOps.release connection
         let renderQuery store query = QueryEndpoint.createQueryEndpointWithProtection
               (\value -> store.renderProtectedJson value |> Task.mapError (\_ -> AccessControl.StorageError "Protected response resolution failed"))
               query Nothing Nothing (QueryPageRequest {limit = 100, offset = 0})
@@ -294,14 +296,14 @@ spec = do
         writer.close
         eraser.close
         reconnected <- PostgresStore.new privateConfig
-        queryReader <- QueryStore.newFromConfig @ProtectedRead privateQueryConfig queryName |> Task.mapError toText
+        queryReader <- QueryStorePostgres.newFromConfig @ProtectedRead privateQueryConfig queryName |> Task.mapError toText
         afterReconnect <- renderQuery reconnected queryReader |> Task.mapError toText
         afterReconnect |> shouldSatisfy (Text.contains "Erased")
         afterReconnect |> shouldSatisfy (\value -> not (Text.contains "Available" value))
         afterReconnect |> shouldSatisfy (\value -> not (Text.contains "private-one" value))
         afterReconnect |> shouldSatisfy (\value -> not (Text.contains "private-two" value))
         replay <- reconnected.readAllStreamEvents entityName streamId |> Task.mapError toText |> Task.andThen Stream.toArray
-        let events = EventStore.collectStreamEvents replay
+        let events = EventStoreCore.collectStreamEvents replay
         Array.length events |> shouldBe 3
         events |> Task.mapArray (\event -> do
           rendered <- reconnected.renderProtectedJson event.event |> Task.mapError toText
@@ -311,7 +313,7 @@ spec = do
           serialized |> shouldSatisfy (Text.contains "approved fact")
           serialized |> shouldSatisfy (\value -> not (Text.contains "private-one" value))) |> discard
         repeated <- reconnected.eraseErasableKey target |> Task.mapError toText
-        repeated |> shouldBe EventStore.AlreadyErased
+        repeated |> shouldBe EventStoreCore.AlreadyErased
         reconnected.close
 
       it "erases only a matching application and stream, and survives a new pool" \_ -> do
@@ -336,49 +338,49 @@ spec = do
           RejectCommand _ -> Task.throw "Expected protected values"
         payload <- Event.payloadFromEvents entityName streamId [Json.toJSON (first, second)]
         store.insertWithErasableKeys keys (payload {Event.insertionType = Event.StreamCreation}) |> Task.mapError toText |> discard
-        let target = EventStore.ErasureTarget
+        let target = EventStoreCore.ErasureTarget
               { reference = Erasable.reference first,
                 entityName,
                 streamId
               }
-        let unknown = target {EventStore.reference = Uuid.toText unknownId}
+        let unknown = target {EventStoreCore.reference = Uuid.toText unknownId}
         unknownResult <- store.eraseErasableKey unknown |> Task.mapError toText
-        unknownResult |> shouldBe EventStore.UnknownReference
-        let wrongStream = target {EventStore.streamId = Event.StreamId (Uuid.toText otherId)}
+        unknownResult |> shouldBe EventStoreCore.UnknownReference
+        let wrongStream = target {EventStoreCore.streamId = Event.StreamId (Uuid.toText otherId)}
         wrongStreamResult <- store.eraseErasableKey wrongStream |> Task.asResult
         wrongStreamResult |> shouldSatisfy (\result -> case result of Err _ -> True; Ok _ -> False)
-        let wrongEntity = target {EventStore.entityName = Event.EntityName "other-entity"}
+        let wrongEntity = target {EventStoreCore.entityName = Event.EntityName "other-entity"}
         wrongEntityResult <- store.eraseErasableKey wrongEntity |> Task.asResult
         wrongEntityResult |> shouldSatisfy (\result -> case result of Err _ -> True; Ok _ -> False)
-        otherApplication <- PostgresStore.new (privateConfig {Postgres.erasableApplicationScope = "other-application"})
+        otherApplication <- PostgresStore.new (privateConfig {PostgresInternal.erasableApplicationScope = "other-application"})
         wrongApplicationResult <- otherApplication.eraseErasableKey target |> Task.asResult
         wrongApplicationResult |> shouldSatisfy (\result -> case result of Err _ -> True; Ok _ -> False)
         otherApplication.close
-        missingScope <- PostgresStore.new (privateConfig {Postgres.erasableApplicationScope = ""})
+        missingScope <- PostgresStore.new (privateConfig {PostgresInternal.erasableApplicationScope = ""})
         missingScopeResult <- missingScope.eraseErasableKey target |> Task.asResult
         missingScopeResult |> shouldSatisfy (\result -> case result of Err _ -> True; Ok _ -> False)
         missingScope.close
         before <- store.renderProtectedJson (Json.toJSON first) |> Task.mapError toText
         Json.encodeText before |> shouldSatisfy (Text.contains "first")
         firstErasure <- store.eraseErasableKey target |> Task.mapError toText
-        firstErasure |> shouldBe EventStore.ErasedNow
+        firstErasure |> shouldBe EventStoreCore.ErasedNow
         repeatedErasure <- store.eraseErasableKey target |> Task.mapError toText
-        repeatedErasure |> shouldBe EventStore.AlreadyErased
+        repeatedErasure |> shouldBe EventStoreCore.AlreadyErased
         store.close
         restarted <- PostgresStore.new privateConfig
         afterRestart <- restarted.eraseErasableKey target |> Task.mapError toText
-        afterRestart |> shouldBe EventStore.AlreadyErased
+        afterRestart |> shouldBe EventStoreCore.AlreadyErased
         erased <- restarted.renderProtectedJson (Json.toJSON first) |> Task.mapError toText
         Json.encodeText erased |> shouldSatisfy (Text.contains "Erased")
         remaining <- restarted.renderProtectedJson (Json.toJSON second) |> Task.mapError toText
         Json.encodeText remaining |> shouldSatisfy (Text.contains "second")
-        connection <- Postgres.defaultOps.acquire privateConfig
+        connection <- PostgresInternal.defaultOps.acquire privateConfig
         runReal connection (corruptFixtureKey (Erasable.reference second))
-        corruptResult <- restarted.eraseErasableKey (target {EventStore.reference = Erasable.reference second}) |> Task.asResult
+        corruptResult <- restarted.eraseErasableKey (target {EventStoreCore.reference = Erasable.reference second}) |> Task.asResult
         corruptResult |> shouldSatisfy (\result -> case result of Err _ -> True; Ok _ -> False)
         stillStored <- runReal connection (keyRecord (Erasable.reference second))
         stillStored |> shouldSatisfy (\value -> case value of Just (Just _) -> True; _ -> False)
-        Postgres.defaultOps.release connection
+        PostgresInternal.defaultOps.release connection
         restarted.close
 
     whenEnvVar "CRYPTOERASURE_TEST_DB" do
@@ -420,9 +422,9 @@ spec = do
           Just insertion -> Task.yield insertion.metadata.eventId
         store.insert (otherPayload {Event.insertionType = Event.StreamCreation}) |> Task.mapError toText |> discard
         let queryName = [fmt|erasable-copy-nonce-#{Uuid.toText queryNameId}|]
-        queryWriter <- QueryStore.newFromConfig @ProtectedRead privateQueryConfig queryName |> Task.mapError toText
+        queryWriter <- QueryStorePostgres.newFromConfig @ProtectedRead privateQueryConfig queryName |> Task.mapError toText
         queryWriter.atomicUpdate queryId (\_ -> Just (ProtectedRead {secret = protected})) |> Task.mapError toText
-        connection <- Postgres.defaultOps.acquire privateConfig
+        connection <- PostgresInternal.defaultOps.acquire privateConfig
         rawEvent <- runReal connection (eventJsonText eventId)
         rawOtherEvent <- runReal connection (eventJsonText otherEventId)
         rawQuery <- runReal connection (queryJsonText queryId)
@@ -482,18 +484,18 @@ spec = do
         Json.encodeText beforeOtherEvent |> shouldSatisfy (Text.contains marker)
         Json.encodeText beforeQuery |> shouldSatisfy (Text.contains marker)
         Json.encodeText beforeQuery |> shouldSatisfy (Text.contains "Available")
-        let target = EventStore.ErasureTarget
+        let target = EventStoreCore.ErasureTarget
               { reference = Erasable.reference protected,
                 entityName,
                 streamId
               }
-        wrongStream <- store.eraseErasableKey (target {EventStore.streamId = otherStreamId}) |> Task.asResult
+        wrongStream <- store.eraseErasableKey (target {EventStoreCore.streamId = otherStreamId}) |> Task.asResult
         wrongStream |> shouldSatisfy (\result -> case result of Err _ -> True; Ok _ -> False)
         erasedNow <- store.eraseErasableKey target |> Task.mapError toText
-        erasedNow |> shouldBe EventStore.ErasedNow
+        erasedNow |> shouldBe EventStoreCore.ErasedNow
         tombstone <- runReal connection (keyRecord (Erasable.reference protected))
         tombstone |> shouldBe (Just Nothing)
-        Postgres.defaultOps.release connection
+        PostgresInternal.defaultOps.release connection
         store.close
         reconnected <- PostgresStore.new privateConfig
         afterEvent <- reconnected.renderProtectedJson eventValue |> Task.mapError toText
@@ -534,7 +536,7 @@ spec = do
         payload <- Event.payloadFromEvents entityName streamId [original]
         store.insertWithErasableKeys keys (payload {Event.insertionType = Event.StreamCreation}) |> Task.mapError toText |> discard
         messages <- store.readAllStreamEvents entityName streamId |> Task.mapError toText |> Task.andThen Stream.toArray
-        stored <- case Array.first (EventStore.collectStreamEvents messages) of
+        stored <- case Array.first (EventStoreCore.collectStreamEvents messages) of
           Nothing -> Task.throw "Expected protected event"
           Just event -> Task.yield event.event
         pair <- case Json.decode @CollisionPair stored of
@@ -575,14 +577,14 @@ spec = do
           Ok _ -> fail "Corrupt active authentication tag was stored"
           Err _ -> pass
         after <- store.readAllStreamEvents entityName streamId |> Task.mapError toText |> Task.andThen Stream.toArray
-        Array.length (EventStore.collectStreamEvents after) |> shouldBe 1
+        Array.length (EventStoreCore.collectStreamEvents after) |> shouldBe 1
         store.close
 
       it "distinguishes unknown, active, and erased across a new pool" \_ -> do
         databaseName <- privateDatabase
         databasePort <- privatePort
         let privateConfig = config databaseName databasePort
-        connection <- Postgres.defaultOps.acquire privateConfig
+        connection <- PostgresInternal.defaultOps.acquire privateConfig
         runReal connection createKeyTable
         firstId <- Uuid.generate
         secondId <- Uuid.generate
@@ -596,8 +598,8 @@ spec = do
           _ -> fail "Fresh reference must be unknown"
         runReal connection (insertFixtureKey first firstKey)
         runReal connection (insertFixtureKey second secondKey)
-        Postgres.defaultOps.release connection
-        restarted <- Postgres.defaultOps.acquire privateConfig
+        PostgresInternal.defaultOps.release connection
+        restarted <- PostgresInternal.defaultOps.acquire privateConfig
         runReal restarted (eraseFixtureKey first)
         erased <- runReal restarted (keyRecord first)
         case erased of
@@ -616,7 +618,7 @@ spec = do
         case remaining of
           Just (Just _) -> pass
           _ -> fail "Independent reference must remain active"
-        Postgres.defaultOps.release restarted
+        PostgresInternal.defaultOps.release restarted
 
       it "stores encrypted events atomically and resolves fresh key state after restart" \_ -> do
         databaseName <- privateDatabase
@@ -643,12 +645,12 @@ spec = do
         payload <- Event.payloadFromEvents entityName streamId [eventJson]
         store.insertWithErasableKeys keys (payload {Event.insertionType = Event.StreamCreation}) |> Task.mapError toText
         repeated <- store.insertWithErasableKeys keys (payload {Event.insertionType = Event.StreamCreation}) |> Task.asResult
-        repeated |> shouldBe (Err (EventStore.InsertionError Event.ConsistencyCheckFailed))
+        repeated |> shouldBe (Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed))
         let eventId = case Array.first payload.insertions of
               Just insertion -> insertion.metadata.eventId
               Nothing -> panic "Payload must have one insertion"
         equivalentRetry <- store.insert (payload {Event.insertionType = Event.AnyStreamState}) |> Task.asResult
-        equivalentRetry |> shouldBe (Err (EventStore.InsertionError Event.ConsistencyCheckFailed))
+        equivalentRetry |> shouldBe (Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed))
         conflictingPayload <- Event.payloadFromEvents entityName streamId
           [Json.object [("private", Json.toJSON protected), ("retained", Json.toJSON ("changed" :: Text))]]
         conflictingInsertions <- case Array.first conflictingPayload.insertions of
@@ -661,7 +663,7 @@ spec = do
           { Event.insertions = conflictingInsertions,
             Event.insertionType = Event.AnyStreamState
           }) |> Task.asResult
-        conflict |> shouldBe (Err (EventStore.InsertionError Event.ConsistencyCheckFailed))
+        conflict |> shouldBe (Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed))
         let otherDecision = do
               other <- Erasable.new (Json.toJSON ("other secret" :: Text))
               Accept Event.AnyStreamState [other]
@@ -682,7 +684,7 @@ spec = do
           { Event.insertions = otherInsertions,
             Event.insertionType = Event.AnyStreamState
           }) |> Task.asResult
-        otherRetry |> shouldBe (Err (EventStore.InsertionError Event.ConsistencyCheckFailed))
+        otherRetry |> shouldBe (Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed))
         strippedPayload <- Event.payloadFromEvents entityName streamId [Json.toJSON ("stripped" :: Text)]
         strippedInsertions <- case Array.first strippedPayload.insertions of
           Nothing -> Task.throw "Expected stripped insertion"
@@ -694,7 +696,7 @@ spec = do
           { Event.insertions = strippedInsertions,
             Event.insertionType = Event.AnyStreamState
           }) |> Task.asResult
-        strippedRetry |> shouldBe (Err (EventStore.InsertionError Event.ConsistencyCheckFailed))
+        strippedRetry |> shouldBe (Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed))
         mixedPayload <- Event.payloadFromEvents entityName streamId
           [Json.toJSON ("stripped" :: Text), Json.toJSON ("new event" :: Text)]
         (mixedInsertions, newEventId) <- case (Array.get 0 mixedPayload.insertions, Array.get 1 mixedPayload.insertions) of
@@ -707,12 +709,12 @@ spec = do
           { Event.insertions = mixedInsertions,
             Event.insertionType = Event.AnyStreamState
           }) |> Task.asResult
-        mixedRetry |> shouldBe (Err (EventStore.InsertionError Event.ConsistencyCheckFailed))
+        mixedRetry |> shouldBe (Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed))
         recoveredPayload <- Event.payloadFromEvents entityName streamId [Json.toJSON protected]
         store.insert (recoveredPayload {Event.insertionType = Event.AnyStreamState}) |> Task.mapError toText |> discard
         recovered <- store.readAllStreamEvents entityName streamId |> Task.mapError toText |> Task.andThen Stream.toArray
-        Array.length (EventStore.collectStreamEvents recovered) |> shouldBe 2
-        connection <- Postgres.defaultOps.acquire privateConfig
+        Array.length (EventStoreCore.collectStreamEvents recovered) |> shouldBe 2
+        connection <- PostgresInternal.defaultOps.acquire privateConfig
         rawStored <- runReal connection (eventJsonText eventId)
         orphan <- runReal connection (keyRecord (Erasable.reference other))
         orphan |> shouldBe Nothing
@@ -721,30 +723,30 @@ spec = do
         case rawStored of
           Nothing -> fail "Expected committed event"
           Just storedText -> storedText |> shouldSatisfy (\value -> not (Text.contains marker value) && not (Text.contains "changed" value))
-        Postgres.defaultOps.release connection
+        PostgresInternal.defaultOps.release connection
         store.close
         restarted <- PostgresStore.new privateConfig
         messages <- restarted.readAllStreamEvents entityName streamId |> Task.mapError toText |> Task.andThen Stream.toArray
-        let events = EventStore.collectStreamEvents messages
+        let events = EventStoreCore.collectStreamEvents messages
         storedEvent <- case Array.first events of
           Nothing -> Task.throw "Expected event after restart"
           Just value -> Task.yield value
         available <- restarted.renderProtectedJson storedEvent.event |> Task.mapError toText
         Json.encodeText available |> shouldSatisfy (Text.contains marker)
         queryName <- Uuid.generate
-        queryStore <- QueryStore.newFromConfig @Json.Value privateQueryConfig [fmt|erasable-m1-fixture-#{Uuid.toText queryName}|] |> Task.mapError toText
+        queryStore <- QueryStorePostgres.newFromConfig @Json.Value privateQueryConfig [fmt|erasable-m1-fixture-#{Uuid.toText queryName}|] |> Task.mapError toText
         queryId <- Uuid.generate
         queryStore.atomicUpdate queryId (\_ -> Just storedEvent.event) |> Task.mapError toText
-        queryConnection <- Postgres.defaultOps.acquire privateConfig
+        queryConnection <- PostgresInternal.defaultOps.acquire privateConfig
         queryStored <- runReal queryConnection (queryJsonText queryId)
         case queryStored of
           Nothing -> fail "Expected protected query row"
           Just queryText -> do
             queryText |> shouldSatisfy (\value -> not (Text.contains marker value))
             rawStored |> shouldSatisfy (\eventText -> eventText != Just queryText)
-        Postgres.defaultOps.release queryConnection
+        PostgresInternal.defaultOps.release queryConnection
         authorizedName <- Uuid.generate
-        authorizedStore <- QueryStore.newFromConfig @ProtectedRead privateQueryConfig [fmt|erasable-m1-authorized-#{Uuid.toText authorizedName}|] |> Task.mapError toText
+        authorizedStore <- QueryStorePostgres.newFromConfig @ProtectedRead privateQueryConfig [fmt|erasable-m1-authorized-#{Uuid.toText authorizedName}|] |> Task.mapError toText
         authorizedId <- Uuid.generate
         authorizedStore.atomicUpdate authorizedId (\_ -> Just (ProtectedRead {secret = protected})) |> Task.mapError toText
         let readAuthorized = QueryEndpoint.createQueryEndpointWithProtection
@@ -753,13 +755,13 @@ spec = do
         beforeErasure <- readAuthorized |> Task.mapError toText
         beforeErasure |> shouldSatisfy (Text.contains "Available")
         beforeErasure |> shouldSatisfy (Text.contains marker)
-        keyConnection <- Postgres.defaultOps.acquire privateConfig
+        keyConnection <- PostgresInternal.defaultOps.acquire privateConfig
         runReal keyConnection (eraseFixtureKey (Erasable.reference protected))
         erased <- runReal keyConnection (keyRecord (Erasable.reference protected))
         case erased of
           Just Nothing -> pass
           _ -> fail "Expected erased tombstone"
-        Postgres.defaultOps.release keyConnection
+        PostgresInternal.defaultOps.release keyConnection
         unavailable <- restarted.renderProtectedJson storedEvent.event |> Task.mapError toText
         Json.encodeText unavailable |> shouldSatisfy (\value -> not (Text.contains marker value))
         Json.encodeText unavailable |> shouldSatisfy (Text.contains "Erased")
@@ -793,7 +795,7 @@ spec = do
         case result of
           Ok _ -> fail "Conflicting event must fail"
           Err _ -> pass
-        connection <- Postgres.defaultOps.acquire privateConfig
+        connection <- PostgresInternal.defaultOps.acquire privateConfig
         state <- runReal connection (keyRecord (Erasable.reference protected))
         case state of
           Nothing -> pass
@@ -803,7 +805,7 @@ spec = do
               Nothing -> panic "Payload must have one insertion"
         stored <- runReal connection (eventJsonText secondEventId)
         stored |> shouldBe Nothing
-        Postgres.defaultOps.release connection
+        PostgresInternal.defaultOps.release connection
         store.close
 
       it "rolls back keys when event insertion fails inside the same statement" \_ -> do
@@ -833,7 +835,7 @@ spec = do
         case result of
           Ok _ -> fail "Duplicate event IDs in one batch must fail"
           Err _ -> pass
-        connection <- Postgres.defaultOps.acquire privateConfig
+        connection <- PostgresInternal.defaultOps.acquire privateConfig
         values |> Task.mapArray (\value -> do
           state <- runReal connection (keyRecord (Erasable.reference value))
           state |> shouldBe Nothing)
@@ -842,7 +844,7 @@ spec = do
           Just insertion -> insertion.metadata.eventId
           Nothing -> panic "Payload must have insertions"))
         stored |> shouldBe Nothing
-        Postgres.defaultOps.release connection
+        PostgresInternal.defaultOps.release connection
         store.close
 
       it "rolls back the key and event when a writer disconnects inside the atomic statement" \_ -> do
@@ -850,8 +852,8 @@ spec = do
         databasePort <- privatePort
         let privateConfig = config databaseName databasePort
         store <- PostgresStore.new privateConfig
-        gateOwner <- Postgres.defaultOps.acquire (privateConfig {Postgres.poolSize = 1})
-        observer <- Postgres.defaultOps.acquire (privateConfig {Postgres.poolSize = 1})
+        gateOwner <- PostgresInternal.defaultOps.acquire (privateConfig {PostgresInternal.poolSize = 1})
+        observer <- PostgresInternal.defaultOps.acquire (privateConfig {PostgresInternal.poolSize = 1})
         entityId <- Uuid.generate
         let streamId = Event.StreamId (Uuid.toText entityId)
         let entityName = Event.EntityName "erasable-disconnect"
@@ -873,9 +875,9 @@ spec = do
         Task.finally
           (do
             releaseInsertGate gateOwner |> Task.asResult |> discard
-            Postgres.defaultOps.release gateOwner
+            PostgresInternal.defaultOps.release gateOwner
             removeInsertGate observer
-            Postgres.defaultOps.release observer)
+            PostgresInternal.defaultOps.release observer)
           do
             attempt <- AsyncTask.run (store.insertWithErasableKeys keys payload |> Task.asResult)
             waitForBlockedWriters observer 1 100
@@ -886,7 +888,7 @@ spec = do
             terminated |> shouldBe True
             result <- AsyncTask.waitFor attempt
             case result of
-              Err (EventStore.InsertionError (Event.InsertionFailed _)) -> pass
+              Err (EventStoreCore.InsertionError (Event.InsertionFailed _)) -> pass
               _ -> fail "A disconnected SQL writer must return an insertion storage error"
             absentEvent <- runReal observer (eventJsonText eventId)
             absentKey <- runReal observer (keyRecord (Erasable.reference protected))
@@ -896,19 +898,19 @@ spec = do
         reconnected <- PostgresStore.new privateConfig
         reconnected.insertWithErasableKeys keys payload |> Task.mapError toText |> discard
         recovered <- reconnected.readAllStreamEvents entityName streamId |> Task.mapError toText |> Task.andThen Stream.toArray
-        Array.length (EventStore.collectStreamEvents recovered) |> shouldBe 1
-        let target = EventStore.ErasureTarget
+        Array.length (EventStoreCore.collectStreamEvents recovered) |> shouldBe 1
+        let target = EventStoreCore.ErasureTarget
               { reference = Erasable.reference protected,
                 entityName,
                 streamId
               }
         reconnected.eraseErasableKey target |> Task.mapError toText |> discard
         repeated <- reconnected.insertWithErasableKeys keys payload |> Task.asResult
-        repeated |> shouldBe (Err (EventStore.InsertionError Event.ConsistencyCheckFailed))
-        verifyConnection <- Postgres.defaultOps.acquire privateConfig
+        repeated |> shouldBe (Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed))
+        verifyConnection <- PostgresInternal.defaultOps.acquire privateConfig
         tombstone <- runReal verifyConnection (keyRecord (Erasable.reference protected))
         tombstone |> shouldBe (Just Nothing)
-        Postgres.defaultOps.release verifyConnection
+        PostgresInternal.defaultOps.release verifyConnection
         reconnected.close
 
       whenEnvVar "CRYPTOERASURE_COMMIT_PROXY_PORT" do
@@ -919,7 +921,7 @@ spec = do
           let privateConfig = config databaseName databasePort
           let proxyConfig = config databaseName proxyPort
           writer <- PostgresStore.new proxyConfig
-          observer <- Postgres.defaultOps.acquire privateConfig
+          observer <- PostgresInternal.defaultOps.acquire privateConfig
           entityId <- Uuid.generate
           let streamId = Event.StreamId (Uuid.toText entityId)
           let entityName = Event.EntityName "erasable-uncertain-commit"
@@ -938,7 +940,7 @@ spec = do
                 Just insertion -> insertion.metadata.eventId
           uncertain <- writer.insertWithErasableKeys keys payload |> Task.asResult
           case uncertain of
-            Err (EventStore.InsertionError (Event.InsertionFailed _)) -> pass
+            Err (EventStoreCore.InsertionError (Event.InsertionFailed _)) -> pass
             _ -> fail "A lost commit response must leave the caller uncertain"
           durableEvent <- runReal observer (eventJsonText eventId)
           durableKey <- runReal observer (keyRecord (Erasable.reference protected))
@@ -949,7 +951,7 @@ spec = do
           writer.close
           reconnected <- PostgresStore.new privateConfig
           exactRetry <- reconnected.insertWithErasableKeys keys payload |> Task.asResult
-          exactRetry |> shouldBe (Err (EventStore.InsertionError Event.ConsistencyCheckFailed))
+          exactRetry |> shouldBe (Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed))
           conflicting <- Event.payloadFromEvents entityName streamId
             [Json.object [("protected", Json.toJSON protected), ("retained", Json.toJSON ("changed" :: Text))]]
           let conflictingInsertions = conflicting.insertions |> Array.map (\insertion -> do
@@ -957,28 +959,28 @@ spec = do
                 Event.Insertion {id = insertion.id, event = insertion.event, metadata = repeatedMetadata})
           conflictResult <- reconnected.insert (conflicting
             {Event.insertions = conflictingInsertions, Event.insertionType = Event.AnyStreamState}) |> Task.asResult
-          conflictResult |> shouldBe (Err (EventStore.InsertionError Event.ConsistencyCheckFailed))
+          conflictResult |> shouldBe (Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed))
           stripped <- Event.payloadFromEvents entityName streamId [Json.toJSON ("stripped" :: Text)]
           let strippedInsertions = stripped.insertions |> Array.map (\insertion -> do
                 let repeatedMetadata = insertion.metadata {eventId = eventId}
                 Event.Insertion {id = insertion.id, event = insertion.event, metadata = repeatedMetadata})
           strippedResult <- reconnected.insert (stripped
             {Event.insertions = strippedInsertions, Event.insertionType = Event.AnyStreamState}) |> Task.asResult
-          strippedResult |> shouldBe (Err (EventStore.InsertionError Event.ConsistencyCheckFailed))
+          strippedResult |> shouldBe (Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed))
           messages <- reconnected.readAllStreamEvents entityName streamId |> Task.mapError toText |> Task.andThen Stream.toArray
-          Array.length (EventStore.collectStreamEvents messages) |> shouldBe 1
-          let target = EventStore.ErasureTarget
+          Array.length (EventStoreCore.collectStreamEvents messages) |> shouldBe 1
+          let target = EventStoreCore.ErasureTarget
                 { reference = Erasable.reference protected,
                   entityName,
                   streamId
                 }
           reconnected.eraseErasableKey target |> Task.mapError toText |> discard
           afterErasure <- reconnected.insertWithErasableKeys keys payload |> Task.asResult
-          afterErasure |> shouldBe (Err (EventStore.InsertionError Event.ConsistencyCheckFailed))
+          afterErasure |> shouldBe (Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed))
           tombstone <- runReal observer (keyRecord (Erasable.reference protected))
           tombstone |> shouldBe (Just Nothing)
           reconnected.close
-          Postgres.defaultOps.release observer
+          PostgresInternal.defaultOps.release observer
 
       it "keeps one protected event and key across concurrent pool retries and reconnect" \_ -> do
         databaseName <- privateDatabase
@@ -1016,15 +1018,15 @@ spec = do
               let repeatedMetadata = insertion.metadata {eventId = eventId}
               Event.Insertion {id = insertion.id, event = insertion.event, metadata = repeatedMetadata})
         let conflictingPayload = secondPayload {Event.insertions = collision}
-        gateOwner <- Postgres.defaultOps.acquire (privateConfig {Postgres.poolSize = 1})
-        observer <- Postgres.defaultOps.acquire (privateConfig {Postgres.poolSize = 1})
+        gateOwner <- PostgresInternal.defaultOps.acquire (privateConfig {PostgresInternal.poolSize = 1})
+        observer <- PostgresInternal.defaultOps.acquire (privateConfig {PostgresInternal.poolSize = 1})
         installInsertGate observer
         holdInsertGate gateOwner
         winner <- Task.finally
           (do
-            Postgres.defaultOps.release gateOwner
+            PostgresInternal.defaultOps.release gateOwner
             removeInsertGate observer
-            Postgres.defaultOps.release observer)
+            PostgresInternal.defaultOps.release observer)
           do
             firstAttempt <- AsyncTask.run (firstStore.insertWithErasableKeys firstKeys firstPayload |> Task.asResult)
             secondAttempt <- AsyncTask.run (secondStore.insertWithErasableKeys secondKeys conflictingPayload |> Task.asResult)
@@ -1033,10 +1035,10 @@ spec = do
             firstResult <- AsyncTask.waitFor firstAttempt
             secondResult <- AsyncTask.waitFor secondAttempt
             case (firstResult, secondResult) of
-              (Ok _, Err (EventStore.InsertionError (Event.InsertionFailed error))) -> do
+              (Ok _, Err (EventStoreCore.InsertionError (Event.InsertionFailed error))) -> do
                 error |> shouldSatisfy (Text.contains "23505")
                 Task.yield firstProtected
-              (Err (EventStore.InsertionError (Event.InsertionFailed error)), Ok _) -> do
+              (Err (EventStoreCore.InsertionError (Event.InsertionFailed error)), Ok _) -> do
                 error |> shouldSatisfy (Text.contains "23505")
                 Task.yield secondProtected
               _ -> Task.throw "Exactly one overlapping SQL writer must commit"
@@ -1045,11 +1047,11 @@ spec = do
         reconnected <- PostgresStore.new privateConfig
         firstRetry <- reconnected.insertWithErasableKeys firstKeys firstPayload |> Task.asResult
         secondRetry <- reconnected.insertWithErasableKeys secondKeys conflictingPayload |> Task.asResult
-        firstRetry |> shouldBe (Err (EventStore.InsertionError Event.ConsistencyCheckFailed))
-        secondRetry |> shouldBe (Err (EventStore.InsertionError Event.ConsistencyCheckFailed))
+        firstRetry |> shouldBe (Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed))
+        secondRetry |> shouldBe (Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed))
         messages <- reconnected.readAllStreamEvents entityName streamId |> Task.mapError toText |> Task.andThen Stream.toArray
-        Array.length (EventStore.collectStreamEvents messages) |> shouldBe 1
-        connection <- Postgres.defaultOps.acquire privateConfig
+        Array.length (EventStoreCore.collectStreamEvents messages) |> shouldBe 1
+        connection <- PostgresInternal.defaultOps.acquire privateConfig
         winnerKey <- runReal connection (keyRecord (Erasable.reference winner))
         winnerKey |> shouldSatisfy (\value -> case value of Just (Just _) -> True; _ -> False)
         let loser = if Erasable.reference winner == Erasable.reference firstProtected then secondProtected else firstProtected
@@ -1057,8 +1059,8 @@ spec = do
         loserKey |> shouldBe Nothing
         storedEvent <- runReal connection (eventJsonText eventId)
         storedEvent |> shouldSatisfy (\value -> case value of Just text -> Text.contains (Erasable.reference winner) text; Nothing -> False)
-        Postgres.defaultOps.release connection
-        let target = EventStore.ErasureTarget
+        PostgresInternal.defaultOps.release connection
+        let target = EventStoreCore.ErasureTarget
               { reference = Erasable.reference winner,
                 entityName,
                 streamId
@@ -1066,16 +1068,16 @@ spec = do
         reconnected.eraseErasableKey target |> Task.mapError toText |> discard
         firstAfterErasure <- reconnected.insertWithErasableKeys firstKeys firstPayload |> Task.asResult
         secondAfterErasure <- reconnected.insertWithErasableKeys secondKeys conflictingPayload |> Task.asResult
-        firstAfterErasure |> shouldBe (Err (EventStore.InsertionError Event.ConsistencyCheckFailed))
-        secondAfterErasure |> shouldBe (Err (EventStore.InsertionError Event.ConsistencyCheckFailed))
+        firstAfterErasure |> shouldBe (Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed))
+        secondAfterErasure |> shouldBe (Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed))
         erased <- reconnected.renderProtectedJson (Json.toJSON winner) |> Task.mapError toText
         Json.encodeText erased |> shouldSatisfy (Text.contains "Erased")
-        finalConnection <- Postgres.defaultOps.acquire privateConfig
+        finalConnection <- PostgresInternal.defaultOps.acquire privateConfig
         tombstone <- runReal finalConnection (keyRecord (Erasable.reference winner))
         tombstone |> shouldBe (Just Nothing)
         remainingLoser <- runReal finalConnection (keyRecord (Erasable.reference loser))
         remainingLoser |> shouldBe Nothing
-        Postgres.defaultOps.release finalConnection
+        PostgresInternal.defaultOps.release finalConnection
         reconnected.close
 
       it "rejects a changed envelope with a duplicate reference" \_ -> do
@@ -1119,14 +1121,14 @@ spec = do
         let secondEventId = case Array.first secondPayload.insertions of
               Just insertion -> insertion.metadata.eventId
               Nothing -> panic "Expected a second insertion"
-        connection <- Postgres.defaultOps.acquire privateConfig
+        connection <- PostgresInternal.defaultOps.acquire privateConfig
         absent <- runReal connection (eventJsonText secondEventId)
         absent |> shouldBe Nothing
         storedKey <- runReal connection (keyRecord (Erasable.reference protected))
         storedKey |> shouldSatisfy (\value -> case value of Just (Just _) -> True; _ -> False)
-        Postgres.defaultOps.release connection
+        PostgresInternal.defaultOps.release connection
         messages <- store.readAllStreamEvents entityName streamId |> Task.mapError toText |> Task.andThen Stream.toArray
-        Array.length (EventStore.collectStreamEvents messages) |> shouldBe 1
+        Array.length (EventStoreCore.collectStreamEvents messages) |> shouldBe 1
         store.close
 
       it "rolls back a fresh key and events when another key in the batch already exists" \_ -> do
@@ -1160,12 +1162,12 @@ spec = do
         mixedPayload <- Event.payloadFromEvents entityName streamId [Json.toJSON fresh, Json.toJSON existing]
         failed <- store.insertWithErasableKeys (freshKeys |> Array.append existingKeys) mixedPayload |> Task.asResult
         case failed of
-          Err (EventStore.InsertionError (Event.InsertionFailed error)) ->
+          Err (EventStoreCore.InsertionError (Event.InsertionFailed error)) ->
             error |> shouldSatisfy (Text.contains "23505")
           _ -> fail "A duplicate key must reject the mixed batch"
         store.close
         observer <- PostgresStore.new privateConfig
-        connection <- Postgres.defaultOps.acquire privateConfig
+        connection <- PostgresInternal.defaultOps.acquire privateConfig
         freshState <- runReal connection (keyRecord (Erasable.reference fresh))
         freshState |> shouldBe Nothing
         existingState <- runReal connection (keyRecord (Erasable.reference existing))
@@ -1174,9 +1176,9 @@ spec = do
           stored <- runReal connection (eventJsonText insertion.metadata.eventId)
           stored |> shouldBe Nothing)
           |> discard
-        Postgres.defaultOps.release connection
+        PostgresInternal.defaultOps.release connection
         messages <- observer.readAllStreamEvents entityName streamId |> Task.mapError toText |> Task.andThen Stream.toArray
-        let events = EventStore.collectStreamEvents messages
+        let events = EventStoreCore.collectStreamEvents messages
         Array.length events |> shouldBe 1
         previous <- case Array.first events of
           Nothing -> Task.throw "Expected original event"
@@ -1185,9 +1187,9 @@ spec = do
         observer.close
 
 
-eventJsonText :: Uuid -> Session.Session (Maybe Text)
+eventJsonText :: Uuid -> Session (Maybe Text)
 eventJsonText eventId = do
-  let statement :: Statement UUID.UUID (Maybe Text) =
+  let statement :: Statement UUID (Maybe Text) =
         Statement
           "SELECT eventData::text FROM Events WHERE eventId = $1"
           (Encoders.param (Encoders.nonNullable Encoders.uuid))
@@ -1196,29 +1198,29 @@ eventJsonText eventId = do
   Session.statement (Uuid.toLegacy eventId) statement
 
 
-installInsertGate :: Postgres.Connection -> Task Text Unit
+installInsertGate :: PostgresInternal.Connection -> Task Text Unit
 installInsertGate connection =
   runReal connection do
     Session.sql "CREATE FUNCTION cryptoerasure_insert_gate() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(782391); RETURN NEW; END $$"
     Session.sql "CREATE TRIGGER cryptoerasure_insert_gate BEFORE INSERT ON Events FOR EACH ROW EXECUTE FUNCTION cryptoerasure_insert_gate()"
 
 
-removeInsertGate :: Postgres.Connection -> Task Text Unit
+removeInsertGate :: PostgresInternal.Connection -> Task Text Unit
 removeInsertGate connection =
   runReal connection do
     Session.sql "DROP TRIGGER IF EXISTS cryptoerasure_insert_gate ON Events"
     Session.sql "DROP FUNCTION IF EXISTS cryptoerasure_insert_gate()"
 
 
-holdInsertGate :: Postgres.Connection -> Task Text Unit
+holdInsertGate :: PostgresInternal.Connection -> Task Text Unit
 holdInsertGate connection = runReal connection (Session.sql "DO $$ BEGIN PERFORM pg_advisory_lock(782391); END $$")
 
 
-releaseInsertGate :: Postgres.Connection -> Task Text Unit
+releaseInsertGate :: PostgresInternal.Connection -> Task Text Unit
 releaseInsertGate connection = runReal connection (Session.sql "DO $$ BEGIN PERFORM pg_advisory_unlock(782391); END $$")
 
 
-blockedWriterCount :: Postgres.Connection -> Task Text Int64
+blockedWriterCount :: PostgresInternal.Connection -> Task Text Int64
 blockedWriterCount connection =
   runReal connection do
     let statement :: Statement () Int64 = Statement
@@ -1229,7 +1231,7 @@ blockedWriterCount connection =
     Session.statement () statement
 
 
-blockedWriterPid :: Postgres.Connection -> Task Text (Maybe Int64)
+blockedWriterPid :: PostgresInternal.Connection -> Task Text (Maybe Int64)
 blockedWriterPid connection =
   runReal connection do
     let statement :: Statement () (Maybe Int64) = Statement
@@ -1240,7 +1242,7 @@ blockedWriterPid connection =
     Session.statement () statement
 
 
-waitForBlockedWriters :: Postgres.Connection -> Int64 -> Int -> Task Text Unit
+waitForBlockedWriters :: PostgresInternal.Connection -> Int64 -> Int -> Task Text Unit
 waitForBlockedWriters connection expected attempts = do
   observed <- blockedWriterCount connection
   Task.unless (observed >= expected) do
@@ -1251,7 +1253,7 @@ waitForBlockedWriters connection expected attempts = do
         waitForBlockedWriters connection expected (attempts - 1)
 
 
-terminateWriter :: Postgres.Connection -> Int64 -> Task Text Bool
+terminateWriter :: PostgresInternal.Connection -> Int64 -> Task Text Bool
 terminateWriter connection backendPid =
   runReal connection do
     let statement :: Statement Int64 Bool = Statement
@@ -1262,14 +1264,14 @@ terminateWriter connection backendPid =
     Session.statement backendPid statement
 
 
-createKeyTable :: Session.Session ()
+createKeyTable :: Session ()
 createKeyTable =
   Session.sql "CREATE TABLE IF NOT EXISTS erasable_keys (reference TEXT PRIMARY KEY, key_bytes BYTEA NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now())"
 
 
-insertFixtureKey :: Text -> Bytes.Bytes -> Session.Session ()
+insertFixtureKey :: Text -> Bytes -> Session ()
 insertFixtureKey reference key = do
-  let statement :: Statement (Text, ByteString.ByteString) () =
+  let statement :: Statement (Text, ByteString) () =
         Statement
           "INSERT INTO erasable_keys (reference, key_bytes) VALUES ($1, $2)"
           (((\(ref, _) -> ref) >$< Encoders.param (Encoders.nonNullable Encoders.text))
@@ -1279,9 +1281,9 @@ insertFixtureKey reference key = do
   Session.statement (reference, Bytes.unwrap key) statement
 
 
-keyRecord :: Text -> Session.Session (Maybe (Maybe ByteString.ByteString))
+keyRecord :: Text -> Session (Maybe (Maybe ByteString))
 keyRecord reference = do
-  let statement :: Statement Text (Maybe (Maybe ByteString.ByteString)) =
+  let statement :: Statement Text (Maybe (Maybe ByteString)) =
         Statement
           "SELECT key_bytes FROM erasable_keys WHERE reference = $1"
           (Encoders.param (Encoders.nonNullable Encoders.text))
@@ -1290,7 +1292,7 @@ keyRecord reference = do
   Session.statement reference statement
 
 
-corruptFixtureKey :: Text -> Session.Session ()
+corruptFixtureKey :: Text -> Session ()
 corruptFixtureKey reference = do
   let statement :: Statement Text () =
         Statement
@@ -1301,7 +1303,7 @@ corruptFixtureKey reference = do
   Session.statement reference statement
 
 
-eraseFixtureKey :: Text -> Session.Session ()
+eraseFixtureKey :: Text -> Session ()
 eraseFixtureKey reference = do
   let statement :: Statement Text () =
         Statement
@@ -1312,9 +1314,9 @@ eraseFixtureKey reference = do
   Session.statement reference statement
 
 
-queryJsonText :: Uuid -> Session.Session (Maybe Text)
+queryJsonText :: Uuid -> Session (Maybe Text)
 queryJsonText queryId = do
-  let statement :: Statement UUID.UUID (Maybe Text) =
+  let statement :: Statement UUID (Maybe Text) =
         Statement
           "SELECT state_json::text FROM query_object_store WHERE instance_uuid = $1"
           (Encoders.param (Encoders.nonNullable Encoders.uuid))

@@ -178,24 +178,27 @@ def repl(fixture, directory, name, expressions, env):
 
 
 COMMON = """:set -XOverloadedStrings -XTypeApplications -XOverloadedRecordDot
-import Prelude qualified as P
-import Control.Concurrent qualified as Conc
-import Http.Client qualified as H
-import Http.Client.Internal qualified as R
-import Network.HTTP.Client qualified as HC
-import Network.HTTP.Client.TLS qualified as HT
+import Prelude qualified as GhcPrelude
+import Control.Concurrent qualified as Concurrent
+import Http.Client (Response)
+import Http.Client qualified as Client
+import Http.Client.Internal qualified as Internal
+import Network.HTTP.Client qualified as HttpClient
+import Network.HTTP.Client.TLS qualified as HttpTLS
 import Network.HTTP.Types.Status qualified as Status
-import Network.Connection qualified as C
+import Network.Connection qualified as Connection
 import Network.TLS qualified as TLS
-import Data.X509.CertificateStore qualified as CA
-import Control.Exception qualified as E
+import Data.X509.CertificateStore qualified as CertificateStore
+import Control.Exception qualified as Exception
 import System.Timeout qualified as Timeout
 import Task qualified
-import Bytes qualified as B
-import Text qualified as T
-import Array qualified as A
-import Result qualified as Result
-let responseIs :: T.Text -> T.Text -> H.Response B.Bytes -> P.Bool; responseIs kind bytes response = response.statusCode P.== 200 P.&& P.elem ("x-fixture", kind) (A.toLinkedList (A.map (\\(name, value) -> (T.toLower name, value)) response.headers)) P.&& response.body P.== T.toBytes bytes
+import Bytes (Bytes)
+import Bytes qualified
+import Text (Text)
+import Text qualified
+import Array qualified
+import Result qualified
+let responseIs :: Text -> Text -> Response Bytes -> GhcPrelude.Bool; responseIs kind bytes response = response.statusCode GhcPrelude.== 200 GhcPrelude.&& GhcPrelude.elem ("x-fixture", kind) (Array.toLinkedList (Array.map (\\(name, value) -> (Text.toLower name, value)) response.headers)) GhcPrelude.&& response.body GhcPrelude.== Text.toBytes bytes
 """
 
 
@@ -218,21 +221,21 @@ def tls_case(fixture, directory):
     context, cert = certificate(directory)
     port = fixture.start("tls", context)
     text = f"""
-let params = (TLS.defaultParamsClient "" "") {{TLS.clientSupported=TLS.defaultSupported {{TLS.supportedVersions=H.secureTlsSupportedVersions}}}}
-P.Just trust <- CA.readCertificateStore {json.dumps(str(cert))}
+let params = (TLS.defaultParamsClient "" "") {{TLS.clientSupported=TLS.defaultSupported {{TLS.supportedVersions=Client.secureTlsSupportedVersions}}}}
+GhcPrelude.Just trust <- CertificateStore.readCertificateStore {json.dumps(str(cert))}
 let trustedParams = params {{TLS.clientShared=(TLS.clientShared params) {{TLS.sharedCAStore=trust}}}}
-trusted <- HC.newManager (HC.managerSetProxy HC.noProxy (HT.mkManagerSettings (C.TLSSettings trustedParams) P.Nothing))
-untrusted <- HC.newManager (HC.managerSetProxy HC.noProxy (HT.mkManagerSettings (C.TLSSettings params) P.Nothing))
-rightName <- HC.parseRequest "https://localhost:{port}/tls"
-wrongName <- HC.parseRequest "https://127.0.0.1:{port}/tls"
-positive <- E.try @HC.HttpException (HC.httpLbs rightName trusted)
-negativeCa <- E.try @HC.HttpException (HC.httpLbs rightName untrusted)
-negativeHost <- E.try @HC.HttpException (HC.httpLbs wrongName trusted)
-P.print ("TLS_TRUSTED" :: P.String, P.either (P.const P.False) (\\response -> HC.responseStatus response P.== Status.status200 P.&& P.lookup "X-Fixture" (HC.responseHeaders response) P.== P.Just "tls" P.&& HC.responseBody response P.== "1234") positive)
-P.print ("TLS_UNTRUSTED" :: P.String, P.either (P.const P.True) (P.const P.False) negativeCa)
-P.print ("TLS_WRONG_HOST" :: P.String, P.either (P.const P.True) (P.const P.False) negativeHost)
-public <- Task.runResult (H.sendSecure H.Get (H.withUrl "https://localhost:{port}/public-untrusted" H.request) B.empty)
-P.print ("PUBLIC_UNTRUSTED" :: P.String, Result.isErr public)
+trusted <- HttpClient.newManager (HttpClient.managerSetProxy HttpClient.noProxy (HttpTLS.mkManagerSettings (Connection.TLSSettings trustedParams) GhcPrelude.Nothing))
+untrusted <- HttpClient.newManager (HttpClient.managerSetProxy HttpClient.noProxy (HttpTLS.mkManagerSettings (Connection.TLSSettings params) GhcPrelude.Nothing))
+rightName <- HttpClient.parseRequest "https://localhost:{port}/tls"
+wrongName <- HttpClient.parseRequest "https://127.0.0.1:{port}/tls"
+positive <- Exception.try @HttpClient.HttpException (HttpClient.httpLbs rightName trusted)
+negativeCa <- Exception.try @HttpClient.HttpException (HttpClient.httpLbs rightName untrusted)
+negativeHost <- Exception.try @HttpClient.HttpException (HttpClient.httpLbs wrongName trusted)
+GhcPrelude.print ("TLS_TRUSTED" :: GhcPrelude.String, GhcPrelude.either (GhcPrelude.const GhcPrelude.False) (\\response -> HttpClient.responseStatus response GhcPrelude.== Status.status200 GhcPrelude.&& GhcPrelude.lookup "X-Fixture" (HttpClient.responseHeaders response) GhcPrelude.== GhcPrelude.Just "tls" GhcPrelude.&& HttpClient.responseBody response GhcPrelude.== "1234") positive)
+GhcPrelude.print ("TLS_UNTRUSTED" :: GhcPrelude.String, GhcPrelude.either (GhcPrelude.const GhcPrelude.True) (GhcPrelude.const GhcPrelude.False) negativeCa)
+GhcPrelude.print ("TLS_WRONG_HOST" :: GhcPrelude.String, GhcPrelude.either (GhcPrelude.const GhcPrelude.True) (GhcPrelude.const GhcPrelude.False) negativeHost)
+public <- Task.runResult (Client.sendSecure Client.Get (Client.withUrl "https://localhost:{port}/public-untrusted" Client.request) Bytes.empty)
+GhcPrelude.print ("PUBLIC_UNTRUSTED" :: GhcPrelude.String, Result.isErr public)
 """
     output = repl(fixture, directory, "tls", text, clean_env())
     for marker in ("TLS_TRUSTED", "TLS_UNTRUSTED", "TLS_WRONG_HOST", "PUBLIC_UNTRUSTED"):
@@ -252,17 +255,17 @@ def proxy_case(fixture, directory):
             name = scheme + "_proxy"
             env[name if case == "lower" else name.upper()] = f"http://127.0.0.1:{proxy}"
         text = f"""
-controlManager <- HC.newManager HT.tlsManagerSettings
-control <- HC.parseRequest "http://127.0.0.1:{origin}/control-{case}"
-controlHttp <- E.try @HC.HttpException (HC.httpLbs control controlManager)
-P.print ("PROXY_HTTP_CONTROL" :: P.String, P.either (P.const P.False) (\\response -> HC.responseStatus response P.== Status.status200 P.&& HC.responseBody response P.== "proxy" P.&& P.lookup "X-Fixture" (HC.responseHeaders response) P.== P.Just "proxy") controlHttp)
-controlTls <- HC.parseRequest "https://localhost:{secure}/control-{case}"
-controlConnect <- E.try @HC.HttpException (HC.httpLbs controlTls controlManager)
-P.print ("PROXY_CONNECT_CONTROL" :: P.String, case controlConnect of P.Left (HC.HttpExceptionRequest _ (HC.ProxyConnectException _ _ status)) -> status P.== Status.status502; _ -> P.False)
-raw <- Task.runResult (R.sendRaw H.Put (H.addHeader "Authorization" "synthetic-test" (H.withUrl "http://127.0.0.1:{origin}/actual-{case}" H.request)) (T.toBytes "synthetic"))
-P.print ("RAW_DIRECT" :: P.String, case raw of Result.Ok response -> responseIs "origin" "1234" response; _ -> P.False)
-secure <- Task.runResult (H.sendSecure H.Get (H.addHeader "Authorization" "synthetic-test" (H.withUrl "https://localhost:{secure}/actual-{case}" H.request)) B.empty)
-P.print ("SECURE_DIRECT" :: P.String, case secure of Result.Ok response -> responseIs "tls" "1234" response; _ -> P.False)
+controlManager <- HttpClient.newManager HttpTLS.tlsManagerSettings
+control <- HttpClient.parseRequest "http://127.0.0.1:{origin}/control-{case}"
+controlHttp <- Exception.try @HttpClient.HttpException (HttpClient.httpLbs control controlManager)
+GhcPrelude.print ("PROXY_HTTP_CONTROL" :: GhcPrelude.String, GhcPrelude.either (GhcPrelude.const GhcPrelude.False) (\\response -> HttpClient.responseStatus response GhcPrelude.== Status.status200 GhcPrelude.&& HttpClient.responseBody response GhcPrelude.== "proxy" GhcPrelude.&& GhcPrelude.lookup "X-Fixture" (HttpClient.responseHeaders response) GhcPrelude.== GhcPrelude.Just "proxy") controlHttp)
+controlTls <- HttpClient.parseRequest "https://localhost:{secure}/control-{case}"
+controlConnect <- Exception.try @HttpClient.HttpException (HttpClient.httpLbs controlTls controlManager)
+GhcPrelude.print ("PROXY_CONNECT_CONTROL" :: GhcPrelude.String, case controlConnect of GhcPrelude.Left (HttpClient.HttpExceptionRequest _ (HttpClient.ProxyConnectException _ _ status)) -> status GhcPrelude.== Status.status502; _ -> GhcPrelude.False)
+raw <- Task.runResult (Internal.sendRaw Client.Put (Client.addHeader "Authorization" "synthetic-test" (Client.withUrl "http://127.0.0.1:{origin}/actual-{case}" Client.request)) (Text.toBytes "synthetic"))
+GhcPrelude.print ("RAW_DIRECT" :: GhcPrelude.String, case raw of Result.Ok response -> responseIs "origin" "1234" response; _ -> GhcPrelude.False)
+secure <- Task.runResult (Client.sendSecure Client.Get (Client.addHeader "Authorization" "synthetic-test" (Client.withUrl "https://localhost:{secure}/actual-{case}" Client.request)) Bytes.empty)
+GhcPrelude.print ("SECURE_DIRECT" :: GhcPrelude.String, case secure of Result.Ok response -> responseIs "tls" "1234" response; _ -> GhcPrelude.False)
 """
         before = len(fixture.events)
         output = repl(fixture, directory, "proxy-" + case, text, env)
@@ -288,36 +291,36 @@ def body_case(fixture, directory, mode="body"):
         env = trusted_env(cert)
         scheme, host, kind = "https", "localhost", "tls"
     port = fixture.start(kind, context)
-    sender = "H.sendSecure" if mode == "public-body" else "R.sendRaw"
+    sender = "Client.sendSecure" if mode == "public-body" else "Internal.sendRaw"
     text = f"""
-let raw method path cap = Task.runResult ({sender} method (H.withTimeout 10 (H.withMaxResponseSize cap (H.withUrl (T.fromLinkedList ("{scheme}://{host}:{port}" P.++ path)) H.request))) B.empty)
-exact <- raw H.Get "/exact" 4
-empty <- raw H.Get "/empty" 1
-headOnly <- raw H.Head "/head" 1
-oversized <- raw H.Get "/over" 4
-advertised <- Timeout.timeout 2000000 (raw H.Get "/advertised" 4)
-decoded <- raw H.Get "/compressed" 64
-P.print ("OVER" :: P.String, case oversized of Result.Err (H.ResponseTooLarge 4) -> P.True; _ -> P.False)
-P.print ("ADVERTISED" :: P.String, case advertised of P.Just (Result.Err (H.ResponseTooLarge 4)) -> P.True; _ -> P.False)
-P.print ("DECOMPRESSED" :: P.String, case decoded of Result.Err (H.ResponseTooLarge 64) -> P.True; _ -> P.False)
-zeroBuilder <- E.try @E.ErrorCall (E.evaluate (H.withMaxResponseSize 0 H.request))
-P.print ("ZERO_REJECTED" :: P.String, P.either (P.const P.True) (P.const P.False) zeroBuilder)
-P.print ("EXACT" :: P.String, case exact of Result.Ok response -> responseIs "{kind}" "1234" response; Result.Err _ -> P.False)
-P.print ("ZERO" :: P.String, case empty of Result.Ok response -> responseIs "{kind}" "" response; Result.Err _ -> P.False)
-P.print ("HEAD" :: P.String, case headOnly of Result.Ok response -> responseIs "{kind}" "" response; Result.Err _ -> P.False)
-P.putStrLn "BODY_CONTROLS_COMPLETE"
-chunked <- Timeout.timeout 2000000 (raw H.Get "/paced-chunked" 4)
-P.print ("CHUNKED" :: P.String, case chunked of P.Just (Result.Err (H.ResponseTooLarge 4)) -> P.True; _ -> P.False)
-unknown <- Timeout.timeout 2000000 (raw H.Get "/paced-close" 4)
-P.print ("UNKNOWN" :: P.String, case unknown of P.Just (Result.Err (H.ResponseTooLarge 4)) -> P.True; _ -> P.False)
-Conc.threadDelay 3000000
+let raw method path cap = Task.runResult ({sender} method (Client.withTimeout 10 (Client.withMaxResponseSize cap (Client.withUrl (Text.fromLinkedList ("{scheme}://{host}:{port}" GhcPrelude.++ path)) Client.request))) Bytes.empty)
+exact <- raw Client.Get "/exact" 4
+empty <- raw Client.Get "/empty" 1
+headOnly <- raw Client.Head "/head" 1
+oversized <- raw Client.Get "/over" 4
+advertised <- Timeout.timeout 2000000 (raw Client.Get "/advertised" 4)
+decoded <- raw Client.Get "/compressed" 64
+GhcPrelude.print ("OVER" :: GhcPrelude.String, case oversized of Result.Err (Client.ResponseTooLarge 4) -> GhcPrelude.True; _ -> GhcPrelude.False)
+GhcPrelude.print ("ADVERTISED" :: GhcPrelude.String, case advertised of GhcPrelude.Just (Result.Err (Client.ResponseTooLarge 4)) -> GhcPrelude.True; _ -> GhcPrelude.False)
+GhcPrelude.print ("DECOMPRESSED" :: GhcPrelude.String, case decoded of Result.Err (Client.ResponseTooLarge 64) -> GhcPrelude.True; _ -> GhcPrelude.False)
+zeroBuilder <- Exception.try @Exception.ErrorCall (Exception.evaluate (Client.withMaxResponseSize 0 Client.request))
+GhcPrelude.print ("ZERO_REJECTED" :: GhcPrelude.String, GhcPrelude.either (GhcPrelude.const GhcPrelude.True) (GhcPrelude.const GhcPrelude.False) zeroBuilder)
+GhcPrelude.print ("EXACT" :: GhcPrelude.String, case exact of Result.Ok response -> responseIs "{kind}" "1234" response; Result.Err _ -> GhcPrelude.False)
+GhcPrelude.print ("ZERO" :: GhcPrelude.String, case empty of Result.Ok response -> responseIs "{kind}" "" response; Result.Err _ -> GhcPrelude.False)
+GhcPrelude.print ("HEAD" :: GhcPrelude.String, case headOnly of Result.Ok response -> responseIs "{kind}" "" response; Result.Err _ -> GhcPrelude.False)
+GhcPrelude.putStrLn "BODY_CONTROLS_COMPLETE"
+chunked <- Timeout.timeout 2000000 (raw Client.Get "/paced-chunked" 4)
+GhcPrelude.print ("CHUNKED" :: GhcPrelude.String, case chunked of GhcPrelude.Just (Result.Err (Client.ResponseTooLarge 4)) -> GhcPrelude.True; _ -> GhcPrelude.False)
+unknown <- Timeout.timeout 2000000 (raw Client.Get "/paced-close" 4)
+GhcPrelude.print ("UNKNOWN" :: GhcPrelude.String, case unknown of GhcPrelude.Just (Result.Err (Client.ResponseTooLarge 4)) -> GhcPrelude.True; _ -> GhcPrelude.False)
+Concurrent.threadDelay 3000000
 """
     if mode == "secure-internal-body":
         text = (
             ":module + *Http.Client\n"
             "let flattenSecure action = do { outer <- Task.runResult action; "
-            "P.pure (case outer of Result.Ok inner -> inner; Result.Err error -> Result.Err error) }\n"
-            + text.replace("Task.runResult (R.sendRaw method", "flattenSecure (sendSecureRaw method")
+            "GhcPrelude.pure (case outer of Result.Ok inner -> inner; Result.Err error -> Result.Err error) }\n"
+            + text.replace("Task.runResult (Internal.sendRaw method", "flattenSecure (sendSecureRaw method")
         )
     output = repl(fixture, directory, mode, text, env)
     for name in ("EXACT", "ZERO", "HEAD", "ZERO_REJECTED", "OVER", "ADVERTISED", "DECOMPRESSED", "CHUNKED", "UNKNOWN"):
@@ -370,8 +373,8 @@ def public_trust_case(fixture, directory):
     context_b, cert_b = certificate(directory, "b")
     port_b = fixture.start("tls-b", context_b)
     control_b = f"""
-publicB <- Task.runResult (H.sendSecure H.Get (H.withUrl "https://localhost:{port_b}/trusted-b" H.request) B.empty)
-P.print ("PUBLIC_B_TRUSTED" :: P.String, case publicB of Result.Ok response -> responseIs "tls-b" "1234" response; _ -> P.False)
+publicB <- Task.runResult (Client.sendSecure Client.Get (Client.withUrl "https://localhost:{port_b}/trusted-b" Client.request) Bytes.empty)
+GhcPrelude.print ("PUBLIC_B_TRUSTED" :: GhcPrelude.String, case publicB of Result.Ok response -> responseIs "tls-b" "1234" response; _ -> GhcPrelude.False)
 """
     output_b = repl(fixture, directory, "public-trust-b", control_b, trusted_env(cert_b))
     assert '("PUBLIC_B_TRUSTED",True)' in output_b, "independent B trust positive control failed"
@@ -383,18 +386,18 @@ P.print ("PUBLIC_B_TRUSTED" :: P.String, case publicB of Result.Ok response -> r
     legacy_port = fixture.start("legacy", legacy)
     legacy_control(legacy_port, cert)
     text = f"""
-controlManager <- HC.newManager (HC.managerSetProxy HC.noProxy HT.tlsManagerSettings)
-controlRequest <- HC.parseRequest "https://localhost:{port}/library-control"
-control <- E.try @HC.HttpException (HC.httpLbs controlRequest controlManager)
-P.print ("SYSTEM_BUNDLE_CONTROL" :: P.String, P.either (P.const P.False) (\\response -> HC.responseStatus response P.== Status.status200 P.&& P.lookup "X-Fixture" (HC.responseHeaders response) P.== P.Just "tls" P.&& HC.responseBody response P.== "1234") control)
-public <- Task.runResult (H.sendSecure H.Get (H.withUrl "https://localhost:{port}/public-trusted" H.request) B.empty)
-P.print ("PUBLIC_TLS12_TRUSTED" :: P.String, case public of Result.Ok response -> responseIs "tls" "1234" response; Result.Err _ -> P.False)
-untrusted <- Task.runResult (H.sendSecure H.Get (H.withUrl "https://localhost:{port_b}/untrusted-b" H.request) B.empty)
-P.print ("PUBLIC_UNTRUSTED_B" :: P.String, case untrusted of Result.Err (H.Error _) -> P.True; _ -> P.False)
-wrongHost <- Task.runResult (H.sendSecure H.Get (H.withUrl "https://127.0.0.1:{port}/wrong-host" H.request) B.empty)
-P.print ("PUBLIC_WRONG_HOST" :: P.String, case wrongHost of Result.Err (H.Error _) -> P.True; _ -> P.False)
-oldTls <- Task.runResult (H.sendSecure H.Get (H.withUrl "https://localhost:{legacy_port}/public-legacy" H.request) B.empty)
-P.print ("PUBLIC_TLS11_REJECTED" :: P.String, case oldTls of Result.Err (H.Error _) -> P.True; _ -> P.False)
+controlManager <- HttpClient.newManager (HttpClient.managerSetProxy HttpClient.noProxy HttpTLS.tlsManagerSettings)
+controlRequest <- HttpClient.parseRequest "https://localhost:{port}/library-control"
+control <- Exception.try @HttpClient.HttpException (HttpClient.httpLbs controlRequest controlManager)
+GhcPrelude.print ("SYSTEM_BUNDLE_CONTROL" :: GhcPrelude.String, GhcPrelude.either (GhcPrelude.const GhcPrelude.False) (\\response -> HttpClient.responseStatus response GhcPrelude.== Status.status200 GhcPrelude.&& GhcPrelude.lookup "X-Fixture" (HttpClient.responseHeaders response) GhcPrelude.== GhcPrelude.Just "tls" GhcPrelude.&& HttpClient.responseBody response GhcPrelude.== "1234") control)
+public <- Task.runResult (Client.sendSecure Client.Get (Client.withUrl "https://localhost:{port}/public-trusted" Client.request) Bytes.empty)
+GhcPrelude.print ("PUBLIC_TLS12_TRUSTED" :: GhcPrelude.String, case public of Result.Ok response -> responseIs "tls" "1234" response; Result.Err _ -> GhcPrelude.False)
+untrusted <- Task.runResult (Client.sendSecure Client.Get (Client.withUrl "https://localhost:{port_b}/untrusted-b" Client.request) Bytes.empty)
+GhcPrelude.print ("PUBLIC_UNTRUSTED_B" :: GhcPrelude.String, case untrusted of Result.Err (Client.Error _) -> GhcPrelude.True; _ -> GhcPrelude.False)
+wrongHost <- Task.runResult (Client.sendSecure Client.Get (Client.withUrl "https://127.0.0.1:{port}/wrong-host" Client.request) Bytes.empty)
+GhcPrelude.print ("PUBLIC_WRONG_HOST" :: GhcPrelude.String, case wrongHost of Result.Err (Client.Error _) -> GhcPrelude.True; _ -> GhcPrelude.False)
+oldTls <- Task.runResult (Client.sendSecure Client.Get (Client.withUrl "https://localhost:{legacy_port}/public-legacy" Client.request) Bytes.empty)
+GhcPrelude.print ("PUBLIC_TLS11_REJECTED" :: GhcPrelude.String, case oldTls of Result.Err (Client.Error _) -> GhcPrelude.True; _ -> GhcPrelude.False)
 """
     output = repl(fixture, directory, "public-trust-a", text, env)
     for marker in ("SYSTEM_BUNDLE_CONTROL", "PUBLIC_TLS12_TRUSTED", "PUBLIC_UNTRUSTED_B",

@@ -20,7 +20,7 @@ import Basics
 import Char (Char)
 import ConcurrentMap (ConcurrentMap)
 import ConcurrentMap qualified
-import Control.Concurrent qualified as GhcThread
+import Control.Concurrent qualified as GhcConcurrent
 import Data.Text.Encoding qualified as GhcTextEncoding
 import GHC.Stack qualified as Stack
 import IO (IO)
@@ -30,9 +30,9 @@ import Map (Map)
 import Map qualified
 import Maybe (Maybe (..))
 import Maybe qualified
-import System.Environment qualified as GhcEnv
+import System.Environment qualified as GhcEnvironment
 import System.IO.Unsafe qualified as GhcUnsafe
-import System.Log.FastLogger qualified as GhcLogger
+import System.Log.FastLogger qualified as GhcFastLogger
 import Task (Task)
 import Task qualified
 import Text (Text)
@@ -46,22 +46,22 @@ data Level = Debug | Info | Warn | Error
   deriving (Show, Eq, Ord)
 
 
-globalLogger :: (GhcLogger.TimedFastLogger, IO ())
+globalLogger :: (GhcFastLogger.TimedFastLogger, IO ())
 globalLogger = GhcUnsafe.unsafePerformIO do
-  timeCache <- GhcLogger.newTimeCache ("%Y-%m-%dT%H:%M:%S%z" :: GhcLogger.TimeFormat)
-  GhcLogger.newTimedFastLogger timeCache (GhcLogger.LogStdout GhcLogger.defaultBufSize)
+  timeCache <- GhcFastLogger.newTimeCache ("%Y-%m-%dT%H:%M:%S%z" :: GhcFastLogger.TimeFormat)
+  GhcFastLogger.newTimedFastLogger timeCache (GhcFastLogger.LogStdout GhcFastLogger.defaultBufSize)
 {-# NOINLINE globalLogger #-}
 
 
-globalContext :: ConcurrentMap GhcThread.ThreadId (Map Text Text)
+globalContext :: ConcurrentMap GhcConcurrent.ThreadId (Map Text Text)
 globalContext = GhcUnsafe.unsafePerformIO do
-  (ConcurrentMap.new :: Task Text (ConcurrentMap GhcThread.ThreadId (Map Text Text))) |> Task.runOrPanic
+  (ConcurrentMap.new :: Task Text (ConcurrentMap GhcConcurrent.ThreadId (Map Text Text))) |> Task.runOrPanic
 {-# NOINLINE globalContext #-}
 
 
 globalMinLevel :: Var Level
 globalMinLevel = GhcUnsafe.unsafePerformIO do
-  envLevel <- GhcEnv.lookupEnv "LOG_LEVEL"
+  envLevel <- GhcEnvironment.lookupEnv "LOG_LEVEL"
   let level = case envLevel of
         Just "Debug" -> Debug
         Just "debug" -> Debug
@@ -85,7 +85,7 @@ globalMinLevel = GhcUnsafe.unsafePerformIO do
 
 withScope :: Array (Text, Text) -> Task err value -> Task err value
 withScope fields task = do
-  threadId <- GhcThread.myThreadId |> Task.fromIO
+  threadId <- GhcConcurrent.myThreadId |> Task.fromIO
   existingContext <- ConcurrentMap.get threadId globalContext
   let baseContext = existingContext |> Maybe.withDefault Map.empty
   let newContext =
@@ -148,14 +148,14 @@ writeLog includeScope level fields message = do
               |> LinkedList.get 1
       maybeContext <- if includeScope
         then do
-          threadId <- GhcThread.myThreadId
+          threadId <- GhcConcurrent.myThreadId
           (ConcurrentMap.get threadId globalContext :: Task Text (Maybe (Map Text Text))) |> Task.runOrPanic
         else pure Nothing
       timedLogger \formattedTime -> do
         let timeText =
               formattedTime
-                |> GhcLogger.toLogStr
-                |> GhcLogger.fromLogStr
+                |> GhcFastLogger.toLogStr
+                |> GhcFastLogger.fromLogStr
                 |> GhcTextEncoding.decodeUtf8
         let baseFields =
               [ "time" Json..= timeText
@@ -178,6 +178,6 @@ writeLog includeScope level fields message = do
         let allFields = baseFields ++ locationFields ++ contextFields ++ Array.toLinkedList fields
         let entry = Json.object allFields
         let line = Json.encodeText entry
-        let logLine = GhcLogger.toLogStr (Text.toLinkedList line)
-        let newline = GhcLogger.toLogStr ("\n" :: [Char])
+        let logLine = GhcFastLogger.toLogStr (Text.toLinkedList line)
+        let newline = GhcFastLogger.toLogStr ("\n" :: [Char])
         logLine GhcSemigroup.<> newline

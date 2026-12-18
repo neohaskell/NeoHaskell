@@ -2,7 +2,7 @@ module Config.CoreSpec where
 
 import Config.Core (ConfigError (..), FieldDef (..), FieldModifier (..), validateFieldDef)
 import Core
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as Syntax
 import LinkedList qualified
 import Test
 
@@ -12,7 +12,7 @@ makeFieldDef :: Text -> [FieldModifier] -> FieldDef
 makeFieldDef name mods =
   FieldDef
     { fieldName = name
-    , fieldType = TH.ConT (TH.mkName "Int")
+    , fieldType = Syntax.ConT (Syntax.mkName "Int")
     , fieldModifiers = mods
     }
 
@@ -20,7 +20,7 @@ makeFieldDef name mods =
 -- | Helper to create a ModDefault with a lifted Int value
 -- Uses TH.lift to create the Q Exp required by ModDefault
 makeDefaultMod :: Int -> FieldModifier
-makeDefaultMod val = ModDefault (TH.lift val)
+makeDefaultMod val = ModDefault (Syntax.lift val)
 
 
 -- | Helper to check if a list contains an element

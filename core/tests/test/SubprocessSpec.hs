@@ -2,6 +2,7 @@ module SubprocessSpec (spec) where
 
 import Core
 import Array qualified
+import AsyncTask (AsyncTask)
 import AsyncTask qualified
 import Console qualified
 import Subprocess qualified
@@ -164,7 +165,7 @@ fixtureControl arguments = do
 
 withRunningChild ::
   Int -> Text ->
-  (Text -> AsyncTask.AsyncTask Text Subprocess.Completion -> Task Text Unit) ->
+  (Text -> AsyncTask Text Subprocess.Completion -> Task Text Unit) ->
   Task Text Unit
 withRunningChild seconds mode test = do
   workspace <- fixtureControl ["create"]

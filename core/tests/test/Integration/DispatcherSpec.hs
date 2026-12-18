@@ -3,9 +3,12 @@
 module Integration.DispatcherSpec where
 
 import Array qualified
+import AsyncTask (AsyncTask)
 import AsyncTask qualified
+import Channel (Channel)
 import Channel qualified
 import Auth.SecretStore.InMemory qualified as InMemorySecretStore
+import ConcurrentVar (ConcurrentVar)
 import ConcurrentVar qualified
 import ConcurrentMap qualified
 import Core
@@ -15,6 +18,7 @@ import Integration.Command qualified as Command
 import Integration.Lifecycle qualified as Lifecycle
 import Json qualified
 import LinkedList qualified
+import Map (Map)
 import Map qualified
 import Maybe qualified
 import Prelude qualified as GhcPrelude
@@ -24,7 +28,7 @@ import Service.Event.EntityName (EntityName (..))
 import Service.Event.EventMetadata (EventMetadata (..))
 import Service.Event.StreamId (StreamId)
 import Service.Event.StreamId qualified as StreamId
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.EventStore.InMemory qualified as InMemory
 import Service.Application.Integrations qualified as Integrations
 import Service.Integration.Dispatcher qualified as Dispatcher
@@ -33,10 +37,11 @@ import Service qualified
 import Service.AccessControl (AccessError (..))
 import Service.Response (CommandResponse (..))
 import Service.Transport (DispatchHandler, EndpointHandler)
-import Service.Transport.InternalSpec qualified as InternalCommand
+import Service.Transport.InternalSpec qualified as InternalSpec
 import Stream qualified
 import Task qualified
 import Test
+import Text (Text)
 import Text qualified
 import Tuple qualified
 import Uuid qualified
@@ -124,7 +129,7 @@ makeContext = do
       }
 
 
-waitForDispatchCount :: Int -> Int -> ConcurrentVar.ConcurrentVar Int -> Task Text Unit
+waitForDispatchCount :: Int -> Int -> ConcurrentVar Int -> Task Text Unit
 waitForDispatchCount attemptsLeft expectedCount dispatchCount = do
   currentCount <- dispatchCount |> ConcurrentVar.peek
   Task.unless (currentCount >= expectedCount) do
@@ -135,7 +140,7 @@ waitForDispatchCount attemptsLeft expectedCount dispatchCount = do
         waitForDispatchCount (attemptsLeft - 1) expectedCount dispatchCount
 
 
-waitForBlockedOnSTM :: Int -> AsyncTask.AsyncTask err result -> Task Text Unit
+waitForBlockedOnSTM :: Int -> AsyncTask err result -> Task Text Unit
 waitForBlockedOnSTM attemptsLeft child = do
   waiting <- AsyncTask.isWaitingForStateChange child
   Task.unless waiting do
@@ -151,8 +156,8 @@ cancelShutdownWhileWriterIsAdmitted ::
   Event Json.Value ->
   Event Json.Value ->
   Event Json.Value ->
-  Channel.Channel Unit ->
-  Channel.Channel Unit ->
+  Channel Unit ->
+  Channel Unit ->
   Task Text Bool
 cancelShutdownWhileWriterIsAdmitted dispatcher activeEvent queuedEvent waitingEvent workerStarted workerStopped = do
   Dispatcher.dispatch dispatcher activeEvent
@@ -202,7 +207,7 @@ spec = do
         let payload =
               Integration.CommandPayload
                 { commandType = "CaptureSource",
-                  commandData = Json.encode ("ignored" :: Text.Text)
+                  commandData = Json.encode ("ignored" :: Text)
                 }
         let runner =
               Dispatcher.OutboundRunner
@@ -212,7 +217,7 @@ spec = do
         let captureSource :: DispatchHandler
             captureSource sourceEventMetadata _requestContext _commandBytes respond = do
               Channel.write sourceEventMetadata capturedSources
-              respond (Accepted {entityId = "entity-source"}, Json.encodeText ("accepted" :: Text.Text) |> Text.toBytes)
+              respond (Accepted {entityId = "entity-source"}, Json.encodeText ("accepted" :: Text) |> Text.toBytes)
 
         eventStore <- InMemory.new |> Task.mapError toText
         context <- makeContext
@@ -234,13 +239,13 @@ spec = do
 
       it "persists a command emitted by an outbound runner with its source event metadata" \_ -> do
         rawEventStore <- InMemory.new |> Task.mapError toText
-        let typedEventStore = rawEventStore |> EventStore.castEventStore @InternalCommand.InternalEvent
+        let typedEventStore = rawEventStore |> EventStoreCore.castEventStore @InternalSpec.InternalEvent
         recordId <- Uuid.generate
         let entityName = EntityName "InternalEntity"
         let streamId = StreamId.toStreamId recordId
         let commandRunner =
               Service.new
-                |> Service.command @InternalCommand.CreateInternalRecord
+                |> Service.command @InternalSpec.CreateInternalRecord
                 |> Service.toServiceRunner
         (_, _, commandEndpoints) <- commandRunner.getEndpointsByTransport rawEventStore Map.empty
         dispatchCount <- ConcurrentVar.containing (0 :: Int)
@@ -251,7 +256,7 @@ spec = do
 
         let payload =
               Integration.makeCommandPayload
-                InternalCommand.CreateInternalRecord {recordId}
+                InternalSpec.CreateInternalRecord {recordId}
         let outboundRunner =
               Dispatcher.OutboundRunner
                 { entityTypeName = "TestEntity",
@@ -282,7 +287,7 @@ spec = do
         Dispatcher.shutdown dispatcher
 
         messages <- typedEventStore.readAllStreamEvents entityName streamId |> Task.mapError toText
-        events <- messages |> Stream.toArray |> Task.map EventStore.collectStreamEvents
+        events <- messages |> Stream.toArray |> Task.map EventStoreCore.collectStreamEvents
         Array.length events |> shouldBe 1
         case Array.last events of
           Nothing -> fail "Expected a saved command event from the outbound callback"
@@ -294,25 +299,25 @@ spec = do
 
       it "allocates distinct request correlations for repeated autonomous command dispatches" \_ -> do
         rawEventStore <- InMemory.new |> Task.mapError toText
-        let typedEventStore = rawEventStore |> EventStore.castEventStore @InternalCommand.InternalEvent
+        let typedEventStore = rawEventStore |> EventStoreCore.castEventStore @InternalSpec.InternalEvent
         let entityName = EntityName "InternalEntity"
         firstRecordId <- Uuid.generate
         secondRecordId <- Uuid.generate
         let commandRunner =
               Service.new
-                |> Service.command @InternalCommand.CreateInternalRecord
+                |> Service.command @InternalSpec.CreateInternalRecord
                 |> Service.toServiceRunner
         (_, _, commandEndpoints) <- commandRunner.getEndpointsByTransport rawEventStore Map.empty
-        let firstPayload = Integration.makeCommandPayload InternalCommand.CreateInternalRecord {recordId = firstRecordId}
-        let secondPayload = Integration.makeCommandPayload InternalCommand.CreateInternalRecord {recordId = secondRecordId}
+        let firstPayload = Integration.makeCommandPayload InternalSpec.CreateInternalRecord {recordId = firstRecordId}
+        let secondPayload = Integration.makeCommandPayload InternalSpec.CreateInternalRecord {recordId = secondRecordId}
 
         Dispatcher.dispatchCommandWithSource commandEndpoints Nothing firstPayload
         Dispatcher.dispatchCommandWithSource commandEndpoints Nothing secondPayload
 
         firstMessages <- typedEventStore.readAllStreamEvents entityName (StreamId.toStreamId firstRecordId) |> Task.mapError toText
-        firstEvents <- firstMessages |> Stream.toArray |> Task.map EventStore.collectStreamEvents
+        firstEvents <- firstMessages |> Stream.toArray |> Task.map EventStoreCore.collectStreamEvents
         secondMessages <- typedEventStore.readAllStreamEvents entityName (StreamId.toStreamId secondRecordId) |> Task.mapError toText
-        secondEvents <- secondMessages |> Stream.toArray |> Task.map EventStore.collectStreamEvents
+        secondEvents <- secondMessages |> Stream.toArray |> Task.map EventStoreCore.collectStreamEvents
         case (Array.last firstEvents, Array.last secondEvents) of
           (Just firstSaved, Just secondSaved) -> do
             firstSaved.metadata.relatedUserSub |> shouldBe Nothing
@@ -331,13 +336,13 @@ spec = do
         let payload =
               Integration.CommandPayload
                 { commandType = "LegacyCommand",
-                  commandData = Json.encode ("ignored" :: Text.Text)
+                  commandData = Json.encode ("ignored" :: Text)
                 }
         let legacyHandler :: EndpointHandler
             legacyHandler _requestContext _commandBytes respond = do
               dispatchCount |> ConcurrentVar.modify (+ 1)
-              respond (Accepted {entityId = "legacy-stream"}, Json.encodeText ("accepted" :: Text.Text) |> Text.toBytes)
-        let legacyEndpoints :: Map.Map Text EndpointHandler
+              respond (Accepted {entityId = "legacy-stream"}, Json.encodeText ("accepted" :: Text) |> Text.toBytes)
+        let legacyEndpoints :: Map Text EndpointHandler
             legacyEndpoints = Map.empty |> Map.set "LegacyCommand" legacyHandler
         let runner =
               Dispatcher.OutboundRunner
@@ -516,7 +521,7 @@ spec = do
         let payload =
               Integration.CommandPayload
                 { commandType = "OmitCommand",
-                  commandData = Json.encode ("ignored" :: Text.Text)
+                  commandData = Json.encode ("ignored" :: Text)
                 }
         let omittingRunner =
               Dispatcher.OutboundRunner
@@ -560,11 +565,11 @@ spec = do
         let payload =
               Integration.CommandPayload
                 { commandType = "RejectedCallback",
-                  commandData = Json.encode ("ignored" :: Text.Text)
+                  commandData = Json.encode ("ignored" :: Text)
                 }
         let rejectDispatch :: DispatchHandler
             rejectDispatch _source _context _bytes respond =
-              respond (Rejected {reason = "private-callback-sentinel"}, Json.encodeText ("ignored" :: Text.Text) |> Text.toBytes)
+              respond (Rejected {reason = "private-callback-sentinel"}, Json.encodeText ("ignored" :: Text) |> Text.toBytes)
         let endpoints = Map.empty |> Map.set "RejectedCallback" rejectDispatch
         rejected <- Dispatcher.dispatchCommandWithSource endpoints Nothing payload |> Task.asResult
         rejected |> shouldBe (Err "Command dispatch failed")
@@ -573,11 +578,11 @@ spec = do
         let payload =
               Integration.CommandPayload
                 { commandType = "FailedCallback",
-                  commandData = Json.encode ("ignored" :: Text.Text)
+                  commandData = Json.encode ("ignored" :: Text)
                 }
         let failDispatch :: DispatchHandler
             failDispatch _source _context _bytes respond =
-              respond (Failed {error = "private-callback-sentinel"}, Json.encodeText ("ignored" :: Text.Text) |> Text.toBytes)
+              respond (Failed {error = "private-callback-sentinel"}, Json.encodeText ("ignored" :: Text) |> Text.toBytes)
         let endpoints = Map.empty |> Map.set "FailedCallback" failDispatch
         failed <- Dispatcher.dispatchCommandWithSource endpoints Nothing payload |> Task.asResult
         failed |> shouldBe (Err "Command dispatch failed")
@@ -586,7 +591,7 @@ spec = do
         let payload =
               Integration.CommandPayload
                 { commandType = "MissingCallback",
-                  commandData = Json.encode ("ignored" :: Text.Text)
+                  commandData = Json.encode ("ignored" :: Text)
                 }
         missing <- Dispatcher.dispatchCommandWithSource Map.empty Nothing payload |> Task.asResult
         missing |> shouldBe (Err "Command dispatch handler unavailable")
@@ -595,7 +600,7 @@ spec = do
         let payload =
               Integration.CommandPayload
                 { commandType = "OmittedCallback",
-                  commandData = Json.encode ("ignored" :: Text.Text)
+                  commandData = Json.encode ("ignored" :: Text)
                 }
         let omitCallback :: DispatchHandler
             omitCallback _source _context _bytes _respond = Task.yield unit
@@ -607,11 +612,11 @@ spec = do
         let payload =
               Integration.CommandPayload
                 { commandType = "UnauthorizedCallback",
-                  commandData = Json.encode ("ignored" :: Text.Text)
+                  commandData = Json.encode ("ignored" :: Text)
                 }
         let unauthorizedDispatch :: DispatchHandler
             unauthorizedDispatch _source _context _bytes respond =
-              respond (Unauthorized {authError = Unauthenticated}, Json.encodeText ("private-callback-sentinel" :: Text.Text) |> Text.toBytes)
+              respond (Unauthorized {authError = Unauthenticated}, Json.encodeText ("private-callback-sentinel" :: Text) |> Text.toBytes)
         let endpoints = Map.empty |> Map.set "UnauthorizedCallback" unauthorizedDispatch
         unauthorized <- Dispatcher.dispatchCommandWithSource endpoints Nothing payload |> Task.asResult
         unauthorized |> shouldBe (Err "Command dispatch failed")
@@ -620,7 +625,7 @@ spec = do
         let payload =
               Integration.CommandPayload
                 { commandType = "ThrowingCallback",
-                  commandData = Json.encode ("ignored" :: Text.Text)
+                  commandData = Json.encode ("ignored" :: Text)
                 }
         let throwingDispatch :: DispatchHandler
             throwingDispatch _source _context _bytes _respond = Task.throw "private-callback-sentinel"
@@ -632,7 +637,7 @@ spec = do
         let payload =
               Integration.CommandPayload
                 { commandType = "CrashingCallback",
-                  commandData = Json.encode ("ignored" :: Text.Text)
+                  commandData = Json.encode ("ignored" :: Text)
                 }
         let crashDispatch :: DispatchHandler
             crashDispatch _source _context _bytes _respond =
@@ -650,14 +655,14 @@ spec = do
         let payload =
               Integration.CommandPayload
                 { commandType = "CancelledCallback",
-                  commandData = Json.encode ("ignored" :: Text.Text)
+                  commandData = Json.encode ("ignored" :: Text)
                 }
         let blockedDispatch :: DispatchHandler
             blockedDispatch _source _context _bytes respond = do
               Channel.write unit entered
               AsyncTask.sleep 60000
               responded |> ConcurrentVar.modify (\_ -> True)
-              respond (Accepted {entityId = "cancelled"}, Json.encodeText ("ignored" :: Text.Text) |> Text.toBytes)
+              respond (Accepted {entityId = "cancelled"}, Json.encodeText ("ignored" :: Text) |> Text.toBytes)
         let endpoints = Map.empty |> Map.set "CancelledCallback" blockedDispatch
         child <- AsyncTask.runWithCancellationEnabled (Dispatcher.dispatchCommandWithSource endpoints Nothing payload)
         Channel.read entered

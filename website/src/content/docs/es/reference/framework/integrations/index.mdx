@@ -50,11 +50,11 @@ El callback `onSuccess` de la configuración HTTP significa que llegó una respu
 [`Service.Integration.Adapter`](https://github.com/neohaskell/NeoHaskell/blob/main/packages/nh-contracts/src/Service/Integration/Adapter.hs) define otra vía. Impórtalo con un alias calificado para distinguir su clase `Integration` de la del módulo de fachada:
 
 ```haskell
-import Service.Integration qualified as Adapter
-import Service.Integration.Adapter qualified as RequestAdapter
+import Service.Integration qualified as Integration
+import Service.Integration.Adapter qualified as Adapter
 ```
 
-Una instancia de `RequestAdapter.Integration request` elige `RequestAdapter.Response request` e implementa estos métodos:
+Una instancia de `Adapter.Integration request` elige `Adapter.Response request` e implementa estos métodos:
 
 ```haskell
 runReal :: request -> Task IntegrationError (Response request)
@@ -67,7 +67,7 @@ Registra el tipo de solicitud en la composición de la aplicación:
 
 ```haskell
 Application.new
-  |> Adapter.attach @ShippingRequest
+  |> Integration.attach @ShippingRequest
 ```
 
 `ShippingRequest` representa el tipo de solicitud de tu adaptador. Para registrarlo se necesita la instancia del adaptador, información de tipos en tiempo de ejecución para la solicitud y la respuesta, y `TypeName.Inspectable request`. Al iniciar la aplicación, se crea la entrada correspondiente en el registro de despacho. No registra un manejador de eventos, transforma un pedido en esa solicitud ni prepara un comando receptor.

@@ -18,7 +18,7 @@ import Array qualified
 import Core
 import Test.AppSpec.AppSpec (AppSpec (..), AppSpecSteps (..))
 import Test.AppSpec.AppSpec qualified as AppSpec
-import Test.AppSpec.Scenario (Scenario)
+import Test.AppSpec.Scenario (Scenario (..))
 import Test.AppSpec.Scenario qualified as Scenario
 import Test.AppSpec.Verify qualified as Verify
 
@@ -42,7 +42,7 @@ scenario name steps =
   AppSpec.emptySteps
     { stepScenarios =
         Array.fromLinkedList
-          [ Scenario.Scenario
+          [ Scenario
               { name,
                 steps
               }

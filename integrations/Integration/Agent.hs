@@ -55,7 +55,7 @@ import Basics
 import Data.Proxy (Proxy (..))
 import Documented (Documented)
 import Documented qualified
-import GHC.TypeLits qualified as GhcSymbol
+import GHC.TypeLits qualified as TypeLits
 import Integration.Agent.Types (CommandTool (..), Config (..), Request (..), defaultConfig)
 import Integration.Agent.Types qualified as Types
 import Json qualified
@@ -85,11 +85,11 @@ commandTool ::
   ( ToSchema command
   , Documented command
   , NameOf command ~ name
-  , GhcSymbol.KnownSymbol name
+  , TypeLits.KnownSymbol name
   ) =>
   CommandTool
 commandTool = do
-  let name = GhcSymbol.symbolVal (Proxy @name) |> Text.fromLinkedList
+  let name = TypeLits.symbolVal (Proxy @name) |> Text.fromLinkedList
   let desc = Documented.description @command
   let schema = Schema.toSchema @command |> Schema.JsonSchema.toJsonSchema
   let description = case desc of

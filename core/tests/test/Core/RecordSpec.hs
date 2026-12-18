@@ -3,9 +3,10 @@
 -- | Check typed record lookup, field order, and mapping with reflected dictionaries.
 module Core.RecordSpec (spec) where
 
+import Record (Record)
 import Record qualified
 import Test.Hspec qualified as Hspec
-import Test.Hspec.QuickCheck qualified as Hspec
+import Test.Hspec.QuickCheck qualified as QuickCheck
 import Prelude (Bool (..), Int, Maybe (..), Show (..), String)
 
 
@@ -19,34 +20,34 @@ spec = do
     let dictionaries = Record.empty :: Record.ContextRecord (Record.Dict Show) '[]
     renderWith dictionaries Record.empty `Hspec.shouldBe` []
 
-  Hspec.prop "reads fields by their label across mixed value types" \(port :: Int) (enabled :: Bool) -> do
+  QuickCheck.prop "reads fields by their label across mixed value types" \(port :: Int) (enabled :: Bool) -> do
     let defaults = Record.insert #port (Record.I port) Record.empty
     let record = Record.insert #enabled (Record.I enabled) defaults
     (Record.unI (Record.get #port record), Record.unI (Record.get #enabled record))
       `Hspec.shouldBe` (port, enabled)
     Record.unI (Record.get #port defaults) `Hspec.shouldBe` port
 
-  Hspec.prop "maps each field and keeps its label and type" \(port :: Int) (enabled :: Bool) -> do
+  QuickCheck.prop "maps each field and keeps its label and type" \(port :: Int) (enabled :: Bool) -> do
     let defaults = Record.insert #port (Record.I port) Record.empty
     let record = Record.insert #enabled (Record.I enabled) defaults
     let mapped = Record.cmap (Record.Proxy @Show) (\value -> Just (Record.unI value)) record
     (Record.get #port mapped, Record.get #enabled mapped) `Hspec.shouldBe` (Just port, Just enabled)
 
-  Hspec.prop "uses the right dictionary at each row position" \(port :: Int) (enabled :: Bool) -> do
+  QuickCheck.prop "uses the right dictionary at each row position" \(port :: Int) (enabled :: Bool) -> do
     let defaults = Record.insert #port (Record.I port) Record.empty
     let record = Record.insert #enabled (Record.I enabled) defaults
     let portDictionary = Record.insert #port Record.Dict Record.empty
     let dictionaries = Record.insert #enabled Record.Dict portDictionary
     renderWith dictionaries record `Hspec.shouldBe` [("enabled", show enabled), ("port", show port)]
 
-  Hspec.prop "collapses constant fields in row order" \(first :: Int) (second :: Int) (third :: Int) -> do
+  QuickCheck.prop "collapses constant fields in row order" \(first :: Int) (second :: Int) (third :: Int) -> do
     let earliest = Record.insert #first (Record.K first :: Record.K Int Int) Record.empty
     let previous = Record.insert #second (Record.K second :: Record.K Int Bool) earliest
     let record = Record.insert #third (Record.K third :: Record.K Int String) previous
     Record.collapse record `Hspec.shouldBe` [third, second, first]
 
 
-renderWith :: Record.ContextRecord (Record.Dict Show) row -> Record.Record row -> [(String, String)]
+renderWith :: Record.ContextRecord (Record.Dict Show) row -> Record row -> [(String, String)]
 renderWith dictionaries record = case Record.reflectAllFields dictionaries of
   Record.Reflected -> do
     let rendered = Record.cmap (Record.Proxy @Show) (\value -> Record.K (show (Record.unI value))) record

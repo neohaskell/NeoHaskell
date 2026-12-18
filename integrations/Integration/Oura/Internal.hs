@@ -35,9 +35,9 @@ module Integration.Oura.Internal (
 ) where
 
 import Auth.OAuth2.TokenRefresh (TokenRefreshError (..), withValidToken)
-import Auth.OAuth2.Client qualified as OAuth2
+import Auth.OAuth2.Client qualified as OAuth2Client
 import Auth.OAuth2.Provider (ValidatedOAuth2ProviderConfig (..))  -- Needed for getOuraProvider return type
-import Http.Client qualified as Http
+import Http.Client qualified as Client
 import Integration (ActionContext (..), IntegrationError (..), CommandPayload)
 import Integration qualified
 import Integration.Oura.Types (PaginatedResponse (..), SleepData, ActivityData, ReadinessData, HeartRateData, WorkoutData, SessionData, PersonalInfoData, DailyStressData, DailySpO2Data, DailyResilienceData, DailyCardiovascularAgeData, VO2MaxData, EnhancedTagData, SleepTimeData, RestModePeriodData, RingConfigurationData, SleepPeriodData)
@@ -107,14 +107,14 @@ httpRequestWithAuth ::
   Text ->  -- URL
   Task OuraHttpError decoded
 httpRequestWithAuth accessToken url = do
-  response <- Http.request
-    |> Http.withUrl url
-    |> Http.addHeader "Authorization" [fmt|Bearer #{accessToken}|]
-    |> Http.getSecure  -- SECURITY: Enforces HTTPS. Returns Response Bytes, no throw on non-2xx
+  response <- Client.request
+    |> Client.withUrl url
+    |> Client.addHeader "Authorization" [fmt|Bearer #{accessToken}|]
+    |> Client.getSecure  -- SECURITY: Enforces HTTPS. Returns Response Bytes, no throw on non-2xx
     |> Task.mapError (\httpErr -> case httpErr of
-        Http.Error msg -> OtherHttpError msg
-        Http.InvalidUrl url -> OtherHttpError [fmt|Non-HTTPS URL rejected: #{url}|]
-        Http.ResponseTooLarge limit -> OtherHttpError [fmt|Response exceeded size limit of #{limit} bytes|])
+        Client.Error msg -> OtherHttpError msg
+        Client.InvalidUrl url -> OtherHttpError [fmt|Non-HTTPS URL rejected: #{url}|]
+        Client.ResponseTooLarge limit -> OtherHttpError [fmt|Response exceeded size limit of #{limit} bytes|])
   -- Check status code FIRST (before any JSON decoding)
   case response.statusCode of
     401 -> Task.throw Unauthorized
@@ -262,7 +262,7 @@ executeWithFetch ctx userId baseUrl fetchFn onSuccess onError = do
   providerConfig <- getOuraProvider ctx
   let ValidatedOAuth2ProviderConfig {validatedProvider, clientId, clientSecret} = providerConfig
   fetchResult <- withValidToken secretStore refreshLocks "oura" userId
-    (OAuth2.refreshTokenValidated validatedProvider clientId clientSecret)
+    (OAuth2Client.refreshTokenValidated validatedProvider clientId clientSecret)
     isUnauthorized
     (\accessToken -> fetchFn accessToken baseUrl)
     |> Task.asResult

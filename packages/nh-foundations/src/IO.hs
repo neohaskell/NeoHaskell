@@ -12,11 +12,11 @@ module IO (
   andThen,
 ) where
 
-import Control.Exception qualified as GHC
+import Control.Exception qualified as GhcException
 import GHC.IO (IO)
 import Result (Result (..))
-import System.Exit qualified as GHC
-import System.IO.Unsafe qualified as GHC
+import System.Exit qualified as GhcExit
+import System.IO.Unsafe qualified as UnsafeIO
 import Prelude qualified
 
 
@@ -52,28 +52,28 @@ andThen f self = do
 --
 -- In general, it's best to avoid `dangerouslyRun`.
 dangerouslyRun :: IO a -> a
-dangerouslyRun = GHC.unsafePerformIO
+dangerouslyRun = UnsafeIO.unsafePerformIO
 
 
 finally :: IO a -> IO b -> IO a
-finally action cleanup = GHC.finally action cleanup
+finally action cleanup = GhcException.finally action cleanup
 
 
 onException :: IO a -> IO b -> IO a
-onException action cleanup = GHC.onException action cleanup
+onException action cleanup = GhcException.onException action cleanup
 
 
 exitSuccess :: IO a
-exitSuccess = GHC.exitSuccess
+exitSuccess = GhcExit.exitSuccess
 
 
-catchAny :: (GHC.SomeException -> IO a) -> IO a -> IO a
-catchAny handler action = GHC.catch action handler
+catchAny :: (GhcException.SomeException -> IO a) -> IO a -> IO a
+catchAny handler action = GhcException.catch action handler
 
 
-try :: IO a -> IO (Result GHC.SomeException a)
+try :: IO a -> IO (Result GhcException.SomeException a)
 try action = do
-  res <- GHC.try action
+  res <- GhcException.try action
   case res of
     Prelude.Left e -> Prelude.pure (Err e)
     Prelude.Right a -> Prelude.pure (Ok a)

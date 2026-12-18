@@ -7,9 +7,11 @@ import Basics
 import AsyncTask qualified
 import AtomicVar (AtomicVar)
 import AtomicVar qualified
+import Control.Concurrent.MVar (MVar)
 import Control.Concurrent.MVar qualified as GhcMVar
-import Data.ByteString qualified as GhcBS
-import Data.ByteString.Lazy qualified as GhcLBS
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
+import Data.ByteString.Lazy qualified as ByteStringLazy
 import System.IO.Unsafe qualified as GhcUnsafe
 import Bytes qualified
 import Core
@@ -26,9 +28,9 @@ import Service qualified
 import Service.Auth (RequestContext)
 import Service.Command.Core (Event (..), TransportsOf)
 import Service.CommandExecutor.TH (command)
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.EventStore.InMemory qualified as InMemory
-import Service.ServiceDefinition.Core qualified as ServiceDefinition
+import Service.ServiceDefinition.Core qualified as ServiceDefinitionCore
 import Service.Transport (EndpointHandler)
 import Service.Transport qualified as Transport
 import Service.Transport.Web qualified as Web
@@ -41,7 +43,7 @@ import Uuid qualified
 import Var qualified
 
 
-type DecodeGate = (GhcMVar.MVar (), GhcMVar.MVar ())
+type DecodeGate = (MVar (), MVar ())
 
 
 decodeGate :: Var (Maybe DecodeGate)
@@ -142,7 +144,7 @@ spec = do
       bodyChunks <- Task.fromIO (GhcMVar.newMVar ["abc", "def", ""])
       let nextChunk = GhcMVar.modifyMVar bodyChunks \chunks ->
             case chunks of
-              [] -> GhcPrelude.pure ([], GhcBS.empty)
+              [] -> GhcPrelude.pure ([], ByteString.empty)
               chunk : remaining -> GhcPrelude.pure (remaining, chunk)
       let request = commandRequest {Wai.requestBody = nextChunk}
       let endpoints =
@@ -168,7 +170,7 @@ spec = do
         Err _ -> fail "Expected a response after request body failure"
         Ok response -> do
           response.simpleStatus |> HTTPStatus.statusCode |> shouldBe 500
-          let responseBody = response.simpleBody |> GhcLBS.toStrict |> Bytes.fromLegacy |> Text.fromBytes
+          let responseBody = response.simpleBody |> ByteStringLazy.toStrict |> Bytes.fromLegacy |> Text.fromBytes
           responseBody |> shouldBe "Internal server error"
           Text.contains "private-body-read-details" responseBody |> shouldBe False
 
@@ -184,7 +186,7 @@ spec = do
         (Task.fromIO (WaiTest.runSession (WaiTest.request request) app) :: Task Text WaiTest.SResponse)
       let cleanup = do
             AsyncTask.requestThreadTermination requestTask
-            _ <- Task.fromIO (GhcMVar.tryPutMVar bodyRelease GhcBS.empty)
+            _ <- Task.fromIO (GhcMVar.tryPutMVar bodyRelease ByteString.empty)
             Task.yield unit
       Task.finally cleanup do
         bodyReadStart <- Task.fromIO (GhcTimeout.timeout 5000000 (GhcMVar.takeMVar bodyReadStarted))
@@ -249,7 +251,7 @@ spec = do
       (eventStore, appendCount) <- newCountedEventStore
       let failedFetchStore =
             eventStore
-              { EventStore.readAllStreamEvents = \_ _ ->
+              { EventStoreCore.readAllStreamEvents = \_ _ ->
                   Task.fromIO (panic "private-web-fetch-sentinel")
               }
       outcome <-
@@ -294,7 +296,7 @@ throwingBodyRequest =
     }
 
 
-blockedBodyRequest :: GhcMVar.MVar () -> GhcMVar.MVar GhcBS.ByteString -> Wai.Request
+blockedBodyRequest :: MVar () -> MVar ByteString -> Wai.Request
 blockedBodyRequest bodyReadStarted bodyRelease =
   commandRequest
     { Wai.requestBody = do
@@ -319,20 +321,20 @@ webApplication endpoints request respond = do
     |> Task.runOrPanic
 
 
-newCountedEventStore :: Task Text (EventStore.EventStore Json.Value, AtomicVar Int)
+newCountedEventStore :: Task Text (EventStoreCore.EventStore Json.Value, AtomicVar Int)
 newCountedEventStore = do
   eventStore <- InMemory.new |> Task.mapError toText
   appendCount <- AtomicVar.containing 0
   let countedEventStore =
         eventStore
-          { EventStore.insert = \payload -> do
+          { EventStoreCore.insert = \payload -> do
               AtomicVar.modify (\count -> count + 1) appendCount
               eventStore.insert payload
           }
   Task.yield (countedEventStore, appendCount)
 
 
-runWebProbeRequest :: EventStore.EventStore Json.Value -> Text -> Uuid -> IO WaiTest.SResponse
+runWebProbeRequest :: EventStoreCore.EventStore Json.Value -> Text -> Uuid -> IO WaiTest.SResponse
 runWebProbeRequest eventStore mode probeId =
   WaiTest.runSession
     ( WaiTest.srequest
@@ -345,14 +347,14 @@ runWebProbeRequest eventStore mode probeId =
                 |> Json.encodeText
                 |> Text.toBytes
                 |> Bytes.unwrap
-                |> GhcLBS.fromStrict
+                |> ByteStringLazy.fromStrict
             )
         )
     )
     (webProbeApplication eventStore)
 
 
-webProbeApplication :: EventStore.EventStore Json.Value -> Wai.Application
+webProbeApplication :: EventStoreCore.EventStore Json.Value -> Wai.Application
 webProbeApplication eventStore request respond = do
   endpoints <- Task.runOrPanic (webProbeEndpoints eventStore)
   let runnable = Transport.assembleTransport endpoints
@@ -360,7 +362,7 @@ webProbeApplication eventStore request respond = do
     |> Task.runOrPanic
 
 
-webProbeEndpoints :: EventStore.EventStore Json.Value -> Task Text (Transport.Endpoints Web.WebTransport)
+webProbeEndpoints :: EventStoreCore.EventStore Json.Value -> Task Text (Transport.Endpoints Web.WebTransport)
 webProbeEndpoints eventStore = do
   let serviceRunner =
         Service.new
@@ -368,7 +370,7 @@ webProbeEndpoints eventStore = do
           |> Service.toServiceRunner
   let transports =
         Map.fromArray
-          [ ("WebTransport", ServiceDefinition.TransportValue Web.server)
+          [ ("WebTransport", ServiceDefinitionCore.TransportValue Web.server)
           ]
   (handlersByTransport, schemasByTransport, _) <- serviceRunner.getEndpointsByTransport eventStore transports
   let commandEndpoints = handlersByTransport |> Map.get "WebTransport" |> Maybe.withDefault Map.empty

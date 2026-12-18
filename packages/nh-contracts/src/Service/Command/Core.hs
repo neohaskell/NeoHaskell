@@ -43,7 +43,7 @@ import Array (Array)
 import Array qualified
 import Basics
 import Decider (CommandResult (..), Decision (..), DecisionContext (..), runDecision)
-import GHC.TypeLits qualified as GHC
+import GHC.TypeLits qualified as TypeLits
 import Maybe (Maybe)
 import Record qualified
 import Service.Auth (RequestContext (..), UserClaims (..))
@@ -107,7 +107,7 @@ instance AllKnownSymbols '[] where
 
 instance (Record.KnownSymbol name, AllKnownSymbols rest) => AllKnownSymbols (name ': rest) where
   allSymbolTexts = do
-    let this = GHC.symbolVal (Record.Proxy @name) |> Text.fromLinkedList
+    let this = TypeLits.symbolVal (Record.Proxy @name) |> Text.fromLinkedList
     Array.prepend (Array.fromLinkedList [this]) (allSymbolTexts @rest)
 
 

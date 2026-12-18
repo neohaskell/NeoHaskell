@@ -104,7 +104,7 @@ import Bytes (Bytes)
 import Data.Kind (Constraint)
 import Data.Aeson qualified as GhcAeson
 import Data.Proxy (Proxy (..))
-import GHC.TypeLits qualified as GHC
+import GHC.TypeLits qualified as TypeLits
 import Json qualified
 import Map (Map)
 import Map qualified
@@ -319,11 +319,11 @@ action actionFn = Action (ActionInternal actionFn)
 -- The command type must have a 'NameOf' instance and 'ToJSON' instance.
 makeCommandPayload ::
   forall command name.
-  (Json.ToJSON command, name ~ NameOf command, GHC.KnownSymbol name) =>
+  (Json.ToJSON command, name ~ NameOf command, TypeLits.KnownSymbol name) =>
   command ->
   CommandPayload
 makeCommandPayload cmd = do
-  let cmdName = GHC.symbolVal (Proxy @name) |> Text.fromLinkedList
+  let cmdName = TypeLits.symbolVal (Proxy @name) |> Text.fromLinkedList
   CommandPayload
     { commandType = cmdName
     , commandData = Json.encode cmd
@@ -343,7 +343,7 @@ makeCommandPayload cmd = do
 -- @
 emitCommand ::
   forall command name.
-  (Json.ToJSON command, name ~ NameOf command, GHC.KnownSymbol name) =>
+  (Json.ToJSON command, name ~ NameOf command, TypeLits.KnownSymbol name) =>
   command ->
   Task IntegrationError (Maybe CommandPayload)
 emitCommand cmd = Task.yield (Just (makeCommandPayload cmd))
@@ -375,7 +375,7 @@ noCommand = Task.yield Nothing
 -- @
 encodeCommand ::
   forall command name.
-  (Json.ToJSON command, name ~ NameOf command, GHC.KnownSymbol name) =>
+  (Json.ToJSON command, name ~ NameOf command, TypeLits.KnownSymbol name) =>
   command ->
   Text
 encodeCommand cmd = Json.encodeText (makeCommandPayload cmd)
@@ -410,7 +410,7 @@ data InboundInternal = InboundInternal
 -- @
 inbound ::
   forall command name.
-  (Json.ToJSON command, name ~ NameOf command, GHC.KnownSymbol name) =>
+  (Json.ToJSON command, name ~ NameOf command, TypeLits.KnownSymbol name) =>
   InboundConfig command ->
   Inbound
 inbound config = do
@@ -430,7 +430,7 @@ newtype TypedInbound (outputs :: [(Type, Type)]) = TypedInbound Inbound
 -- | A worker implementation that may emit only commands declared in @outputs@.
 data TypedInboundConfig (outputs :: [(Type, Type)]) = TypedInboundConfig
   { run ::
-      (forall command. (AllowedOutput command outputs, Json.ToJSON command, GHC.KnownSymbol (NameOf command)) => command -> Task IntegrationError Unit) ->
+      (forall command. (AllowedOutput command outputs, Json.ToJSON command, TypeLits.KnownSymbol (NameOf command)) => command -> Task IntegrationError Unit) ->
       Task IntegrationError Unit
   }
 
@@ -442,7 +442,7 @@ type family SameType (left :: Type) (right :: Type) :: Bool where
 
 -- | Reject a command not listed by the worker, or listed with the wrong entity.
 type family AllowedOutput (command :: Type) (outputs :: [(Type, Type)]) :: Constraint where
-  AllowedOutput command '[] = GHC.TypeError ('GHC.Text "Inbound worker emitted undeclared command " 'GHC.:<>: 'GHC.ShowType command)
+  AllowedOutput command '[] = TypeLits.TypeError ('TypeLits.Text "Inbound worker emitted undeclared command " 'TypeLits.:<>: 'TypeLits.ShowType command)
   AllowedOutput command ('(listed, entity) ': rest) = CheckOutput (SameType command listed) command entity rest
 
 
@@ -463,14 +463,14 @@ instance KnownInboundOutputs '[] where
 instance
   ( EntityOf command ~ entity
   , Json.ToJSON command
-  , GHC.KnownSymbol (NameOf command)
+  , TypeLits.KnownSymbol (NameOf command)
   , KnownInboundOutputs rest
   ) =>
   KnownInboundOutputs ('(command, entity) ': rest)
   where
   inboundOutputNames =
     inboundOutputNames @rest
-      |> Array.push (GHC.symbolVal (Proxy @(NameOf command)) |> Text.fromLinkedList)
+      |> Array.push (TypeLits.symbolVal (Proxy @(NameOf command)) |> Text.fromLinkedList)
 
 
 -- | Build a worker with compile-time output restrictions and startup registration checks.

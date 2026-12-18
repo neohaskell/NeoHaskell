@@ -2,13 +2,13 @@
 module Service.EventModel.Compile.DuplicateCommandName where
 
 import Basics
-import Service.ServiceDefinition qualified as Service
+import Service.ServiceDefinition qualified as ServiceDefinition
 import Testbed.Cart.Commands.AddItem (AddItem)
 
 
-invalid :: Service.ServiceRunner
+invalid :: ServiceDefinition.ServiceRunner
 invalid =
-  Service.new
-    |> Service.command @AddItem
-    |> Service.command @AddItem
-    |> Service.toServiceRunner
+  ServiceDefinition.new
+    |> ServiceDefinition.command @AddItem
+    |> ServiceDefinition.command @AddItem
+    |> ServiceDefinition.toServiceRunner

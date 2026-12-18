@@ -16,13 +16,13 @@ import Service.AccessControl (AccessError)
 import Service.AccessControl qualified as AccessControl
 import Service.Command.Core (Event (..), TransportsOf)
 import Service.CommandExecutor.TH (command)
-import Service.EntityFetcher.Core qualified as EntityFetcher
+import Service.EntityFetcher.Core qualified as EntityFetcherCore
 import Service.Event.EntityName (EntityName (..))
 import Service.Event.EventMetadata (EventMetadata (..))
 import Service.Event.EventMetadata qualified as EventMetadata
 import Service.Event qualified as StoredEvent
 import Service.Event.StreamId qualified as StreamId
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.EventStore.InMemory qualified as InMemory
 import Service.Integration.Dispatcher qualified as Dispatcher
 import Service.Response (CommandResponse (..))
@@ -190,9 +190,9 @@ spec = do
 
         Dispatcher.dispatchCommandWithSource dispatchMap Nothing payload
 
-        let typedEventStore = rawEventStore |> EventStore.castEventStore @InternalEvent
+        let typedEventStore = rawEventStore |> EventStoreCore.castEventStore @InternalEvent
         fetcher <-
-          EntityFetcher.new
+          EntityFetcherCore.new
             typedEventStore
             (initialStateImpl @InternalEntity)
             (updateImpl @InternalEntity)
@@ -200,9 +200,9 @@ spec = do
         result <- fetcher.fetch (EntityName "InternalEntity") (StreamId.toStreamId recordId) |> Task.mapError toText
 
         case result of
-          EntityFetcher.EntityNotFound ->
+          EntityFetcherCore.EntityNotFound ->
             fail "Expected internal command dispatch to create the record"
-          EntityFetcher.EntityFound fetched -> do
+          EntityFetcherCore.EntityFound fetched -> do
             fetched.state.entityId |> shouldBe recordId
             fetched.state.wasCreated |> shouldBe True
 
@@ -230,9 +230,9 @@ spec = do
 
         Dispatcher.dispatchCommandWithSource dispatchMap (Just sourceMetadata) payload
 
-        let typedEventStore = rawEventStore |> EventStore.castEventStore @InternalEvent
+        let typedEventStore = rawEventStore |> EventStoreCore.castEventStore @InternalEvent
         messages <- typedEventStore.readAllStreamEvents (EntityName "InternalEntity") (StreamId.toStreamId recordId) |> Task.mapError toText
-        events <- messages |> Stream.toArray |> Task.map EventStore.collectStreamEvents
+        events <- messages |> Stream.toArray |> Task.map EventStoreCore.collectStreamEvents
         case events |> Array.last of
           Nothing -> fail "Expected a saved callback event"
           Just saved -> do
@@ -266,9 +266,9 @@ spec = do
 
         Dispatcher.dispatchCommandWithSource dispatchMap (Just sourceMetadata) payload
 
-        let typedEventStore = rawEventStore |> EventStore.castEventStore @InternalEvent
+        let typedEventStore = rawEventStore |> EventStoreCore.castEventStore @InternalEvent
         messages <- typedEventStore.readAllStreamEvents (EntityName "InternalEntity") (StreamId.toStreamId recordId) |> Task.mapError toText
-        events <- messages |> Stream.toArray |> Task.map EventStore.collectStreamEvents
+        events <- messages |> Stream.toArray |> Task.map EventStoreCore.collectStreamEvents
         case events |> Array.last of
           Nothing -> fail "Expected a saved callback event"
           Just saved -> do
@@ -296,9 +296,9 @@ spec = do
           dispatchMap
           (Just sourceMetadata)
           (Integration.makeCommandPayload CreateInternalRecord {recordId = firstId})
-        let typedEventStore = rawEventStore |> EventStore.castEventStore @InternalEvent
+        let typedEventStore = rawEventStore |> EventStoreCore.castEventStore @InternalEvent
         firstMessages <- typedEventStore.readAllStreamEvents (EntityName "InternalEntity") (StreamId.toStreamId firstId) |> Task.mapError toText
-        firstEvents <- firstMessages |> Stream.toArray |> Task.map EventStore.collectStreamEvents
+        firstEvents <- firstMessages |> Stream.toArray |> Task.map EventStoreCore.collectStreamEvents
         firstMetadata <- case Array.last firstEvents of
           Just (StoredEvent.Event {metadata}) -> Task.yield metadata
           Nothing -> Task.throw "Expected first callback event"
@@ -308,7 +308,7 @@ spec = do
           (Just firstMetadata)
           (Integration.makeCommandPayload CreateInternalRecord {recordId = secondId})
         secondMessages <- typedEventStore.readAllStreamEvents (EntityName "InternalEntity") (StreamId.toStreamId secondId) |> Task.mapError toText
-        secondEvents <- secondMessages |> Stream.toArray |> Task.map EventStore.collectStreamEvents
+        secondEvents <- secondMessages |> Stream.toArray |> Task.map EventStoreCore.collectStreamEvents
         case Array.last secondEvents of
           Just (StoredEvent.Event {metadata}) -> do
             metadata.relatedUserSub |> shouldBe (Just "chain-actor")

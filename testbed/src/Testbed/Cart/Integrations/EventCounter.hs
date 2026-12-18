@@ -27,7 +27,7 @@ import Task qualified
 -- In a real integration, this might be a DB connection pool or interpreter.
 data EventCounterState = EventCounterState
   { entityId :: Text
-  , eventCount :: ConcurrentVar.ConcurrentVar Int
+  , eventCount :: ConcurrentVar Int
   }
 
 

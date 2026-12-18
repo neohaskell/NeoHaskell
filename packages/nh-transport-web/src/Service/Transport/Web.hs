@@ -40,21 +40,23 @@ import ConcurrentVar qualified
 import Log qualified
 import System.IO.Error (IOError)
 import Data.Aeson qualified as Aeson
-import Data.ByteString qualified as GhcBS
-import Data.ByteString.Lazy qualified as GhcLBS
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as GhcByteString
+import Data.ByteString.Lazy qualified as GhcByteStringLazy
 import Data.IP qualified as IP
 import Data.List qualified as GhcList
 import Data.Word qualified as GhcWord
 import Data.Yaml qualified as Yaml
-import GHC.TypeLits qualified as GHC
+import GHC.TypeLits qualified as TypeLits
 import Json qualified
 import LinkedList qualified
 import Map qualified
 import Maybe (Maybe (..))
 import Maybe qualified
-import Network.HTTP.Types.Header qualified as HTTP
+import Network.HTTP.Types.Header qualified as HttpHeader
 import Network.HTTP.Types.Method qualified as GhcMethod
-import Network.HTTP.Types.Status qualified as HTTP
+import Network.HTTP.Types.Status (Status)
+import Network.HTTP.Types.Status qualified as HttpStatus
 import Network.Wai qualified as Wai
 import Network.Wai.Handler.Warp qualified as Warp
 import Network.Socket qualified as Socket
@@ -69,10 +71,10 @@ import Service.Auth (RequestContext (..))
 import Service.Auth qualified as Auth
 import Service.Command.Core (Command, NameOf)
 import Service.FileUpload.Core (FileRef (..))
-import Service.FileUpload.Core qualified as FileUpload
+import Service.FileUpload.Core qualified as FileUploadCore
 import Service.FileUpload.Web (FileUploadRoutes (..))
 import Service.CommandExecutor.TH (deriveKnownHash)
-import Service.CommandResultReceipt.Internal qualified as CommandResultReceipt
+import Service.CommandResultReceipt.Internal qualified as CommandResultReceiptInternal
 import Service.AccessControl (AccessError (..), QueryEndpointError (..))
 import Service.Query.Pagination qualified as Pagination
 import Service.Response (CommandResponse)
@@ -94,6 +96,7 @@ import Text qualified
 import Text.Read qualified as GhcRead
 import ToText (toText)
 import NeoQL qualified
+import Uuid (Uuid)
 import Uuid qualified
 
 
@@ -199,7 +202,7 @@ data WebTransport = WebTransport
     authEnabled :: Maybe AuthEnabled,
     -- | Optional OAuth2 provider routes. Set via Web.withOAuth2Provider.
     oauth2Config :: Maybe OAuth2Config,
-    -- | Optional file upload routes. Set via FileUpload.attach.
+    -- | Optional file upload routes. Set via FileUploadCore.attach.
     fileUploadEnabled :: Maybe FileUploadEnabled,
     -- | Optional API metadata for OpenAPI spec generation. Set via Web.withApiInfo.
     apiInfo :: Maybe ApiInfo,
@@ -236,7 +239,7 @@ deriveKnownHash "WebTransport"
 -- Max body size defaults to 1MB (1048576 bytes) to prevent DoS attacks.
 -- Auth is disabled by default - use Web.withAuth to enable.
 -- OAuth2 is disabled by default - use Web.withOAuth2Provider to enable.
--- File uploads are disabled by default - use FileUpload.attach to enable.
+-- File uploads are disabled by default - use FileUploadCore.attach to enable.
 -- Health check is enabled by default at /health - use Web.withoutHealthCheck to disable.
 server :: WebTransport
 server =
@@ -282,7 +285,7 @@ requestClientAddress trustedProxyAddresses request =
 
 requestUserAgent :: Wai.Request -> Maybe Text
 requestUserAgent request =
-  case uniqueHeaderValue HTTP.hUserAgent request of
+  case uniqueHeaderValue HttpHeader.hUserAgent request of
     Maybe.Nothing -> Maybe.Nothing
     Maybe.Just headerValue -> decodeHeaderText headerValue
 
@@ -297,7 +300,7 @@ requestForwardedAddress trustedProxyAddresses request =
         Maybe.Just addresses -> nearestUntrustedAddress trustedProxyAddresses addresses
 
 
-uniqueHeaderValue :: HTTP.HeaderName -> Wai.Request -> Maybe GhcBS.ByteString
+uniqueHeaderValue :: HttpHeader.HeaderName -> Wai.Request -> Maybe ByteString
 uniqueHeaderValue headerName request =
   case
     request.requestHeaders
@@ -309,18 +312,18 @@ uniqueHeaderValue headerName request =
     _ -> Maybe.Nothing
 
 
-parseForwardedAddresses :: GhcBS.ByteString -> Maybe [TrustedProxyAddress]
+parseForwardedAddresses :: ByteString -> Maybe [TrustedProxyAddress]
 parseForwardedAddresses headerValue =
-  if GhcBS.length headerValue > maxForwardedHeaderBytes
+  if GhcByteString.length headerValue > maxForwardedHeaderBytes
     then Maybe.Nothing
     else do
-      let addressValues = GhcBS.split 44 headerValue
+      let addressValues = GhcByteString.split 44 headerValue
       if GhcList.length addressValues > maxForwardedHops
         then Maybe.Nothing
         else parseForwardedAddressValues addressValues
 
 
-parseForwardedAddressValues :: [GhcBS.ByteString] -> Maybe [TrustedProxyAddress]
+parseForwardedAddressValues :: [ByteString] -> Maybe [TrustedProxyAddress]
 parseForwardedAddressValues addressValues =
   case addressValues of
     [] -> Maybe.Just []
@@ -330,16 +333,16 @@ parseForwardedAddressValues addressValues =
       Maybe.Just (address : remainingAddresses)
 
 
-parseForwardedAddress :: GhcBS.ByteString -> Maybe TrustedProxyAddress
+parseForwardedAddress :: ByteString -> Maybe TrustedProxyAddress
 parseForwardedAddress rawAddress = do
-  let addressValue = rawAddress |> GhcBS.dropWhile isHeaderWhitespace |> GhcBS.dropWhileEnd isHeaderWhitespace
+  let addressValue = rawAddress |> GhcByteString.dropWhile isHeaderWhitespace |> GhcByteString.dropWhileEnd isHeaderWhitespace
   addressText <- decodeHeaderText addressValue
   case trustedProxyAddressFromText addressText of
     Result.Ok address -> Maybe.Just address
     Result.Err _ -> Maybe.Nothing
 
 
-decodeHeaderText :: GhcBS.ByteString -> Maybe Text
+decodeHeaderText :: ByteString -> Maybe Text
 decodeHeaderText headerValue =
   headerValue
     |> Bytes.fromLegacy
@@ -516,14 +519,14 @@ readBodyWithLimit :: Int -> Wai.Request -> Task Text (Result Text Bytes)
 readBodyWithLimit maxSize request = Task.fromIO do
   let readChunks currentSize chunks = do
         chunk <- Wai.getRequestBodyChunk request
-        if GhcBS.null chunk
+        if GhcByteString.null chunk
           then do
             let reversedChunks = GhcList.reverse chunks
-            let concatenated = GhcBS.concat reversedChunks
+            let concatenated = GhcByteString.concat reversedChunks
             let body = Bytes.fromLegacy concatenated
             pure (Result.Ok body)
           else do
-            let chunkSize = GhcBS.length chunk
+            let chunkSize = GhcByteString.length chunk
             let newSize = currentSize + chunkSize
             if newSize > maxSize
               then do
@@ -534,7 +537,7 @@ readBodyWithLimit maxSize request = Task.fromIO do
 
       drainBody = do
         chunk <- Wai.getRequestBodyChunk request
-        if GhcBS.null chunk
+        if GhcByteString.null chunk
           then pure ()
           else drainBody
 
@@ -567,7 +570,7 @@ reportCommandRequestBodyState commandName requestContext bodyState = do
 
   let reportResultOnce level result failureStage errorClass message = do
         let report = emitResult level result failureStage errorClass message
-        maybeReported <- CommandResultReceipt.reportIfRegistered requestContext.requestId report
+        maybeReported <- CommandResultReceiptInternal.reportIfRegistered requestContext.requestId report
         case maybeReported of
           Maybe.Nothing -> report
           Maybe.Just _ -> Task.yield ()
@@ -583,12 +586,12 @@ reportCommandRequestBodyState commandName requestContext bodyState = do
       reportResultOnce Log.Error "execution_failed" "request_body" "SynchronousException" "Command request body read failed"
 
 
-reportUnclaimedCommandResult :: Text -> Uuid.Uuid -> Maybe Text -> CommandResultReceipt.ReceiptExit -> Task Text Unit
+reportUnclaimedCommandResult :: Text -> Uuid -> Maybe Text -> CommandResultReceiptInternal.ReceiptExit -> Task Text Unit
 reportUnclaimedCommandResult commandName requestId maybeActor exit = do
   let (errorClass, message) = case exit of
-        CommandResultReceipt.HandlerFailed -> ("SynchronousException" :: Text, "Command handler failed before reporting a result")
-        CommandResultReceipt.HandlerInterrupted -> ("ExecutionInterrupted", "Command handler was interrupted before reporting a result")
-        CommandResultReceipt.HandlerReturnedWithoutResult -> ("MissingCommandResult", "Command handler returned without reporting a result")
+        CommandResultReceiptInternal.HandlerFailed -> ("SynchronousException" :: Text, "Command handler failed before reporting a result")
+        CommandResultReceiptInternal.HandlerInterrupted -> ("ExecutionInterrupted", "Command handler was interrupted before reporting a result")
+        CommandResultReceiptInternal.HandlerReturnedWithoutResult -> ("MissingCommandResult", "Command handler returned without reporting a result")
       requestIdText = Uuid.toText requestId
       actorFields = case maybeActor of
         Maybe.Nothing -> Array.empty
@@ -771,16 +774,16 @@ extractContentTypeFromHeaders headers = do
 -- This avoids needing to decode the response bytes to determine the status.
 -- Note: Failed returns 400 (Bad Request) because it typically indicates
 -- client errors like parse failures or invalid input, not server errors.
-commandResponseToHttpStatus :: CommandResponse -> HTTP.Status
+commandResponseToHttpStatus :: CommandResponse -> Status
 commandResponseToHttpStatus response = case response of
-  Response.Accepted {} -> HTTP.status200
-  Response.Rejected {} -> HTTP.status400
-  Response.Failed {} -> HTTP.status400
+  Response.Accepted {} -> HttpStatus.status200
+  Response.Rejected {} -> HttpStatus.status400
+  Response.Failed {} -> HttpStatus.status400
   Response.Unauthorized {authError} ->
     case authError of
-      Unauthenticated           -> HTTP.status401
-      Forbidden                 -> HTTP.status403
-      InsufficientPermissions _ -> HTTP.status403
+      Unauthenticated           -> HttpStatus.status401
+      Forbidden                 -> HttpStatus.status403
+      InsufficientPermissions _ -> HttpStatus.status403
 
 
 instance Transport WebTransport where
@@ -808,7 +811,7 @@ instance Transport WebTransport where
                 message
                   |> Text.toBytes
                   |> Bytes.toLazyLegacy
-                  |> Wai.responseLBS HTTP.status404 [(HTTP.hContentType, "application/json")]
+                  |> Wai.responseLBS HttpStatus.status404 [(HttpHeader.hContentType, "application/json")]
           respond response404
 
     -- Helper function for 413 Payload Too Large responses
@@ -817,7 +820,7 @@ instance Transport WebTransport where
                 message
                   |> Text.toBytes
                   |> Bytes.toLazyLegacy
-                  |> Wai.responseLBS HTTP.status413 [(HTTP.hContentType, "application/json")]
+                  |> Wai.responseLBS HttpStatus.status413 [(HttpHeader.hContentType, "application/json")]
           respond response413
 
     -- Helper function for 200 OK JSON responses
@@ -826,7 +829,7 @@ instance Transport WebTransport where
                 responseText
                   |> Text.toBytes
                   |> Bytes.toLazyLegacy
-                  |> Wai.responseLBS HTTP.status200 [(HTTP.hContentType, "application/json")]
+                  |> Wai.responseLBS HttpStatus.status200 [(HttpHeader.hContentType, "application/json")]
           respond response200
 
     -- Helper function for 401 Unauthorized responses
@@ -835,7 +838,7 @@ instance Transport WebTransport where
                 message
                   |> Text.toBytes
                   |> Bytes.toLazyLegacy
-                  |> Wai.responseLBS HTTP.status401 [(HTTP.hContentType, "application/json")]
+                  |> Wai.responseLBS HttpStatus.status401 [(HttpHeader.hContentType, "application/json")]
           respond response401
 
     -- Helper function for 403 Forbidden responses
@@ -844,7 +847,7 @@ instance Transport WebTransport where
                 message
                   |> Text.toBytes
                   |> Bytes.toLazyLegacy
-                  |> Wai.responseLBS HTTP.status403 [(HTTP.hContentType, "application/json")]
+                  |> Wai.responseLBS HttpStatus.status403 [(HttpHeader.hContentType, "application/json")]
           respond response403
 
     -- Helper function for 500 Internal Server Error responses
@@ -853,7 +856,7 @@ instance Transport WebTransport where
                 message
                   |> Text.toBytes
                   |> Bytes.toLazyLegacy
-                  |> Wai.responseLBS HTTP.status500 [(HTTP.hContentType, "application/json")]
+                  |> Wai.responseLBS HttpStatus.status500 [(HttpHeader.hContentType, "application/json")]
           respond response500
 
     -- Helper function for 400 Bad Request responses
@@ -862,7 +865,7 @@ instance Transport WebTransport where
                 message
                   |> Text.toBytes
                   |> Bytes.toLazyLegacy
-                  |> Wai.responseLBS HTTP.status400 [(HTTP.hContentType, "application/json")]
+                  |> Wai.responseLBS HttpStatus.status400 [(HttpHeader.hContentType, "application/json")]
           respondFn response400
 
     let respondToQueryResult result =
@@ -883,8 +886,8 @@ instance Transport WebTransport where
     let redirectWithHeaders extraHeaders url respondFn = do
           -- Remove any CR/LF characters that could allow header injection
           let sanitizedUrl = url |> Text.filter (\c -> c != '\r' && c != '\n')
-          let locationHeader = (HTTP.hLocation, sanitizedUrl |> Text.toBytes |> Bytes.unwrap)
-          let response302 = Wai.responseLBS HTTP.status302 (locationHeader : extraHeaders) ""
+          let locationHeader = (HttpHeader.hLocation, sanitizedUrl |> Text.toBytes |> Bytes.unwrap)
+          let response302 = Wai.responseLBS HttpStatus.status302 (locationHeader : extraHeaders) ""
           respondFn response302
 
     -- Standard 302 redirect (no extra headers)
@@ -896,7 +899,7 @@ instance Transport WebTransport where
     let redirect302WithNoReferrer = do
           let securityHeaders =
                 [ ("Referrer-Policy", "no-referrer")
-                , (HTTP.hCacheControl, "no-store, no-cache")
+                , (HttpHeader.hCacheControl, "no-store, no-cache")
                 , ("Pragma", "no-cache")
                 ]
           redirectWithHeaders securityHeaders
@@ -908,7 +911,7 @@ instance Transport WebTransport where
                 "{\"error\":\"Too many requests\"}"
                   |> Text.toBytes
                   |> Bytes.toLazyLegacy
-                  |> Wai.responseLBS HTTP.status429 [(HTTP.hContentType, "application/json"), retryHeader]
+                  |> Wai.responseLBS HttpStatus.status429 [(HttpHeader.hContentType, "application/json"), retryHeader]
           respondFn response429
 
     -- Helper function for OAuth2 route errors
@@ -938,7 +941,7 @@ instance Transport WebTransport where
         let commandName = commandNameKebab
         case Map.get commandName endpoints.commandEndpoints of
           Maybe.Just handler -> do
-            CommandResultReceipt.withFreshReceipt
+            CommandResultReceiptInternal.withFreshReceipt
               (reportUnclaimedCommandResult commandName)
               (\requestId -> do
                 Log.withScope [("component", "WebTransport"), ("command", commandName)] do
@@ -952,7 +955,7 @@ instance Transport WebTransport where
                               { Auth.origin = Just (requestOrigin webTransport.trustedProxyAddresses request)
                               }
                       Var.set (CommandRouteBodyRequest requestContextWithOrigin CommandRequestBodyInProgress) routeResultState
-                      CommandResultReceipt.setRelatedUserSub
+                      CommandResultReceiptInternal.setRelatedUserSub
                         requestId
                         (requestContextWithOrigin.user |> Maybe.map (\claims -> claims.sub))
                       safeBodyResult <- readBodyWithLimit maxBodySize request |> Task.asResultSafe @Text
@@ -994,7 +997,7 @@ instance Transport WebTransport where
                                           |> Bytes.toLazyLegacy
                                 let responseBody =
                                       finalBodyBytes
-                                        |> Wai.responseLBS statusOverride [(HTTP.hContentType, "application/json")]
+                                        |> Wai.responseLBS statusOverride [(HttpHeader.hContentType, "application/json")]
                                 respondValue <- respond responseBody
                                 respondVar |> ConcurrentVar.set respondValue
                                 Task.yield ()
@@ -1023,7 +1026,7 @@ instance Transport WebTransport where
                               ]
                               message
                               |> Task.ignoreError
-                      maybeReported <- CommandResultReceipt.reportIfRegistered requestId report
+                      maybeReported <- CommandResultReceiptInternal.reportIfRegistered requestId report
                       case maybeReported of
                         Maybe.Nothing -> report
                         Maybe.Just _ -> Task.yield ()
@@ -1060,7 +1063,7 @@ instance Transport WebTransport where
                         CommandRouteBodyRequest requestContext bodyState ->
                           reportCommandRequestBodyState commandName requestContext bodyState
                         CommandRouteHandlerOwnsResult requestContext ->
-                          CommandResultReceipt.setRelatedUserSub
+                          CommandResultReceiptInternal.setRelatedUserSub
                             requestId
                             (requestContext.user |> Maybe.map (\claims -> claims.sub))
 
@@ -1328,7 +1331,7 @@ instance Transport WebTransport where
                     -- Parse multipart form data
                     let contentTypeHeader = request 
                           |> Wai.requestHeaders 
-                          |> LinkedList.filter (\(name, _) -> name == HTTP.hContentType)
+                          |> LinkedList.filter (\(name, _) -> name == HttpHeader.hContentType)
                           |> LinkedList.head
                     case contentTypeHeader of
                       Maybe.Nothing -> badRequest "{\"error\":\"Missing Content-Type header\"}" respond
@@ -1375,14 +1378,14 @@ instance Transport WebTransport where
             case downloadResult of
               Result.Err fileErr -> do
                 case fileErr of
-                  FileUpload.FileNotFound _ -> notFound "{\"error\":\"File not found\"}"
-                  FileUpload.NotOwner _ -> forbidden "{\"error\":\"Access denied\"}"
-                  FileUpload.FileExpired _ -> notFound "{\"error\":\"File expired\"}"
-                  FileUpload.FileIsDeleted _ -> notFound "{\"error\":\"File not found\"}"
-                  FileUpload.BlobMissing _ -> internalError "{\"error\":\"File content missing\"}"
+                  FileUploadCore.FileNotFound _ -> notFound "{\"error\":\"File not found\"}"
+                  FileUploadCore.NotOwner _ -> forbidden "{\"error\":\"Access denied\"}"
+                  FileUploadCore.FileExpired _ -> notFound "{\"error\":\"File expired\"}"
+                  FileUploadCore.FileIsDeleted _ -> notFound "{\"error\":\"File not found\"}"
+                  FileUploadCore.BlobMissing _ -> internalError "{\"error\":\"File content missing\"}"
                   -- Don't leak internal error details to clients
-                  FileUpload.StorageError _ -> internalError "{\"error\":\"Internal server error\"}"
-                  FileUpload.StateLookupFailed _ _ -> internalError "{\"error\":\"Internal server error\"}"
+                  FileUploadCore.StorageError _ -> internalError "{\"error\":\"Internal server error\"}"
+                  FileUploadCore.StateLookupFailed _ _ -> internalError "{\"error\":\"Internal server error\"}"
               Result.Ok (content, contentType, filename) -> do
                 -- Return file content with appropriate headers
                 -- Sanitize filename to prevent CRLF injection in Content-Disposition header
@@ -1393,11 +1396,11 @@ instance Transport WebTransport where
                 let contentDisposition = contentDispositionText |> Text.toBytes |> Bytes.unwrap
                 let ctBytes = contentType |> Text.toBytes |> Bytes.unwrap
                 let headers = 
-                      [ (HTTP.hContentType, ctBytes)
+                      [ (HttpHeader.hContentType, ctBytes)
                       , ("Content-Disposition", contentDisposition)
                       ]
                 let responseBody = content |> Bytes.toLazyLegacy
-                let response200 = Wai.responseLBS HTTP.status200 headers responseBody
+                let response200 = Wai.responseLBS HttpStatus.status200 headers responseBody
                 respond response200
       -- OpenAPI routes: /openapi.json, /openapi.yaml, /docs
       ["openapi.json"] -> do
@@ -1434,11 +1437,11 @@ instance Transport WebTransport where
         let jsonBytes = jsonText |> Text.toBytes |> Bytes.toLazyLegacy
         -- Cache headers - spec changes only on deployment
         let cacheHeaders =
-              [ (HTTP.hContentType, "application/json")
+              [ (HttpHeader.hContentType, "application/json")
               , ("Cache-Control", "public, max-age=3600")
               , ("X-Content-Type-Options", "nosniff")
               ]
-        let response200 = Wai.responseLBS HTTP.status200 cacheHeaders jsonBytes
+        let response200 = Wai.responseLBS HttpStatus.status200 cacheHeaders jsonBytes
         respond response200
       ["openapi.yaml"] -> do
         -- Extract API info (use default if not configured)
@@ -1473,12 +1476,12 @@ instance Transport WebTransport where
         let yamlBytes = Yaml.encode spec
         -- Cache headers - spec changes only on deployment
         let cacheHeaders =
-              [ (HTTP.hContentType, "application/yaml")
+              [ (HttpHeader.hContentType, "application/yaml")
               , ("Cache-Control", "public, max-age=3600")
               , ("X-Content-Type-Options", "nosniff")
               ]
         let responseBody = yamlBytes |> Bytes.fromLegacy |> Bytes.toLazyLegacy
-        let response200 = Wai.responseLBS HTTP.status200 cacheHeaders responseBody
+        let response200 = Wai.responseLBS HttpStatus.status200 cacheHeaders responseBody
         respond response200
       ["docs"] -> do
         -- Extract API title for documentation page
@@ -1490,23 +1493,23 @@ instance Transport WebTransport where
         let htmlBytes = htmlText |> Text.toBytes |> Bytes.toLazyLegacy
         -- Security headers for HTML content
         let securityHeaders =
-              [ (HTTP.hContentType, "text/html; charset=utf-8")
+              [ (HttpHeader.hContentType, "text/html; charset=utf-8")
               , ("Content-Security-Policy", "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' https://fonts.gstatic.com")
               , ("X-Frame-Options", "DENY")
               , ("X-Content-Type-Options", "nosniff")
               , ("Referrer-Policy", "strict-origin-when-cross-origin")
               ]
-        let response200 = Wai.responseLBS HTTP.status200 securityHeaders htmlBytes
+        let response200 = Wai.responseLBS HttpStatus.status200 securityHeaders htmlBytes
         respond response200
       [pathSegment]
         | Wai.requestMethod request == "GET"
         , isHealthCheckPath pathSegment endpoints.transport ->
             do
               let headers =
-                    [ (HTTP.hContentType, "application/json")
+                    [ (HttpHeader.hContentType, "application/json")
                     , ("X-Content-Type-Options", "nosniff")
                     ]
-              respond (Wai.responseLBS HTTP.status200 headers (buildHealthResponse endpoints.transport))
+              respond (Wai.responseLBS HttpStatus.status200 headers (buildHealthResponse endpoints.transport))
       [pathSegment]
         | Wai.requestMethod request == "GET"
         , isReadinessPath pathSegment endpoints.transport ->
@@ -1560,7 +1563,7 @@ instance Transport WebTransport where
   buildHandler transport _ handler requestContext body respond = do
     let port = transport.port
     let n =
-          GHC.symbolVal (Record.Proxy @name)
+          TypeLits.symbolVal (Record.Proxy @name)
             |> Text.fromLinkedList
 
     -- Parse the command bytes using Aeson FromJSON
@@ -1598,7 +1601,7 @@ instance Transport WebTransport where
                 )
                 "Command payload could not be decoded"
                 |> Task.ignoreError
-        maybeReported <- CommandResultReceipt.reportIfRegistered requestContext.requestId report
+        maybeReported <- CommandResultReceiptInternal.reportIfRegistered requestContext.requestId report
         case maybeReported of
           Maybe.Nothing -> report
           Maybe.Just _ -> Task.yield ()
@@ -1633,7 +1636,7 @@ corsMiddleware cors innerApp request respond = do
           if Wai.requestMethod request == GhcMethod.methodOptions
             then do
               -- Respond with 204 No Content and CORS headers
-              let preflightResponse = Wai.responseLBS HTTP.status204 corsHeaders ""
+              let preflightResponse = Wai.responseLBS HttpStatus.status204 corsHeaders ""
               respond preflightResponse
             else do
               -- For normal requests, add CORS headers to the response
@@ -1671,7 +1674,7 @@ isOriginAllowed cors origin = do
 
 -- | Build CORS response headers for an allowed origin.
 {-# INLINE buildCorsHeaders #-}
-buildCorsHeaders :: CorsConfig -> Text -> [(HTTP.HeaderName, GhcBS.ByteString)]
+buildCorsHeaders :: CorsConfig -> Text -> [(HttpHeader.HeaderName, ByteString)]
 buildCorsHeaders cors origin = do
   let isWildcard = Array.contains "*" cors.allowedOrigins
   -- Determine the Access-Control-Allow-Origin value
@@ -1689,7 +1692,7 @@ buildCorsHeaders cors origin = do
         |> Array.map sanitizeHeaderValue
         |> Text.joinWith ", "
         |> Text.toBytes |> Bytes.unwrap
-  let baseHeaders :: [(HTTP.HeaderName, GhcBS.ByteString)]
+  let baseHeaders :: [(HttpHeader.HeaderName, ByteString)]
       baseHeaders =
         [ ("Access-Control-Allow-Origin", allowOriginValue)
         , ("Access-Control-Allow-Methods", methods)
@@ -1697,11 +1700,11 @@ buildCorsHeaders cors origin = do
         ]
   -- When reflecting a specific origin (not wildcard), add Vary: Origin
   -- to prevent caches from serving a response with one origin to another
-  let varyHeaders :: [(HTTP.HeaderName, GhcBS.ByteString)]
+  let varyHeaders :: [(HttpHeader.HeaderName, ByteString)]
       varyHeaders = if isWildcard
         then []
         else [("Vary", "Origin")]
-  let maxAgeHeaders :: [(HTTP.HeaderName, GhcBS.ByteString)]
+  let maxAgeHeaders :: [(HttpHeader.HeaderName, ByteString)]
       maxAgeHeaders = case cors.maxAge of
         Maybe.Nothing -> []
         Maybe.Just age ->
@@ -1724,7 +1727,7 @@ isHealthCheckPath pathSegment transport =
 
 -- | Build the JSON response body for the health endpoint.
 -- When integration status is present it is included in the response.
-buildHealthResponse :: WebTransport -> GhcLBS.ByteString
+buildHealthResponse :: WebTransport -> GhcByteStringLazy.ByteString
 buildHealthResponse transport =
   case transport.integrationStatus of
     Nothing -> "{\"status\":\"ok\"}"
@@ -1759,12 +1762,12 @@ respondReadiness
 respondReadiness transport respond =
   case transport.readinessProbe of
     Nothing ->
-      respond (Wai.responseLBS HTTP.status404 [] "")
+      respond (Wai.responseLBS HttpStatus.status404 [] "")
     Just probe -> do
       readiness <- probe |> Task.recover (\err -> Task.yield (Subscriber.Failed err))
       let (status, body) = renderReadiness readiness
       let headers =
-            [ (HTTP.hContentType, "application/json")
+            [ (HttpHeader.hContentType, "application/json")
             , ("X-Content-Type-Options", "nosniff")
             ]
       respond (Wai.responseLBS status headers body)
@@ -1775,15 +1778,15 @@ respondReadiness transport respond =
 --   Ready          → 200 {"status":"ready"}
 --   Rebuilding     → 503 {"status":"rebuilding"}
 --   Failed reason  → 503 {"status":"failed","reason":"..."}
-renderReadiness :: Readiness -> (HTTP.Status, GhcLBS.ByteString)
+renderReadiness :: Readiness -> (Status, GhcByteStringLazy.ByteString)
 renderReadiness readiness =
   case readiness of
     Subscriber.Ready ->
-      (HTTP.status200, "{\"status\":\"ready\"}")
+      (HttpStatus.status200, "{\"status\":\"ready\"}")
     Subscriber.Rebuilding ->
-      (HTTP.status503, "{\"status\":\"rebuilding\"}")
+      (HttpStatus.status503, "{\"status\":\"rebuilding\"}")
     Subscriber.Failed reason ->
-      ( HTTP.status503
+      ( HttpStatus.status503
       , Aeson.encode
           ( Json.object
               [ "status" Json..= ("failed" :: Text)
@@ -1834,12 +1837,12 @@ withResolvedClaims auth request respond onFailure k = do
 -- The message intentionally carries no information about the caller's
 -- claims or the permission name — that data stays on the server side and
 -- is only visible in the audit log.
-unauthorizedResponse :: AccessError -> (HTTP.Status, Text)
+unauthorizedResponse :: AccessError -> (Status, Text)
 unauthorizedResponse authError =
   case authError of
-    Unauthenticated -> (HTTP.status401, "Authentication required")
-    Forbidden -> (HTTP.status403, "Access denied")
-    InsufficientPermissions _ -> (HTTP.status403, "Insufficient permissions")
+    Unauthenticated -> (HttpStatus.status401, "Authentication required")
+    Forbidden -> (HttpStatus.status403, "Access denied")
+    InsufficientPermissions _ -> (HttpStatus.status403, "Insufficient permissions")
 
 
 -- | Wrap an auth error message in the {"error": ...} JSON envelope so the

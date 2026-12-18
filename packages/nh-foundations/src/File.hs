@@ -18,7 +18,7 @@ import Data.Text.IO qualified as TIO
 import GHC.IO.Exception qualified as Exception
 import Path (Path)
 import Path qualified
-import System.Directory qualified as GhcDir
+import System.Directory qualified as GhcDirectory
 import System.IO.Error qualified as GhcIOError
 import Task (Task)
 import Task qualified
@@ -75,21 +75,21 @@ writeBytes filePath bytes = do
 
 exists :: Path -> Task Error Bool
 exists filePath =
-  GhcDir.doesFileExist (Path.toLinkedList filePath)
+  GhcDirectory.doesFileExist (Path.toLinkedList filePath)
     |> Task.fromFailableIO @Exception.IOError
     |> Task.mapError (\_ -> NotReadable)
 
 
 rename :: Path -> Path -> Task Error ()
 rename source dest =
-  GhcDir.renameFile (Path.toLinkedList source) (Path.toLinkedList dest)
+  GhcDirectory.renameFile (Path.toLinkedList source) (Path.toLinkedList dest)
     |> Task.fromFailableIO @Exception.IOError
     |> Task.mapError (\_ -> NotWritable)
 
 
 deleteIfExists :: Path -> Task Error ()
 deleteIfExists filePath =
-  GhcDir.removeFile (Path.toLinkedList filePath)
+  GhcDirectory.removeFile (Path.toLinkedList filePath)
     |> Task.fromFailableIO @Exception.IOError
     |> Task.mapError mapDeleteError
     |> Task.recover handleDeleteError

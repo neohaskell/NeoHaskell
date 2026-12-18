@@ -2,18 +2,18 @@ module Http.ClientSpec where
 
 import Core
 import Http.Client (Error (..), secureTlsSupportedVersions)
-import Http.Client qualified as Http
+import Http.Client qualified as Client
 import Network.TLS qualified as TLS
 import Task qualified
 import Test
 import Text qualified
 import Http.Client.Internal qualified as HttpInternal
-import Data.ByteString.Char8 qualified as GhcBSChar
+import Data.ByteString.Char8 qualified as Char8
 
 -- WAI/Warp for mock server
 import qualified Control.Concurrent as GhcConcurrent
-import qualified Data.ByteString.Lazy as GhcLBS
-import qualified Network.HTTP.Types as GhcHTTP
+import qualified Data.ByteString.Lazy as ByteStringLazy
+import qualified Network.HTTP.Types as HttpTypes
 import qualified Network.Socket as GhcSocket
 import qualified Network.Wai as GhcWai
 import qualified Network.Wai.Handler.Warp as GhcWarp
@@ -31,8 +31,8 @@ spec = do
 
       describe "get" do
         it "returns Error for invalid URL (does not crash)" \_ -> do
-          let req = Http.request |> Http.withUrl "not-a-valid-url"
-          result <- Http.get @() req |> Task.asResult
+          let req = Client.request |> Client.withUrl "not-a-valid-url"
+          result <- Client.get @() req |> Task.asResult
           case result of
             Err (Error _msg) -> Task.yield () -- Expected: typed error
             Err (InvalidUrl _) -> fail "Unexpected InvalidUrl from Http.get"
@@ -42,10 +42,10 @@ spec = do
         it "returns Error for unreachable host (does not crash)" \_ -> do
           -- Use a definitely-unreachable address
           let req =
-                Http.request
-                  |> Http.withUrl "http://localhost:59999/nonexistent"
-                  |> Http.withTimeout 1
-          result <- Http.get @() req |> Task.asResult
+                Client.request
+                  |> Client.withUrl "http://localhost:59999/nonexistent"
+                  |> Client.withTimeout 1
+          result <- Client.get @() req |> Task.asResult
           case result of
             Err (Error _msg) -> Task.yield () -- Expected: typed error
             Err (InvalidUrl _) -> fail "Unexpected InvalidUrl from Http.get"
@@ -54,8 +54,8 @@ spec = do
 
       describe "post" do
         it "returns Error for invalid URL (does not crash)" \_ -> do
-          let req = Http.request |> Http.withUrl "invalid://url"
-          result <- Http.post @() req () |> Task.asResult
+          let req = Client.request |> Client.withUrl "invalid://url"
+          result <- Client.post @() req () |> Task.asResult
           case result of
             Err (Error _msg) -> Task.yield ()
             Err (InvalidUrl _) -> fail "Unexpected InvalidUrl from Http.post"
@@ -64,8 +64,8 @@ spec = do
 
       describe "postForm" do
         it "returns Error for invalid URL (does not crash)" \_ -> do
-          let req = Http.request |> Http.withUrl "://missing-scheme"
-          result <- Http.postForm @() req [] |> Task.asResult
+          let req = Client.request |> Client.withUrl "://missing-scheme"
+          result <- Client.postForm @() req [] |> Task.asResult
           case result of
             Err (Error _msg) -> Task.yield ()
             Err (InvalidUrl _) -> fail "Unexpected InvalidUrl from Http.postForm"
@@ -74,10 +74,10 @@ spec = do
 
         it "returns Error for connection refused (does not crash)" \_ -> do
           let req =
-                Http.request
-                  |> Http.withUrl "http://127.0.0.1:59998/oauth/token"
-                  |> Http.withTimeout 1
-          result <- Http.postForm @() req [("grant_type", "test")] |> Task.asResult
+                Client.request
+                  |> Client.withUrl "http://127.0.0.1:59998/oauth/token"
+                  |> Client.withTimeout 1
+          result <- Client.postForm @() req [("grant_type", "test")] |> Task.asResult
           case result of
             Err (Error _msg) -> Task.yield ()
             Err (InvalidUrl _) -> fail "Unexpected InvalidUrl from Http.postForm"
@@ -91,7 +91,7 @@ spec = do
       it "request has default timeout (not infinite)" \_ -> do
         -- The default request should have a reasonable timeout set
         -- This is verified by checking the timeout field
-        let req = Http.request
+        let req = Client.request
         -- Default timeout should be set (10 seconds)
         req.timeoutSeconds |> shouldBe (Just 10)
 
@@ -108,10 +108,10 @@ spec = do
         -- When a request fails, the error message should be sanitized
         -- to prevent leaking sensitive request body/headers
         let req =
-              Http.request
-                |> Http.withUrl "http://localhost:59997/test"
-                |> Http.withTimeout 1
-        result <- Http.postForm @() req [("client_secret", "super-secret-value")] |> Task.asResult
+              Client.request
+                |> Client.withUrl "http://localhost:59997/test"
+                |> Client.withTimeout 1
+        result <- Client.postForm @() req [("client_secret", "super-secret-value")] |> Task.asResult
         case result of
           Err (Error msg) -> do
             -- The error message should NOT contain the secret
@@ -127,31 +127,31 @@ spec = do
 
     describe "getSecure" do
       it "secure TLS manager allows TLS 1.3 and TLS 1.2 only" \_ -> do
-        Http.secureTlsSupportedVersions |> shouldBe [TLS.TLS13, TLS.TLS12]
+        Client.secureTlsSupportedVersions |> shouldBe [TLS.TLS13, TLS.TLS12]
 
       it "pre-check rejects oversized Content-Length before body read" \_ -> do
-        let headers = [(GhcHTTP.hContentLength, GhcBSChar.pack "1024")]
-        Http.checkContentLengthHeaderLimit (Just 128) headers |> shouldBe (Just 128)
+        let headers = [(HttpTypes.hContentLength, Char8.pack "1024")]
+        Client.checkContentLengthHeaderLimit (Just 128) headers |> shouldBe (Just 128)
 
       it "pre-check skips when Content-Length header is missing" \_ -> do
-        let headers = [(GhcHTTP.hContentType, GhcBSChar.pack "application/json")]
-        Http.checkContentLengthHeaderLimit (Just 128) headers |> shouldBe Nothing
+        let headers = [(HttpTypes.hContentType, Char8.pack "application/json")]
+        Client.checkContentLengthHeaderLimit (Just 128) headers |> shouldBe Nothing
 
       it "pre-check skips when Content-Length header is invalid" \_ -> do
-        let headers = [(GhcHTTP.hContentLength, GhcBSChar.pack "not-a-number")]
-        Http.checkContentLengthHeaderLimit (Just 128) headers |> shouldBe Nothing
+        let headers = [(HttpTypes.hContentLength, Char8.pack "not-a-number")]
+        Client.checkContentLengthHeaderLimit (Just 128) headers |> shouldBe Nothing
 
       it "pre-check skips when Content-Length header is negative" \_ -> do
-        let headers = [(GhcHTTP.hContentLength, GhcBSChar.pack "-5")]
-        Http.checkContentLengthHeaderLimit (Just 128) headers |> shouldBe Nothing
+        let headers = [(HttpTypes.hContentLength, Char8.pack "-5")]
+        Client.checkContentLengthHeaderLimit (Just 128) headers |> shouldBe Nothing
 
       it "pre-check skips when maxResponseBytes is Nothing" \_ -> do
-        let headers = [(GhcHTTP.hContentLength, GhcBSChar.pack "999999")]
-        Http.checkContentLengthHeaderLimit Nothing headers |> shouldBe Nothing
+        let headers = [(HttpTypes.hContentLength, Char8.pack "999999")]
+        Client.checkContentLengthHeaderLimit Nothing headers |> shouldBe Nothing
 
       it "rejects http:// URL with InvalidUrl error" \_ -> do
-        let req = Http.request |> Http.withUrl "http://example.com"
-        result <- Http.getSecure req |> Task.asResult
+        let req = Client.request |> Client.withUrl "http://example.com"
+        result <- Client.getSecure req |> Task.asResult
         case result of
           Err (InvalidUrl _sanitized) -> Task.yield ()
           Err (Error _) -> fail "Expected InvalidUrl error, not generic Error"
@@ -160,8 +160,8 @@ spec = do
 
       it "rejects HTTP:// URL (uppercase not recognized as https://)" \_ -> do
         -- Text.startsWith is case-sensitive; 'HTTP://' does not start with 'https://'
-        let req = Http.request |> Http.withUrl "HTTP://example.com"
-        result <- Http.getSecure req |> Task.asResult
+        let req = Client.request |> Client.withUrl "HTTP://example.com"
+        result <- Client.getSecure req |> Task.asResult
         case result of
           Err (InvalidUrl _) -> Task.yield ()
           Err (Error _) -> fail "Expected InvalidUrl error, not generic Error"
@@ -169,8 +169,8 @@ spec = do
           Ok _ -> fail "Expected error for uppercase HTTP:// URL"
 
       it "error message strips query parameters (sanitizeUrlText applied)" \_ -> do
-        let req = Http.request |> Http.withUrl "http://example.com/path?secret=super-secret-token&other=value"
-        result <- Http.getSecure req |> Task.asResult
+        let req = Client.request |> Client.withUrl "http://example.com/path?secret=super-secret-token&other=value"
+        result <- Client.getSecure req |> Task.asResult
         case result of
           Err (InvalidUrl sanitized) ->
             -- SECURITY: Query params must be stripped to prevent secret leakage in logs
@@ -182,10 +182,10 @@ spec = do
       it "https:// URL passes scheme check (does not return InvalidUrl)" \_ -> do
         -- https:// passes the scheme guard; connection failure expected but NOT InvalidUrl
         let req =
-              Http.request
-                |> Http.withUrl "https://localhost:59996/neohaskell-test-nonexistent"
-                |> Http.withTimeout 1
-        result <- Http.getSecure req |> Task.asResult
+              Client.request
+                |> Client.withUrl "https://localhost:59996/neohaskell-test-nonexistent"
+                |> Client.withTimeout 1
+        result <- Client.getSecure req |> Task.asResult
         case result of
           Err (InvalidUrl _) -> fail "https:// URLs must NOT be rejected with InvalidUrl"
           Err (Error _) -> Task.yield () -- Connection error expected
@@ -217,11 +217,11 @@ spec = do
       -- Enforce limits before processing.
 
       it "default request has 10MB size limit" \_ -> do
-        let req = Http.request
+        let req = Client.request
         req.maxResponseBytes |> shouldBe (Just (10 * 1024 * 1024))
 
       it "withMaxResponseSize sets maxResponseBytes field" \_ -> do
-        let req = Http.request |> Http.withMaxResponseSize 512
+        let req = Client.request |> Client.withMaxResponseSize 512
         req.maxResponseBytes |> shouldBe (Just 512)
 
       it "withMaxResponseSize 1 causes ResponseTooLarge for any real response" \_ -> do
@@ -230,9 +230,9 @@ spec = do
         GhcConcurrent.threadDelay 50000 |> Task.fromIO
         let runTest = do
               result <-
-                Http.request
-                  |> Http.withUrl [fmt|http://localhost:#{testPort}/test|]
-                  |> Http.withMaxResponseSize 1
+                Client.request
+                  |> Client.withUrl [fmt|http://localhost:#{testPort}/test|]
+                  |> Client.withMaxResponseSize 1
                   |> HttpInternal.getRaw
                   |> Task.asResult
               case result of
@@ -248,9 +248,9 @@ spec = do
         GhcConcurrent.threadDelay 50000 |> Task.fromIO
         let runTest = do
               result <-
-                Http.request
-                  |> Http.withUrl [fmt|http://localhost:#{testPort}/test|]
-                  |> Http.withMaxResponseSize 5
+                Client.request
+                  |> Client.withUrl [fmt|http://localhost:#{testPort}/test|]
+                  |> Client.withMaxResponseSize 5
                   |> HttpInternal.getRaw
                   |> Task.asResult
               case result of
@@ -266,8 +266,8 @@ spec = do
         GhcConcurrent.threadDelay 50000 |> Task.fromIO
         let runTest = do
               result <-
-                Http.request
-                  |> Http.withUrl [fmt|http://localhost:#{testPort}/test|]
+                Client.request
+                  |> Client.withUrl [fmt|http://localhost:#{testPort}/test|]
                   |> HttpInternal.getRaw
                   |> Task.asResult
               case result of
@@ -303,10 +303,10 @@ getFreePort = do
 -- | Mock app that returns a small JSON response (used for size limit tests)
 mockSmallResponseApp :: GhcWai.Application
 mockSmallResponseApp _request respond = do
-  let responseBody = GhcLBS.fromStrict "{\"status\":\"ok\"}"
+  let responseBody = ByteStringLazy.fromStrict "{\"status\":\"ok\"}"
   respond
     ( GhcWai.responseLBS
-        GhcHTTP.status200
-        [(GhcHTTP.hContentType, "application/json")]
+        HttpTypes.status200
+        [(HttpTypes.hContentType, "application/json")]
         responseBody
     )

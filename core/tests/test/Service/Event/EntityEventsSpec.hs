@@ -10,10 +10,10 @@ import Derive
 import Service.Auth (RequestContext)
 import Service.AccessControl (AccessError, UserClaims, publicAccess, publicView)
 import Json qualified
-import Language.Haskell.TH.Syntax qualified as TH
-import Service.Entity.Core qualified as Entity
+import Language.Haskell.TH.Syntax qualified as Syntax
+import Service.Entity.Core qualified as EntityCore
 import Service.Event qualified as Event
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.EventStore.InMemory qualified as InMemory
 import Service.Transport.Web (WebTransport)
 import Stream qualified
@@ -55,11 +55,11 @@ instance Entity Proposal where
     ProposalEventPdfUploaded _ -> proposal {uploadCount = proposal.uploadCount + 1}
 
 
-instance Entity.Event ProposalCreated where
+instance EntityCore.Event ProposalCreated where
   getEventEntityIdImpl payload = payload.proposalId
 
 
-instance Entity.Event PdfUploaded where
+instance EntityCore.Event PdfUploaded where
   getEventEntityIdImpl payload = payload.proposalId
 
 
@@ -92,7 +92,7 @@ type PingOwner = PingEntity
 type instance EntityOf Pinged = PingOwner
 
 
-instance Entity.Event Pinged where
+instance EntityCore.Event Pinged where
   getEventEntityIdImpl payload = payload.pingId
 
 
@@ -102,7 +102,7 @@ deriveEntityEvents ''PingEntity [''Pinged]
 data EmptyEntity = EmptyEntity
 
 
-$(TH.recover
+$(Syntax.recover
     [d| rejectsEmptyPayloadList :: Bool; rejectsEmptyPayloadList = True |]
     do
       _ <- deriveEntityEvents ''EmptyEntity []
@@ -118,7 +118,7 @@ data DuplicatePayload = DuplicatePayload
 type instance EntityOf DuplicatePayload = DuplicateEntity
 
 
-$(TH.recover
+$(Syntax.recover
     [d| rejectsDuplicatePayload :: Bool; rejectsDuplicatePayload = True |]
     do
       _ <- deriveEntityEvents ''DuplicateEntity [''DuplicatePayload, ''DuplicatePayload]
@@ -133,7 +133,7 @@ instance Entity OtherEntity where
   updateImpl _ entity = entity
 
 
-$(TH.recover
+$(Syntax.recover
     [d| rejectsForeignPayload :: Bool; rejectsForeignPayload = True |]
     do
       _ <- deriveEntityEvents ''OtherEntity [''ProposalCreated]
@@ -146,7 +146,7 @@ data UnownedEntity = UnownedEntity
 data UnownedPayload = UnownedPayload
 
 
-$(TH.recover
+$(Syntax.recover
     [d| rejectsMissingOwnership :: Bool; rejectsMissingOwnership = True |]
     do
       _ <- deriveEntityEvents ''UnownedEntity [''UnownedPayload]
@@ -162,10 +162,10 @@ data CollisionPayload = CollisionPayload
 type instance EntityOf CollisionPayload = CollisionEntity
 
 
-$(TH.recover
+$(Syntax.recover
     [d| rejectsConstructorCollision :: Bool; rejectsConstructorCollision = True |]
     do
-      _ <- deriveEntityEvents ''CollisionEntity [TH.mkName "CollisionPayload", ''CollisionPayload]
+      _ <- deriveEntityEvents ''CollisionEntity [Syntax.mkName "CollisionPayload", ''CollisionPayload]
       [d| rejectsConstructorCollision :: Bool; rejectsConstructorCollision = False |])
 
 
@@ -173,7 +173,7 @@ data Unlisted = Unlisted
 
 
 $(do
-    mappings <- TH.reifyInstances ''EventVariantOf [TH.ConT ''ProposalEvent, TH.ConT ''Unlisted]
+    mappings <- Syntax.reifyInstances ''EventVariantOf [Syntax.ConT ''ProposalEvent, Syntax.ConT ''Unlisted]
     case mappings of
       [] -> [d| hasNoUnlistedMapping :: Bool; hasNoUnlistedMapping = True |]
       _ -> [d| hasNoUnlistedMapping :: Bool; hasNoUnlistedMapping = False |])
@@ -247,7 +247,7 @@ spec = do
         Err reason -> Test.fail reason
         Ok creation -> do
           Json.encode creation |> shouldBe stored
-          Entity.getEventEntityIdImpl creation |> shouldBe Uuid.nil
+          EntityCore.getEventEntityIdImpl creation |> shouldBe Uuid.nil
           let counter = updateImpl creation (def @CounterEntity)
           queryId @CounterEntity @CounterView counter |> shouldBe Uuid.nil
           case combine counter Nothing of
@@ -311,8 +311,8 @@ spec = do
       let proposalId = Uuid.generateV5 Uuid.nil "proposal"
       let created = ProposalEventProposalCreated (ProposalCreated {proposalId})
       let uploaded = ProposalEventPdfUploaded (PdfUploaded {proposalId, pdfRef = "pdf"})
-      Entity.getEventEntityIdImpl created |> shouldBe proposalId
-      Entity.getEventEntityIdImpl uploaded |> shouldBe proposalId
+      EntityCore.getEventEntityIdImpl created |> shouldBe proposalId
+      EntityCore.getEventEntityIdImpl uploaded |> shouldBe proposalId
 
     it "updates state through constructors generated before the reducer" \_ -> do
       let created = ProposalEventProposalCreated (ProposalCreated {proposalId = Uuid.nil})
@@ -353,7 +353,7 @@ spec = do
 
     it "serializes generated parent events through the typed EventStore" \_ -> do
       rawStore <- InMemory.new |> Task.mapError toText
-      let store = EventStore.castEventStore @ProposalEvent rawStore
+      let store = EventStoreCore.castEventStore @ProposalEvent rawStore
       let entityName = Event.EntityName "Proposal"
       let streamId = Event.StreamId "proposal-generator-fixture"
       let uploaded = PdfUploaded {proposalId = Uuid.nil, pdfRef = "pdf"}
@@ -365,7 +365,7 @@ spec = do
             store.readAllStreamEvents entityName streamId
               |> Task.mapError toText
               |> Task.andThen Stream.toArray
-          let stored = EventStore.collectStreamEvents messages |> Array.map (\value -> value.event)
+          let stored = EventStoreCore.collectStreamEvents messages |> Array.map (\value -> value.event)
           case Array.first stored of
             Just (ProposalEventPdfUploaded decoded) -> decoded |> shouldBe uploaded
             _ -> Test.fail "typed EventStore did not decode the generated parent event"

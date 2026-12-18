@@ -3,7 +3,7 @@ module Auth.OAuth2.TokenRefreshSpec (spec) where
 import Array (Array)
 import Array qualified
 import AsyncTask qualified
-import Auth.OAuth2.Client qualified as OAuth2
+import Auth.OAuth2.Client qualified as OAuth2Client
 import Auth.OAuth2.TokenRefresh (TokenRefreshError (..), withValidToken)
 import Auth.OAuth2.Types (
   ClientId (..),
@@ -24,10 +24,10 @@ import ConcurrentMap qualified
 import ConcurrentVar qualified
 import Control.Concurrent qualified as GhcConcurrent
 import Core hiding (Array)
-import Data.ByteString.Lazy qualified as GhcLBS
+import Data.ByteString.Lazy qualified as ByteStringLazy
 import LinkedList qualified
 import Lock qualified
-import Network.HTTP.Types qualified as GhcHTTP
+import Network.HTTP.Types qualified as HttpTypes
 import Network.Wai qualified as GhcWai
 import Network.Wai.Handler.Warp qualified as GhcWarp
 import Task qualified
@@ -402,11 +402,11 @@ mockTokenApp request respond = do
   case (GhcWai.requestMethod request, GhcWai.pathInfo request) of
     ("POST", ["oauth", "token"]) -> do
       let responseBody =
-            GhcLBS.fromStrict
+            ByteStringLazy.fromStrict
               "{\"access_token\":\"fresh-token\",\"refresh_token\":\"fresh-refresh\",\"expires_in\":3600,\"token_type\":\"Bearer\"}"
-      respond (GhcWai.responseLBS GhcHTTP.status200 [(GhcHTTP.hContentType, "application/json")] responseBody)
+      respond (GhcWai.responseLBS HttpTypes.status200 [(HttpTypes.hContentType, "application/json")] responseBody)
     _ ->
-      respond (GhcWai.responseLBS GhcHTTP.status404 [] "Not Found")
+      respond (GhcWai.responseLBS HttpTypes.status404 [] "Not Found")
 
 
 -- Integration test using real HTTP
@@ -445,7 +445,7 @@ integrationSpec = do
             -- Create real refresh action using refreshTokenValidated
             let clientId = ClientId "test-client"
             let clientSecret = mkClientSecret "test-secret"
-            let refreshAction rt = OAuth2.refreshTokenValidated validatedProvider clientId clientSecret rt
+            let refreshAction rt = OAuth2Client.refreshTokenValidated validatedProvider clientId clientSecret rt
 
             -- Create action that fails first with 401, succeeds on retry
             attemptCounter <- ConcurrentVar.containing (0 :: Int)
@@ -488,35 +488,35 @@ tokenResponseSpec :: Spec Unit
 tokenResponseSpec = do
   describe "OAuth2 token response boundary" do
     it "returns InvalidGrant for a real OAuth error after a valid token control" \_ -> do
-      withTokenResponse GhcHTTP.status200 validTokenResponse \result -> do
+      withTokenResponse HttpTypes.status200 validTokenResponse \result -> do
         case result of
           Ok tokens -> unwrapAccessToken tokens.accessToken |> shouldBe "fresh-token"
           Err err -> fail [fmt|Positive token control failed: #{toText err}|]
-      withTokenResponse GhcHTTP.status400 "{\"error\":\"invalid_grant\",\"error_description\":\"owned refresh rejected\"}" \result -> do
+      withTokenResponse HttpTypes.status400 "{\"error\":\"invalid_grant\",\"error_description\":\"owned refresh rejected\"}" \result -> do
         case result of
           Err (InvalidGrant description) -> description |> shouldBe "owned refresh rejected"
           _ -> fail "REGRESSION_ASSERT:oauth-invalid-grant-must-be-typed"
 
     it "returns InvalidClient for a real OAuth client error" \_ -> do
-      withTokenResponse GhcHTTP.status400 "{\"error\":\"invalid_client\",\"error_description\":\"owned client rejected\"}" \result -> do
+      withTokenResponse HttpTypes.status400 "{\"error\":\"invalid_client\",\"error_description\":\"owned client rejected\"}" \result -> do
         case result of
           Err (InvalidClient description) -> description |> shouldBe "owned client rejected"
           _ -> fail "Expected typed InvalidClient"
 
     it "returns MalformedResponse for invalid JSON on token success" \_ -> do
-      withTokenResponse GhcHTTP.status200 "not-json-secret-sentinel" expectMalformedTokenResponse
+      withTokenResponse HttpTypes.status200 "not-json-secret-sentinel" expectMalformedTokenResponse
 
     it "returns MalformedResponse when token success lacks access_token" \_ -> do
-      withTokenResponse GhcHTTP.status200 "{\"token_type\":\"Bearer\"}" expectMalformedTokenResponse
+      withTokenResponse HttpTypes.status200 "{\"token_type\":\"Bearer\"}" expectMalformedTokenResponse
 
     it "returns TokenRequestFailed for a non-JSON error response" \_ -> do
-      withTokenResponse GhcHTTP.status401 "owned-error-secret-sentinel" \result -> do
+      withTokenResponse HttpTypes.status401 "owned-error-secret-sentinel" \result -> do
         case result of
           Err (TokenRequestFailed message) -> Text.contains "secret-sentinel" message |> shouldBe False
           _ -> fail "Expected typed TokenRequestFailed"
 
     it "decodes valid tokens and preserves their optional fields" \_ -> do
-      withTokenResponse GhcHTTP.status200 validTokenResponse \result -> do
+      withTokenResponse HttpTypes.status200 validTokenResponse \result -> do
         case result of
           Ok tokens -> do
             unwrapAccessToken tokens.accessToken |> shouldBe "fresh-token"
@@ -532,15 +532,15 @@ expectMalformedTokenResponse result = do
     _ -> fail "Expected typed MalformedResponse"
 
 
-validTokenResponse :: GhcLBS.ByteString
+validTokenResponse :: ByteStringLazy.ByteString
 validTokenResponse =
   "{\"access_token\":\"fresh-token\",\"refresh_token\":\"fresh-refresh\",\"expires_in\":3600,\"token_type\":\"Bearer\"}"
 
 
 -- | Warp owns the ephemeral socket and brackets teardown even when decoding throws.
 withTokenResponse ::
-  GhcHTTP.Status ->
-  GhcLBS.ByteString ->
+  HttpTypes.Status ->
+  ByteStringLazy.ByteString ->
   (Result OAuth2Error TokenSet -> Task Text Unit) ->
   Task Text Unit
 withTokenResponse status body check = do
@@ -548,7 +548,7 @@ withTokenResponse status body check = do
   malformed <- ConcurrentVar.containing False
   let application request respond = do
         requestBody <- GhcWai.strictRequestBody request
-        let form = requestBody |> Bytes.fromLazyLegacy |> Bytes.unwrap |> GhcHTTP.parseQuery |> LinkedList.sort
+        let form = requestBody |> Bytes.fromLazyLegacy |> Bytes.unwrap |> HttpTypes.parseQuery |> LinkedList.sort
         let expectedForm =
               [ ("grant_type", Just "refresh_token"),
                 ("refresh_token", Just "test-refresh"),
@@ -565,7 +565,7 @@ withTokenResponse status body check = do
                 == expectedForm
         Task.runOrPanic (ConcurrentVar.modify (+ 1) requests :: Task Text Unit)
         Task.runOrPanic (ConcurrentVar.modify (\bad -> bad || not validRequest) malformed :: Task Text Unit)
-        respond (GhcWai.responseLBS status [(GhcHTTP.hContentType, "application/json")] body)
+        respond (GhcWai.responseLBS status [(HttpTypes.hContentType, "application/json")] body)
   let settings = GhcWarp.defaultSettings |> GhcWarp.setHost "127.0.0.1"
   GhcWarp.testWithApplicationSettings
     settings
@@ -579,7 +579,7 @@ withTokenResponse status body check = do
                     tokenEndpoint = [fmt|http://127.0.0.1:#{port}/oauth/token|]
                   }
         result <-
-          OAuth2.refreshTokenValidated
+          OAuth2Client.refreshTokenValidated
             provider
             (ClientId "test-client")
             (mkClientSecret "test-secret")

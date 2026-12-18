@@ -27,6 +27,7 @@ import Path qualified
 import Result qualified
 import System.Directory qualified
 import System.Directory.Recursive qualified as RecursiveDir
+import System.FilePath (FilePath)
 import System.FilePath qualified
 import System.IO qualified as SystemIO
 import System.IO.Error qualified as IOError
@@ -55,8 +56,8 @@ data CreateOptions = CreateOptions
 
 
 data CopyFolder = CopyFolder
-  { relativePath :: System.FilePath.FilePath,
-    files :: LinkedList System.FilePath.FilePath
+  { relativePath :: FilePath,
+    files :: LinkedList FilePath
   }
 
 
@@ -99,7 +100,7 @@ copy src dest = do
       Task.yield unit
 
 
-copyContents :: System.FilePath.FilePath -> System.FilePath.FilePath -> Task IOError.IOError Unit
+copyContents :: FilePath -> FilePath -> Task IOError.IOError Unit
 copyContents source destination = do
   folders <- discoverCopyFolders source
   Monad.forM_ folders \folder -> do
@@ -116,7 +117,7 @@ copyContents source destination = do
       copyFileContents sourceFile destinationFile
 
 
-discoverCopyFolders :: System.FilePath.FilePath -> Task IOError.IOError (LinkedList CopyFolder)
+discoverCopyFolders :: FilePath -> Task IOError.IOError (LinkedList CopyFolder)
 discoverCopyFolders source = do
   let visitFolders pendingFolders discoveredFolders =
         case pendingFolders of
@@ -140,7 +141,7 @@ discoverCopyFolders source = do
   visitFolders [""] []
 
 
-copyFileContents :: System.FilePath.FilePath -> System.FilePath.FilePath -> Task IOError.IOError Unit
+copyFileContents :: FilePath -> FilePath -> Task IOError.IOError Unit
 copyFileContents source destination = do
   let destinationFolder = System.FilePath.takeDirectory destination
   let replaceFile = SystemIO.withBinaryFile source SystemIO.ReadMode \input ->

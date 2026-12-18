@@ -3,6 +3,7 @@ Run spec through the private DNS test target to check its resolution contract.
 -}
 module Auth.UrlValidation.DnsSpec where
 
+import AsyncTask (AsyncTask)
 import AsyncTask qualified
 import Auth.UrlValidation.Dns (DnsActions (..), DnsConfig (..), DnsError (..), DnsRecordType (..), DnsResult (..), errorMessage, parseConfig, resolveWith)
 import Auth.UrlValidation.Dns.RecordType qualified as RecordType
@@ -36,9 +37,9 @@ spec = parallel do
       RecordType.hostArgument AAAARecord |> shouldBe "AAAA"
 
     it "starts both address family lookups before awaiting either result" \_ -> do
-      started <- Channel.newBounded 2 :: Task Text (Channel.Channel DnsRecordType)
-      release <- Channel.newBounded 2 :: Task Text (Channel.Channel Unit)
-      deadlineGate <- Channel.newBounded 1 :: Task Text (Channel.Channel Unit)
+      started <- Channel.newBounded 2 :: Task Text (Channel DnsRecordType)
+      release <- Channel.newBounded 2 :: Task Text (Channel Unit)
+      deadlineGate <- Channel.newBounded 1 :: Task Text (Channel Unit)
       let lookupRecord recordType _ = do
             Channel.write recordType started
             Channel.read release
@@ -57,13 +58,13 @@ spec = parallel do
         resolved |> shouldBe (DnsResolved [])
 
     it "uses one shared deadline and waits for both lookup finalizers" \_ -> do
-      started <- Channel.newBounded 2 :: Task Text (Channel.Channel DnsRecordType)
-      finalizerEntered <- Channel.newBounded 2 :: Task Text (Channel.Channel DnsRecordType)
-      finalized <- Channel.newBounded 2 :: Task Text (Channel.Channel DnsRecordType)
-      deadlineCalls <- Channel.newBounded 2 :: Task Text (Channel.Channel Int)
-      deadlineTrigger <- Channel.newBounded 1 :: Task Text (Channel.Channel Unit)
-      finalizerRelease <- Channel.newBounded 2 :: Task Text (Channel.Channel Unit)
-      neverRelease <- Channel.newBounded 1 :: Task Text (Channel.Channel Unit)
+      started <- Channel.newBounded 2 :: Task Text (Channel DnsRecordType)
+      finalizerEntered <- Channel.newBounded 2 :: Task Text (Channel DnsRecordType)
+      finalized <- Channel.newBounded 2 :: Task Text (Channel DnsRecordType)
+      deadlineCalls <- Channel.newBounded 2 :: Task Text (Channel Int)
+      deadlineTrigger <- Channel.newBounded 1 :: Task Text (Channel Unit)
+      finalizerRelease <- Channel.newBounded 2 :: Task Text (Channel Unit)
+      neverRelease <- Channel.newBounded 1 :: Task Text (Channel Unit)
       let lookupRecord recordType _ =
             Task.finally
               (do
@@ -111,7 +112,7 @@ spec = parallel do
           extraDeadline |> shouldBe Nothing
 
     it "gives a family timeout precedence over the other family's success" \_ -> do
-      deadlineGate <- Channel.newBounded 1 :: Task Text (Channel.Channel Unit)
+      deadlineGate <- Channel.newBounded 1 :: Task Text (Channel Unit)
       let lookupRecord recordType = case recordType of
             ARecord -> \_ -> Task.yield DnsTimedOut
             AAAARecord -> \_ -> Task.yield (DnsResolved ["2001:db8::1"])
@@ -153,7 +154,7 @@ spec = parallel do
       orderedResult |> shouldBe (DnsResolved ["192.0.2.10", "192.0.2.11", "2001:db8::10"])
 
     it "accepts either family's addresses when the other family fails" \_ -> do
-      deadlineGate <- Channel.newBounded 1 :: Task Text (Channel.Channel Unit)
+      deadlineGate <- Channel.newBounded 1 :: Task Text (Channel Unit)
       let aOnly = DnsActions
             { lookupDnsRecord = \recordType _ -> case recordType of
                 ARecord -> Task.yield (DnsResolved ["192.0.2.10"])
@@ -173,7 +174,7 @@ spec = parallel do
       aaaaOnlyResult |> shouldBe (DnsResolved ["2001:db8::10"])
 
     it "turns a typed Task failure into the private task failure result" \_ -> do
-      deadlineGate <- Channel.newBounded 1 :: Task Text (Channel.Channel Unit)
+      deadlineGate <- Channel.newBounded 1 :: Task Text (Channel Unit)
       let actions = DnsActions
             { lookupDnsRecord = \recordType _ -> case recordType of
                 ARecord -> Task.throw (DnsSubprocessFailure "hidden task failure")
@@ -189,20 +190,20 @@ startResolver ::
   DnsConfig ->
   DnsActions ->
   Text ->
-  Task Text (AsyncTask.AsyncTask Text (Result DnsError DnsResult))
+  Task Text (AsyncTask Text (Result DnsError DnsResult))
 startResolver config actions hostname =
   resolveWith config actions hostname
     |> Task.asResult
     |> AsyncTask.run
 
 
-withResolver :: DnsConfig -> DnsActions -> Text -> (AsyncTask.AsyncTask Text (Result DnsError DnsResult) -> Task Text result) -> Task Text result
+withResolver :: DnsConfig -> DnsActions -> Text -> (AsyncTask Text (Result DnsError DnsResult) -> Task Text result) -> Task Text result
 withResolver config actions hostname useResolver = do
   resolver <- startResolver config actions hostname
   Task.finally (AsyncTask.cancel resolver) (useResolver resolver)
 
 
-readWithin :: Text -> Channel.Channel value -> Task Text value
+readWithin :: Text -> Channel value -> Task Text value
 readWithin message channel = do
   result <- AsyncTask.race (Channel.read channel) (AsyncTask.sleep 1000)
   case result of
@@ -210,13 +211,13 @@ readWithin message channel = do
     AsyncTask.RightWon _ -> Task.throw message
 
 
-releaseFinalizers :: Channel.Channel Unit -> Task Text Unit
+releaseFinalizers :: Channel Unit -> Task Text Unit
 releaseFinalizers channel = do
   Channel.write unit channel
   Channel.write unit channel
 
 
-finishResolverWithin :: AsyncTask.AsyncTask Text (Result DnsError DnsResult) -> Task Text DnsResult
+finishResolverWithin :: AsyncTask Text (Result DnsError DnsResult) -> Task Text DnsResult
 finishResolverWithin resolver = do
   completion <- AsyncTask.race (AsyncTask.waitFor resolver) (AsyncTask.sleep 3000)
   case completion of

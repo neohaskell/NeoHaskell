@@ -42,7 +42,7 @@ import Service.Event.StreamId (StreamId (..))
 import Service.EventStore (EventStore (..))
 import Service.EventStore.Core (Error)
 import EventVariantOf (EventVariantOf (..))
-import Service.EntityFetcher.Core qualified as EntityFetcher
+import Service.EntityFetcher.Core qualified as EntityFetcherCore
 import Service.Integration.Dispatcher qualified as Dispatcher
 import Service.Integration.Types (OutboundRunner (..), OutboundLifecycleRunner (..), WorkerState (..))
 import Service.OutboundIntegration.Core (OutboundIntegration (..))
@@ -133,15 +133,15 @@ fetchEntityState eventStore typeName streamId = do
             (state, errors |> Array.push errorMsg)
           Ok event -> (updateFn event state, errors)
   fetcherResult <-
-    EntityFetcher.new eventStore (initialState, Array.empty) decodingReducer
+    EntityFetcherCore.new eventStore (initialState, Array.empty) decodingReducer
       |> Task.mapError (\err -> [fmt|[Integration] Failed to create EntityFetcher for #{typeName}: #{toText err}|])
   result <-
     fetcherResult.fetch (EntityName typeName) streamId
       |> Task.mapError (\err -> [fmt|[Integration] Failed to fetch entity #{typeName} (stream: #{streamId}): #{toText err}|])
   case result of
-    EntityFetcher.EntityNotFound -> do
+    EntityFetcherCore.EntityNotFound -> do
       Task.yield initialState
-    EntityFetcher.EntityFound fetched -> do
+    EntityFetcherCore.EntityFound fetched -> do
       let (entityState, decodeErrors) = fetched.state
       case Array.first decodeErrors of
         Just firstError -> do

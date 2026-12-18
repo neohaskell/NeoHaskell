@@ -17,7 +17,7 @@ spec = do
       lock <- Lock.new
       let failing =
             Task.evaluate (panic "lock-with-sentinel")
-              :: Task.Task Text Unit
+              :: Task Text Unit
 
       outcome <- Lock.with lock failing |> Task.asResultSafe
       case outcome of
@@ -54,7 +54,7 @@ spec = do
 
     it "releases the lock when its task fails" \_ -> do
       lock <- Lock.new
-      let failing = Task.throw ("action failed" :: Text) :: Task.Task Text Int
+      let failing = Task.throw ("action failed" :: Text) :: Task Text Int
 
       failed <- Lock.withTimeout 1 lock failing |> Task.asResult
       failed |> shouldBe (Err "action failed")
@@ -66,7 +66,7 @@ spec = do
       lock <- Lock.new
       let failing =
             Task.evaluate (panic "lock-action-sentinel")
-              :: Task.Task Text Int
+              :: Task Text Int
 
       outcome <- Lock.withTimeout 1 lock failing |> Task.asResultSafe
       case outcome of

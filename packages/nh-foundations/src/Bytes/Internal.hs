@@ -11,8 +11,8 @@ module Bytes.Internal (
 ) where
 
 import Basics
-import Data.ByteString qualified as ByteString
+import Data.ByteString (ByteString)
 
 
-newtype Bytes = INTERNAL_CORE_BYTES_CONSTRUCTOR ByteString.ByteString
+newtype Bytes = INTERNAL_CORE_BYTES_CONSTRUCTOR ByteString
   deriving (Eq, Show, Ord, Generic, IsString)

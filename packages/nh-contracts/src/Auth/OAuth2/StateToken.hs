@@ -62,11 +62,13 @@ import Bytes qualified
 import IO qualified
 
 import Crypto.Hash qualified as Hash
+import Crypto.MAC.HMAC (HMAC)
 import Crypto.MAC.HMAC qualified as HMAC
 import Crypto.Random qualified as Random
-import Data.ByteArray qualified as BA
+import Data.ByteArray qualified as ByteArray
 import Data.ByteArray.Encoding qualified as Encoding
-import Data.ByteString qualified as BS
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as GhcByteString
 import Data.Either qualified as GhcEither
 
 import Json qualified
@@ -82,7 +84,7 @@ import Text qualified
 --
 -- Must be at least 32 bytes for HMAC-SHA256 security.
 -- Show instance is redacted to prevent key leakage.
-newtype HmacKey = HmacKey BS.ByteString
+newtype HmacKey = HmacKey ByteString
   deriving (Eq)
 
 
@@ -104,7 +106,7 @@ instance Show HmacKey where
 mkHmacKey :: Text -> Result Text HmacKey
 mkHmacKey secret = do
   let secretBytes = Text.toBytes secret |> Bytes.unwrap
-  let len = BS.length secretBytes
+  let len = GhcByteString.length secretBytes
   if len < 32
     then Err [fmt|HMAC key must be at least 32 bytes, got #{len}|]
     else Ok (HmacKey secretBytes)
@@ -138,7 +140,7 @@ generateKey = Task.fromIO do
 generateNonce :: Task err Text
 generateNonce = Task.fromIO do
   randomBytes <- Random.getRandomBytes 16
-  let encoded = Encoding.convertToBase Encoding.Base64URLUnpadded (randomBytes :: BS.ByteString)
+  let encoded = Encoding.convertToBase Encoding.Base64URLUnpadded (randomBytes :: ByteString)
   IO.yield (Bytes.fromLegacy encoded |> Text.fromBytes)
 
 
@@ -213,11 +215,11 @@ encodeStateToken (HmacKey keyBytes) payload = do
   let payloadBytes = Text.toBytes payloadJson |> Bytes.unwrap
 
   -- Compute HMAC-SHA256 signature
-  let hmacResult = HMAC.hmac keyBytes payloadBytes :: HMAC.HMAC Hash.SHA256
-  let signatureBytes = BA.convert hmacResult :: BS.ByteString
+  let hmacResult = HMAC.hmac keyBytes payloadBytes :: HMAC Hash.SHA256
+  let signatureBytes = ByteArray.convert hmacResult :: ByteString
 
   -- Concatenate payload and signature
-  let tokenBytes = BS.append payloadBytes signatureBytes
+  let tokenBytes = GhcByteString.append payloadBytes signatureBytes
 
   -- Base64url encode (URL-safe, no padding)
   let encoded = Encoding.convertToBase Encoding.Base64URLUnpadded tokenBytes
@@ -253,16 +255,16 @@ decodeStateToken (HmacKey keyBytes) currentTime tokenText = do
     GhcEither.Left _ -> Task.throw MalformedToken
     GhcEither.Right bytes -> Task.yield bytes
 
-  let totalLen = BS.length decodedBytes
+  let totalLen = GhcByteString.length decodedBytes
   if totalLen <= signatureSize
     then Task.throw MalformedToken
     else do
       let payloadLen = totalLen - signatureSize
-      let (payloadBytes, signatureBytes) = BS.splitAt payloadLen decodedBytes
+      let (payloadBytes, signatureBytes) = GhcByteString.splitAt payloadLen decodedBytes
 
-      let expectedHmac = HMAC.hmac keyBytes payloadBytes :: HMAC.HMAC Hash.SHA256
-      let expectedSigBytes = BA.convert expectedHmac :: BS.ByteString
-      if not (BA.constEq signatureBytes expectedSigBytes)
+      let expectedHmac = HMAC.hmac keyBytes payloadBytes :: HMAC Hash.SHA256
+      let expectedSigBytes = ByteArray.convert expectedHmac :: ByteString
+      if not (ByteArray.constEq signatureBytes expectedSigBytes)
         then do
           Log.warn "State token signature verification failed"
             |> Task.ignoreError
@@ -300,5 +302,5 @@ constEq :: Text -> Text -> Bool
 constEq a b = do
   let aBytes = Text.toBytes a |> Bytes.unwrap
   let bBytes = Text.toBytes b |> Bytes.unwrap
-  BA.constEq aBytes bBytes
+  ByteArray.constEq aBytes bBytes
 

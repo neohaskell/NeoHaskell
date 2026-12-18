@@ -10,7 +10,7 @@ module ToText (
 import Basics
 import Data.Text.Lazy qualified as LazyText
 import Text (Text, fromLinkedList)
-import Text.Pretty.Simple qualified as PS
+import Text.Pretty.Simple qualified as PrettySimple
 
 
 type ToText value = Show value
@@ -18,7 +18,7 @@ type ToText value = Show value
 
 toPrettyText :: (Show value) => value -> Text
 toPrettyText value =
-  PS.pShow value
+  PrettySimple.pShow value
     |> LazyText.toStrict
 
 

@@ -10,7 +10,7 @@ import Data.Hashable qualified as Hashable
 import Data.List qualified as GhcList
 import GHC.Base (String)
 import Language.Haskell.TH.Lib qualified as THLib
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as THSyntax
 import Service.TH.Boilerplate (emitDirectJsonAndDerivingBoilerplate)
 import Service.TH.Schema (emitToSchema)
 
@@ -43,9 +43,9 @@ import Service.TH.Schema (emitToSchema)
 -- Note: You must define 'canAccess' and 'canView' functions in your module.
 -- You must also manually implement 'QueryOf' instances for each
 -- entity-query relationship, as these contain business logic.
-deriveQuery :: TH.Name -> [TH.Name] -> THLib.DecsQ
+deriveQuery :: THSyntax.Name -> [THSyntax.Name] -> THLib.DecsQ
 deriveQuery queryTypeName entityTypeNames = do
-  let queryTypeStr = TH.nameBase queryTypeName
+  let queryTypeStr = THSyntax.nameBase queryTypeName
 
   -- Lookup required type families and classes
   nameOfTypeFamilyName <- lookupOrFail "NameOf"
@@ -55,24 +55,24 @@ deriveQuery queryTypeName entityTypeNames = do
   -- Generate: type instance NameOf QueryType = "QueryType"
   -- Uses the actual type name for dispatch matching (kebab-case is only for HTTP URLs)
   let nameOfInstance =
-        TH.TySynInstD
-          ( TH.TySynEqn
+        THSyntax.TySynInstD
+          ( THSyntax.TySynEqn
               Nothing
-              (TH.ConT nameOfTypeFamilyName `TH.AppT` TH.ConT queryTypeName)
-              (TH.LitT (TH.StrTyLit queryTypeStr))
+              (THSyntax.ConT nameOfTypeFamilyName `THSyntax.AppT` THSyntax.ConT queryTypeName)
+              (THSyntax.LitT (THSyntax.StrTyLit queryTypeStr))
           )
 
   -- Generate: type instance EntitiesOf QueryType = '[Entity1, Entity2]
   let entityTypeList =
         GhcList.foldr
-          (\entityName acc -> TH.PromotedConsT `TH.AppT` TH.ConT entityName `TH.AppT` acc)
-          TH.PromotedNilT
+          (\entityName acc -> THSyntax.PromotedConsT `THSyntax.AppT` THSyntax.ConT entityName `THSyntax.AppT` acc)
+          THSyntax.PromotedNilT
           entityTypeNames
   let entitiesOfInstance =
-        TH.TySynInstD
-          ( TH.TySynEqn
+        THSyntax.TySynInstD
+          ( THSyntax.TySynEqn
               Nothing
-              (TH.ConT entitiesOfTypeFamilyName `TH.AppT` TH.ConT queryTypeName)
+              (THSyntax.ConT entitiesOfTypeFamilyName `THSyntax.AppT` THSyntax.ConT queryTypeName)
               entityTypeList
           )
 
@@ -82,7 +82,7 @@ deriveQuery queryTypeName entityTypeNames = do
   -- Use lookupValueName to ensure canAccess/canView are defined locally
   -- (not accidentally imported from elsewhere)
   canAccessName <-
-    TH.lookupValueName "canAccess"
+    THSyntax.lookupValueName "canAccess"
       >>= orError
         [fmt|
 ERROR: Missing 'canAccess' function for query '#{queryTypeStr}'.
@@ -102,7 +102,7 @@ Available helpers from Service.AccessControl:
 |]
 
   canViewName <-
-    TH.lookupValueName "canView"
+    THSyntax.lookupValueName "canView"
       >>= orError
         [fmt|
 ERROR: Missing 'canView' function for query '#{queryTypeStr}'.
@@ -122,27 +122,27 @@ Available helpers from Service.AccessControl:
 
   -- Optionally look up maxResults :: Int for per-query pagination cap.
   -- If defined, wire it to maxResultsImpl. If not, the default applies.
-  maybeMaxResultsName <- TH.lookupValueName "maxResults"
+  maybeMaxResultsName <- THSyntax.lookupValueName "maxResults"
 
   let maxResultsBinding = case maybeMaxResultsName of
         Just maxResultsName ->
-          [ TH.FunD
-              (TH.mkName "maxResultsImpl")
-              [TH.Clause [] (TH.NormalB (TH.VarE maxResultsName)) []]
+          [ THSyntax.FunD
+              (THSyntax.mkName "maxResultsImpl")
+              [THSyntax.Clause [] (THSyntax.NormalB (THSyntax.VarE maxResultsName)) []]
           ]
         Nothing -> []
 
   let queryInstance =
-        TH.InstanceD
+        THSyntax.InstanceD
           Nothing
           []
-          (TH.ConT queryClassName `TH.AppT` TH.ConT queryTypeName)
-          ( [ TH.FunD
-                (TH.mkName "canAccessImpl")
-                [TH.Clause [] (TH.NormalB (TH.VarE canAccessName)) []],
-              TH.FunD
-                (TH.mkName "canViewImpl")
-                [TH.Clause [] (TH.NormalB (TH.VarE canViewName)) []]
+          (THSyntax.ConT queryClassName `THSyntax.AppT` THSyntax.ConT queryTypeName)
+          ( [ THSyntax.FunD
+                (THSyntax.mkName "canAccessImpl")
+                [THSyntax.Clause [] (THSyntax.NormalB (THSyntax.VarE canAccessName)) []],
+              THSyntax.FunD
+                (THSyntax.mkName "canViewImpl")
+                [THSyntax.Clause [] (THSyntax.NormalB (THSyntax.VarE canViewName)) []]
             ]
               ++ maxResultsBinding
           )
@@ -168,7 +168,7 @@ Available helpers from Service.AccessControl:
 deriveKnownHash :: String -> THLib.DecsQ
 deriveKnownHash nameStr = do
   knownHashClassName <-
-    TH.lookupTypeName "KnownHash"
+    THSyntax.lookupTypeName "KnownHash"
       >>= orError
         [fmt|
 ERROR: KnownHash type class not found.
@@ -176,7 +176,7 @@ ERROR: KnownHash type class not found.
 Please ensure you have `import Core` at the top of your module.
 |]
 
-  let nameLit = TH.LitT (TH.StrTyLit nameStr)
+  let nameLit = THSyntax.LitT (THSyntax.StrTyLit nameStr)
 
   -- Compute hash at compile time using hashable
   let nameHash = Hashable.hash nameStr
@@ -184,15 +184,15 @@ Please ensure you have `import Core` at the top of your module.
   -- Generate: instance KnownHash "nameStr" where
   --             hashVal _ = <computed hash>
   let knownHashInstance =
-        TH.InstanceD
+        THSyntax.InstanceD
           Nothing
           []
-          (TH.ConT knownHashClassName `TH.AppT` nameLit)
-          [ TH.FunD
-              (TH.mkName "hashVal")
-              [ TH.Clause
-                  [TH.WildP]
-                  (TH.NormalB (TH.LitE (TH.IntegerL (fromIntegral nameHash))))
+          (THSyntax.ConT knownHashClassName `THSyntax.AppT` nameLit)
+          [ THSyntax.FunD
+              (THSyntax.mkName "hashVal")
+              [ THSyntax.Clause
+                  [THSyntax.WildP]
+                  (THSyntax.NormalB (THSyntax.LitE (THSyntax.IntegerL (fromIntegral nameHash))))
                   []
               ]
           ]
@@ -200,9 +200,9 @@ Please ensure you have `import Core` at the top of your module.
   pure [knownHashInstance]
 
 
-lookupOrFail :: String -> TH.Q TH.Name
+lookupOrFail :: String -> THSyntax.Q THSyntax.Name
 lookupOrFail name = do
-  result <- TH.lookupTypeName name
+  result <- THSyntax.lookupTypeName name
   case result of
     Just n -> pure n
     Nothing ->
@@ -210,7 +210,7 @@ lookupOrFail name = do
         [fmt|Could not find type: #{name}. Ensure you have `import Core` at the top of your module.|]
 
 
-orError :: String -> Maybe a -> TH.Q a
+orError :: String -> Maybe a -> THSyntax.Q a
 orError errMsg mVal =
   case mVal of
     Just x -> pure x

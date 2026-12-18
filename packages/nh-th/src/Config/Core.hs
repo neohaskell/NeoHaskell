@@ -18,7 +18,7 @@ import Appendable ((++))
 import Basics
 import Char (Char)
 import Text (Text)
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as THSyntax
 import LinkedList qualified
 
 
@@ -32,7 +32,7 @@ data FieldModifier
   | -- | Environment variable name override
     ModEnvVar Text
   | -- | Default value (as a TH Q Exp for splicing)
-    ModDefault (TH.Q TH.Exp)
+    ModDefault (THSyntax.Q THSyntax.Exp)
   | -- | Field is required (mutually exclusive with ModDefault)
     ModRequired
   | -- | Sensitive value - redacted in logs and --help
@@ -59,7 +59,7 @@ data FieldModifier
 data FieldDef = FieldDef
   { fieldName :: Text
   -- ^ Field name (becomes the record field name)
-  , fieldType :: TH.Type
+  , fieldType :: THSyntax.Type
   -- ^ The Haskell type of this field
   , fieldModifiers :: [FieldModifier]
   -- ^ Accumulated modifiers

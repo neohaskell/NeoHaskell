@@ -147,7 +147,8 @@ import Data.String.Interpolate qualified as StringInterpolate
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Type.Equality (type (~))
-import Data.Void qualified (Void, absurd)
+import Data.Void (Void)
+import Data.Void qualified (absurd)
 import GHC.Base qualified as GHCBase
 import GHC.Generics qualified
 import GHC.IsList (IsList (..))
@@ -919,7 +920,7 @@ x |> fun = fun x
 -- API can only accept HTML without event handlers, so I require @Html Never@ and
 -- users can give @Html msg@ and everything will go fine. Generally speaking, you
 -- do not want @Never@ in your return types though.
-type Never = Data.Void.Void
+type Never = Void
 
 
 -- | A function that can never be called. Seems extremely pointless, but it

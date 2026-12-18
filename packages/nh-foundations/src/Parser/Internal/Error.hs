@@ -11,7 +11,9 @@ import Array (Array)
 import Array qualified
 import Data.List qualified as GhcList
 import Data.List.NonEmpty qualified as GhcNonEmpty
+import Data.Set (Set)
 import Data.Set qualified as GhcSet
+import Data.Void (Void)
 import Data.Void qualified as GhcVoid
 import LinkedList qualified
 import Maybe (Maybe (..))
@@ -151,7 +153,7 @@ formatErrorCompact parseError = do
 -- ---------------------------------------------------------------------------
 
 extractItems
-  :: GhcMegaparsec.ParseError Text GhcVoid.Void
+  :: GhcMegaparsec.ParseError Text Void
   -> (Array Text, Maybe Text)
 extractItems megaErr =
   case megaErr of
@@ -178,7 +180,7 @@ extractItems megaErr =
       in (Array.empty, unexpectedText)
 
 
-displayOffsetFromError :: Text -> GhcMegaparsec.ParseError Text GhcVoid.Void -> Int
+displayOffsetFromError :: Text -> GhcMegaparsec.ParseError Text Void -> Int
 displayOffsetFromError input megaErr =
   case megaErr of
     GhcMegaparsec.TrivialError errorOffset maybeUnexpected expectedSet -> do
@@ -191,7 +193,7 @@ displayOffsetFromError input megaErr =
 
 mismatchOffsetAdjustment
   :: Maybe (GhcMegaparsec.ErrorItem Char)
-  -> GhcSet.Set (GhcMegaparsec.ErrorItem Char)
+  -> Set (GhcMegaparsec.ErrorItem Char)
   -> Int
 mismatchOffsetAdjustment maybeUnexpected expectedSet =
   case maybeUnexpected of
@@ -206,7 +208,7 @@ mismatchOffsetAdjustment maybeUnexpected expectedSet =
 
 shouldTreatUnexpectedAsEndOfInput
   :: Maybe (GhcMegaparsec.ErrorItem Char)
-  -> GhcSet.Set (GhcMegaparsec.ErrorItem Char)
+  -> Set (GhcMegaparsec.ErrorItem Char)
   -> Bool
 shouldTreatUnexpectedAsEndOfInput maybeUnexpected expectedSet =
   case maybeUnexpected of
@@ -229,7 +231,7 @@ shouldTreatUnexpectedAsEndOfInput maybeUnexpected expectedSet =
 
 
 tokenTextsFromExpectedSet
-  :: GhcSet.Set (GhcMegaparsec.ErrorItem Char)
+  :: Set (GhcMegaparsec.ErrorItem Char)
   -> [Text]
 tokenTextsFromExpectedSet expectedSet =
   GhcSet.toList expectedSet
@@ -263,7 +265,7 @@ formatErrorItem item =
       "end of input"
 
 
-formatFancyItem :: GhcMegaparsec.ErrorFancy GhcVoid.Void -> Prelude.String
+formatFancyItem :: GhcMegaparsec.ErrorFancy Void -> Prelude.String
 formatFancyItem item =
   case item of
     GhcMegaparsec.ErrorFail message        -> message

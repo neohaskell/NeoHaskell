@@ -33,9 +33,9 @@ module Auth.OAuth2.TransactionStore.TransactionKey (
 import Basics
 import Bytes qualified
 import Crypto.Hash qualified as Hash
-import Data.ByteArray qualified as BA
+import Data.ByteArray qualified as ByteArray
 import Data.ByteArray.Encoding qualified as Encoding
-import Data.ByteString qualified as BS
+import Data.ByteString (ByteString)
 import Text (Text)
 import Text qualified
 
@@ -65,7 +65,7 @@ fromText :: Text -> TransactionKey
 fromText input = do
   let inputBytes = Text.toBytes input |> Bytes.unwrap
   let hashResult = Hash.hash inputBytes :: Hash.Digest Hash.SHA256
-  let hashBytes = BA.convert hashResult :: BS.ByteString
+  let hashBytes = ByteArray.convert hashResult :: ByteString
   let encoded = Encoding.convertToBase Encoding.Base64URLUnpadded hashBytes
   let keyText = Bytes.fromLegacy encoded |> Text.fromBytes
   TransactionKey keyText

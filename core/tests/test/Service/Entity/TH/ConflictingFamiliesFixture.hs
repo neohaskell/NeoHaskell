@@ -1,8 +1,8 @@
 module Service.Entity.TH.ConflictingFamiliesFixture where
 
 import Core
-import Language.Haskell.TH.Syntax qualified as TH
-import Service.Entity.Core qualified as Entity
+import Language.Haskell.TH.Syntax qualified as Syntax
+import Service.Entity.Core qualified as EntityCore
 import Uuid qualified
 
 data FamilyEntity = FamilyEntity
@@ -19,10 +19,10 @@ instance Entity FamilyEntity where
 instance Default FamilyEntity where
   def = FamilyEntity
 
-instance Entity.Event RequestedEvent where
+instance EntityCore.Event RequestedEvent where
   getEventEntityIdImpl _ = Uuid.nil
 
-$(TH.recover
+$(Syntax.recover
     [d| rejectedEventOfConflict :: Bool; rejectedEventOfConflict = True |]
     do
       _ <- deriveEntity ''FamilyEntity ''RequestedEvent -- HOOK-ALLOW: inspect TH failure without splicing the generated declarations.
@@ -41,10 +41,10 @@ instance Entity SecondEntity where
 instance Default SecondEntity where
   def = SecondEntity
 
-instance Entity.Event SecondEvent where
+instance EntityCore.Event SecondEvent where
   getEventEntityIdImpl _ = Uuid.nil
 
-$(TH.recover
+$(Syntax.recover
     [d| rejectedEntityOfConflict :: Bool; rejectedEntityOfConflict = True |]
     do
       _ <- deriveEntity ''SecondEntity ''SecondEvent -- HOOK-ALLOW: inspect TH failure without splicing the generated declarations.

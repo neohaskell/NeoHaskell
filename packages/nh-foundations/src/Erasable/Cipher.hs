@@ -16,10 +16,10 @@ import Bytes (Bytes)
 import Bytes qualified
 import Crypto.Cipher.AES (AES256)
 import Crypto.Cipher.Types (AEADMode (AEAD_GCM), AuthTag (..))
-import Crypto.Cipher.Types qualified as Cipher
+import Crypto.Cipher.Types qualified as CipherTypes
 import Crypto.Error (CryptoFailable (..))
 import Data.ByteArray qualified as ByteArray
-import Data.ByteString qualified as ByteString
+import Data.ByteString (ByteString)
 import Json qualified
 import Maybe (Maybe (..))
 import Result (Result (..))
@@ -30,7 +30,7 @@ import Text (Text)
 import Text qualified
 
 
-newtype Key = Key ByteString.ByteString
+newtype Key = Key ByteString
 
 
 instance Show Key where
@@ -76,7 +76,7 @@ seal key context plaintext = do
     Err err -> Task.throw err
     Ok cipher -> do
       let (authTag, encrypted) =
-            Cipher.aeadSimpleEncrypt cipher (Bytes.unwrap context) (Bytes.unwrap plaintext) 16
+            CipherTypes.aeadSimpleEncrypt cipher (Bytes.unwrap context) (Bytes.unwrap plaintext) 16
       Task.yield
         Envelope
           { version = 1,
@@ -99,17 +99,17 @@ open key context envelope = do
         else do
           cipher <- initialize key nonceBytes
           let authTag = AuthTag (ByteArray.convert (Bytes.unwrap tagBytes))
-          case Cipher.aeadSimpleDecrypt cipher (Bytes.unwrap context) (Bytes.unwrap encrypted) authTag of
+          case CipherTypes.aeadSimpleDecrypt cipher (Bytes.unwrap context) (Bytes.unwrap encrypted) authTag of
             Nothing -> Err "Erasable envelope authentication failed"
             Just plaintext -> Ok (Bytes.fromLegacy plaintext)
 
 
-initialize :: Key -> Bytes -> Result Text (Cipher.AEAD AES256)
+initialize :: Key -> Bytes -> Result Text (CipherTypes.AEAD AES256)
 initialize (Key keyBytes) nonceBytes = do
-  case Cipher.cipherInit keyBytes of
+  case CipherTypes.cipherInit keyBytes of
     CryptoFailed _ -> Err "Invalid erasable cipher key"
     CryptoPassed cipher ->
-      case Cipher.aeadInit AEAD_GCM cipher (Bytes.unwrap nonceBytes) of
+      case CipherTypes.aeadInit AEAD_GCM cipher (Bytes.unwrap nonceBytes) of
         CryptoFailed _ -> Err "Invalid erasable cipher nonce"
         CryptoPassed aead -> Ok aead
 

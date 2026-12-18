@@ -27,6 +27,7 @@ import Basics
 import ConcurrentVar (ConcurrentVar)
 import ConcurrentVar qualified
 import Data.Hashable qualified as Hashable
+import DateTime (DateTime)
 import DateTime qualified
 import Json qualified
 import Log qualified
@@ -44,6 +45,7 @@ import Service.Query.Registry (QueryRegistry, QueryUpdater (..))
 import Service.Query.Registry qualified as Registry
 import Service.QueryObjectStore.Core (QueryObjectStore (..))
 import Service.QueryObjectStore.CheckpointStore (CheckpointStore (..))
+import Stream (Stream)
 import Stream qualified
 import Uuid qualified
 import Task (Task)
@@ -573,7 +575,7 @@ queryHashFor queryName =
 processEventsForQuery
   :: Array QueryUpdater
   -> RebuildOptions
-  -> Stream.Stream (ReadAllMessage Json.Value)
+  -> Stream (ReadAllMessage Json.Value)
   -> Task Text (Int64, Int)
 processEventsForQuery updaters _options messageStream =
   messageStream
@@ -793,7 +795,7 @@ runReplayPages
   -> ReplayStats
   -> ConcurrentVar Int
   -> Maybe StreamPosition
-  -> DateTime.DateTime
+  -> DateTime
   -> Task QueryRebuildError ReplayStats
 runReplayPages subscriber maybeCoordinator options startPosition stats replayedCountRef replayHead startedAt = do
   let entityNames = Registry.registeredEntityNames subscriber.registry
@@ -866,7 +868,7 @@ recordReplayProgress
   :: RebuildOptions
   -> StreamPosition
   -> Maybe StreamPosition
-  -> DateTime.DateTime
+  -> DateTime
   -> ConcurrentVar Int
   -> (Maybe StreamPosition, Int)
   -> Task w ReplayStats
@@ -900,7 +902,7 @@ continueReplayPages
   -> RebuildOptions
   -> ConcurrentVar Int
   -> Maybe StreamPosition
-  -> DateTime.DateTime
+  -> DateTime
   -> (Maybe StreamPosition, Int)
   -> ReplayStats
   -> Task QueryRebuildError ReplayStats
@@ -966,7 +968,7 @@ runReplayWithRetries
   -> RebuildOptions
   -> Int
   -> ConcurrentVar Int
-  -> DateTime.DateTime
+  -> DateTime
   -> Task QueryRebuildError ReplayStats
 runReplayWithRetries subscriber maybeCoordinator options retryIndex replayedCountRef startedAt = do
   startPosition <- nextReplayPosition subscriber
@@ -1160,7 +1162,7 @@ recordCoordinatedReplayFailure subscriber message replayError = do
 completeCoordinatedReplay
   :: QuerySubscriber
   -> ConcurrentVar Int
-  -> DateTime.DateTime
+  -> DateTime
   -> Task w Unit
 completeCoordinatedReplay subscriber replayedCountRef startedAt = do
   setAllReadiness subscriber Ready

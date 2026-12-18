@@ -10,7 +10,7 @@ import Service.Command (Command, NameOf)
 import Command qualified
 import Version qualified
 import Console qualified
-import GHC.TypeLits qualified as GHC
+import GHC.TypeLits qualified as TypeLits
 import Json qualified
 import Log qualified
 import Map qualified
@@ -68,7 +68,7 @@ instance Transport CliTransport where
     EndpointHandler
   buildHandler _transport _ handler requestContext body respond = do
     let commandName =
-          GHC.symbolVal (Record.Proxy @name)
+          TypeLits.symbolVal (Record.Proxy @name)
             |> Text.fromLinkedList
     let commandValue = body |> Json.decodeBytes @command
     case commandValue of

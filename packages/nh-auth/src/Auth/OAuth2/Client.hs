@@ -114,15 +114,15 @@ import Log qualified
 import Crypto.Hash qualified as Hash
 import Crypto.Random qualified as Random
 import Data.ByteArray.Encoding qualified as Encoding
-import Data.ByteString qualified as BS
-import Http.Client qualified as Http
+import Data.ByteString (ByteString)
+import Http.Client qualified as HttpClient
 import Http.Client.Internal qualified as HttpInternal
 import Json qualified
 import Maybe (Maybe (..))
 import Maybe qualified
 import Result (Result (..))
 import Network.URI qualified as URI
-import System.IO qualified as GhcIO
+import System.IO (IO)
 import Task (Task)
 import Task qualified
 import Text (Text)
@@ -441,7 +441,7 @@ generateCodeVerifier ::
   Task error CodeVerifier
 generateCodeVerifier = do
   -- Generate 32 random bytes -> 43 characters when base64url encoded
-  randomBytes <- Task.fromIO (Random.getRandomBytes 32 :: GhcIO.IO BS.ByteString)
+  randomBytes <- Task.fromIO (Random.getRandomBytes 32 :: IO ByteString)
   let encoded = Encoding.convertToBase Encoding.Base64URLUnpadded randomBytes
   let verifierText = Bytes.fromLegacy encoded |> Text.fromBytes
   Task.yield (mkCodeVerifierUnsafe verifierText)
@@ -646,10 +646,10 @@ postTokenRequest ::
   Task OAuth2Error TokenSet
 postTokenRequest tokenEndpoint formParams = do
   let request =
-        Http.request
-          |> Http.withUrl tokenEndpoint
-          |> Http.withTimeout 10 -- 10s timeout for OAuth2 token requests
-          |> Http.addHeader "Accept" "application/json"
+        HttpClient.request
+          |> HttpClient.withUrl tokenEndpoint
+          |> HttpClient.withTimeout 10 -- 10s timeout for OAuth2 token requests
+          |> HttpClient.addHeader "Accept" "application/json"
   let formArray = formParams |> Array.fromLinkedList
   response <-
     HttpInternal.postFormRaw request formArray
@@ -664,7 +664,7 @@ postTokenRequest tokenEndpoint formParams = do
 -- that may carry an OAuth2 error object (RFC 6749 Section 5.2).
 -- SECURITY: Errors built here never include the response body or the JSON
 -- parser diagnostics, because both can contain tokens.
-decodeTokenResponse :: Http.Response Bytes -> Result OAuth2Error TokenSet
+decodeTokenResponse :: HttpClient.Response Bytes -> Result OAuth2Error TokenSet
 decodeTokenResponse response =
   if response.statusCode >= 200 && response.statusCode < 300
     then decodeTokenSuccess response.body
@@ -728,12 +728,12 @@ errorCategory err = case err of
 -- | Convert a sanitized transport failure into a 'NetworkError'.
 -- The HTTP layer returns every response status as a value, so a failure here
 -- means that no complete response was read.
-transportError :: Http.Error -> OAuth2Error
+transportError :: HttpClient.Error -> OAuth2Error
 transportError httpError =
   case httpError of
-    Http.Error msg -> NetworkError msg
-    Http.InvalidUrl url -> NetworkError [fmt|Request used non-HTTPS URL: #{url}|]
-    Http.ResponseTooLarge limitBytes -> NetworkError [fmt|Response exceeded size limit of #{limitBytes} bytes|]
+    HttpClient.Error msg -> NetworkError msg
+    HttpClient.InvalidUrl url -> NetworkError [fmt|Request used non-HTTPS URL: #{url}|]
+    HttpClient.ResponseTooLarge limitBytes -> NetworkError [fmt|Response exceeded size limit of #{limitBytes} bytes|]
 
 
 -- | URL encoding (percent-encoding) using Network.URI.

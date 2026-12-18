@@ -27,7 +27,7 @@ import Result qualified
 import Service.EntityFetcher.Core (EntityFetchResult (..), EntityFetcher (..), FetchedEntity (..))
 import Service.Event qualified as Event
 import Service.EventStore.Core (EventStore (..))
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Task qualified
 
 
@@ -56,7 +56,7 @@ recordInsertions store = do
   let insert payload = do
         ConcurrentVar.modify (Array.push payload) recorded
         store.insert payload
-  let observingStore = store {EventStore.insert = insert}
+  let observingStore = store {EventStoreCore.insert = insert}
   Task.yield (observingStore, ConcurrentVar.peek recorded)
 
 
@@ -100,10 +100,10 @@ requireInsertionType expected store = do
           then store.insert payload
           else
             Task.throw
-              ( EventStore.InsertionError
+              ( EventStoreCore.InsertionError
                   (Event.InsertionFailed [fmt|Expected insertion type #{expected}, got #{actual}|])
               )
-  store {EventStore.insert = insert}
+  store {EventStoreCore.insert = insert}
 
 
 -- | Fail exactly the first append with 'Event.ConsistencyCheckFailed'.
@@ -115,15 +115,15 @@ failFirstWithConsistencyConflict store = do
   let insert payload = do
         shouldFail <- ConcurrentVar.swap False failNext
         if shouldFail
-          then Task.throw (EventStore.InsertionError Event.ConsistencyCheckFailed)
+          then Task.throw (EventStoreCore.InsertionError Event.ConsistencyCheckFailed)
           else store.insert payload
-  Task.yield store {EventStore.insert = insert}
+  Task.yield store {EventStoreCore.insert = insert}
 
 
 -- | A rendezvous that holds insertion attempts until a test releases them.
 data InsertBarrier = InsertBarrier
-  { arrivals :: Channel.Channel Unit,
-    releases :: Channel.Channel Unit
+  { arrivals :: Channel Unit,
+    releases :: Channel Unit
   }
 
 
@@ -142,7 +142,7 @@ barrierBeforeInsert barrier store = do
         Channel.write unit barrier.arrivals
         Channel.read barrier.releases
         store.insert payload
-  store {EventStore.insert = insert}
+  store {EventStoreCore.insert = insert}
 
 
 -- | Block until the requested number of insertion attempts have arrived.

@@ -15,9 +15,9 @@ module Service.EventStore.Postgres.PoolBudgetSpec (spec) where
 
 import Core
 import Service.EventStore.Postgres.Internal (PostgresEventStore (..))
-import Service.EventStore.Postgres.Internal qualified as EventStore
+import Service.EventStore.Postgres.Internal qualified as PostgresInternal
 import Service.QueryObjectStore.Postgres (PostgresQueryObjectStoreConfig (..))
-import Service.QueryObjectStore.Postgres qualified as QueryObjectStore
+import Service.QueryObjectStore.Postgres qualified as QueryStorePostgres
 import Task qualified
 import Test.Hspec qualified as Hspec
 import Text qualified
@@ -78,7 +78,7 @@ spec = Hspec.describe "Service.EventStore.Postgres.PoolBudget" do
     Hspec.it "does not on its own exceed the B1ms usable ceiling" do
       ((def :: PostgresEventStore).poolSize <= b1msUsableCeiling) |> Hspec.shouldBe True
     Hspec.it "respects an explicit override" do
-      ((def :: PostgresEventStore) {EventStore.poolSize = 10}).poolSize |> Hspec.shouldBe 10
+      ((def :: PostgresEventStore) {PostgresInternal.poolSize = 10}).poolSize |> Hspec.shouldBe 10
 
   Hspec.describe "PostgresQueryObjectStoreConfig.poolSize (default via Default instance)" do
     Hspec.it "is the ADR-0060 B1ms default of 4" do
@@ -88,13 +88,13 @@ spec = Hspec.describe "Service.EventStore.Postgres.PoolBudget" do
     Hspec.it "is no larger than the EventStore pool default" do
       ((def :: PostgresQueryObjectStoreConfig).poolSize <= eventStorePoolSize) |> Hspec.shouldBe True
     Hspec.it "respects an explicit override" do
-      ((def :: PostgresQueryObjectStoreConfig) {QueryObjectStore.poolSize = 8}).poolSize |> Hspec.shouldBe 8
+      ((def :: PostgresQueryObjectStoreConfig) {QueryStorePostgres.poolSize = 8}).poolSize |> Hspec.shouldBe 8
 
   Hspec.describe "FileUpload pool (shares the EventStore config's poolSize)" do
     Hspec.it "uses the EventStore config's poolSize default of 6" do
       fileUploadPoolSize |> Hspec.shouldBe 6
     Hspec.it "tracks an EventStore poolSize override (shared field)" do
-      ((def :: PostgresEventStore) {EventStore.poolSize = 12}).poolSize |> Hspec.shouldBe 12
+      ((def :: PostgresEventStore) {PostgresInternal.poolSize = 12}).poolSize |> Hspec.shouldBe 12
 
   Hspec.describe "B1ms aggregate budget invariant" do
     Hspec.it "fixed budget equals the documented 19 connections" do
@@ -111,14 +111,14 @@ spec = Hspec.describe "Service.EventStore.Postgres.PoolBudget" do
   Hspec.describe "fail-fast poolSize validation (EventStore acquire)" do
     Hspec.it "rejects poolSize = 0 with a clear error" do
       result <-
-        EventStore.defaultOps.acquire ((def :: PostgresEventStore) {EventStore.poolSize = 0})
+        PostgresInternal.defaultOps.acquire ((def :: PostgresEventStore) {PostgresInternal.poolSize = 0})
           |> Task.runResult
       case result of
         Err err -> (err |> Text.contains "poolSize must be > 0") |> Hspec.shouldBe True
         Ok _ -> Hspec.expectationFailure "expected poolSize=0 to be rejected"
     Hspec.it "rejects a negative poolSize with a clear error" do
       result <-
-        EventStore.defaultOps.acquire ((def :: PostgresEventStore) {EventStore.poolSize = -1})
+        PostgresInternal.defaultOps.acquire ((def :: PostgresEventStore) {PostgresInternal.poolSize = -1})
           |> Task.runResult
       case result of
         Err err -> (err |> Text.contains "poolSize must be > 0") |> Hspec.shouldBe True

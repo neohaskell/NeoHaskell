@@ -7,6 +7,7 @@ import Array qualified
 import Core
 import Decider (Decision (..), DecisionContext (..))
 import Decider qualified
+import Erasable (Erasable)
 import Erasable qualified
 import Json qualified
 import Schema qualified
@@ -33,7 +34,7 @@ spec = parallel do
               ]
       let expected = Json.object
             [("oneOf", Json.toJSON ([entry "Available" "string", entry "Erased" "null"] :: [Json.Value]))]
-      let schema = Schema.JsonSchema.toJsonSchema (Schema.toSchema @(Erasable.Erasable Text))
+      let schema = Schema.JsonSchema.toJsonSchema (Schema.toSchema @(Erasable Text))
       schema |> shouldBe expected
 
     it "creates independent references for equal values in one command" \_ -> do

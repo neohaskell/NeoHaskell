@@ -26,7 +26,7 @@ import Array qualified
 import Basics
 import Map qualified
 import Maybe (Maybe (..))
-import Network.HTTP.Types.Status qualified as HTTP
+import Network.HTTP.Types.Status qualified as Status
 import Service.Auth qualified as Auth
 import Service.AccessControl (AccessError (..))
 import Service.Command.Core (Command (..), UserClaims (..))
@@ -34,11 +34,11 @@ import Service.CommandExecutor.CommandExecutionFailure qualified as CommandExecu
 import Service.CommandExecutor qualified as CommandExecutor
 import Service.CommandExecutor.Core (ExecutionResult (..))
 import Service.EntityFetcher.Core (EntityFetcher)
-import Service.EntityFetcher.Core qualified as EntityFetcher
+import Service.EntityFetcher.Core qualified as EntityFetcherCore
 import Service.Entity.Core (Entity (..))
 import Service.Event qualified as Event
 import Service.Event.EntityName (EntityName (..))
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.EventStore.InMemory qualified as InMemory
 import Service.Transport.Web (unauthorizedResponse, unauthorizedResponseBody)
 import Task (Task)
@@ -81,14 +81,14 @@ cartEntityName = EntityName "CartEntity"
 -- | In-memory CartEvent store + fetcher for the dispatcher parity tests.
 -- Mirrors the helper at Service.MultiTenantSpec; duplicated locally to
 -- keep the testlib changes scoped to fixtures only.
-newCartStoreAndFetcher :: Task Text (EventStore.EventStore CartEvent, EntityFetcher CartEntity CartEvent)
+newCartStoreAndFetcher :: Task Text (EventStoreCore.EventStore CartEvent, EntityFetcher CartEntity CartEvent)
 newCartStoreAndFetcher = do
   store <-
     InMemory.new
-      |> Task.map (EventStore.castEventStore @CartEvent)
+      |> Task.map (EventStoreCore.castEventStore @CartEvent)
       |> Task.mapError toText
   fetcher <-
-    EntityFetcher.new
+    EntityFetcherCore.new
       store
       (initialStateImpl @CartEntity)
       (updateImpl @CartEntity)
@@ -164,19 +164,19 @@ httpRenderingSpecs = do
     it "Unauthenticated → 401 with 'Authentication required'" \_ -> do
       case unauthorizedResponse Unauthenticated of
         (status, msg) -> do
-          HTTP.statusCode status |> shouldBe 401
+          Status.statusCode status |> shouldBe 401
           msg |> shouldBe "Authentication required"
 
     it "Forbidden → 403 with 'Access denied'" \_ -> do
       case unauthorizedResponse Forbidden of
         (status, msg) -> do
-          HTTP.statusCode status |> shouldBe 403
+          Status.statusCode status |> shouldBe 403
           msg |> shouldBe "Access denied"
 
     it "InsufficientPermissions → 403 with 'Insufficient permissions'" \_ -> do
       case unauthorizedResponse (InsufficientPermissions ["admin:delete"]) of
         (status, msg) -> do
-          HTTP.statusCode status |> shouldBe 403
+          Status.statusCode status |> shouldBe 403
           msg |> shouldBe "Insufficient permissions"
 
     it "InsufficientPermissions HTTP body never contains the required permission name" \_ -> do
@@ -279,7 +279,7 @@ dispatcherParitySpecs = do
 
 
 executionDependencies ::
-  EventStore.EventStore event ->
+  EventStoreCore.EventStore event ->
   EntityFetcher entity event ->
   Event.EntityName ->
   CommandExecutor.ExecutionDependencies entity event

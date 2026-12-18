@@ -44,9 +44,9 @@ import ConcurrentMap (ConcurrentMap)
 import ConcurrentMap qualified
 import ConcurrentVar qualified
 import Crypto.Hash qualified as Hash
-import Data.ByteArray qualified as BA
+import Data.ByteArray qualified as ByteArray
 import Data.ByteArray.Encoding qualified as Encoding
-import Data.ByteString qualified as BS
+import Data.ByteString (ByteString)
 import Log qualified
 import DateTime qualified
 
@@ -480,7 +480,7 @@ computeContentHash :: Bytes -> ContentHash
 computeContentHash content = do
   let contentBytes = Bytes.unwrap content
   let hashResult = Hash.hash contentBytes :: Hash.Digest Hash.SHA256
-  let hashBytes = BA.convert hashResult :: BS.ByteString
+  let hashBytes = ByteArray.convert hashResult :: ByteString
   let encoded = Encoding.convertToBase Encoding.Base16 hashBytes
   let hashText = Bytes.fromLegacy encoded |> Text.fromBytes
   ContentHash hashText

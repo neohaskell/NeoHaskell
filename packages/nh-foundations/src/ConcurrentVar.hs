@@ -11,35 +11,36 @@ module ConcurrentVar (
 ) where
 
 import Basics
-import Control.Concurrent.MVar qualified as GHC
+import Control.Concurrent.MVar (MVar)
+import Control.Concurrent.MVar qualified as GhcMVar
 import Task (Task)
 import Task qualified
 
 
-newtype ConcurrentVar value = ConcurrentVar (GHC.MVar value)
+newtype ConcurrentVar value = ConcurrentVar (MVar value)
 
 
 new :: Task _ (ConcurrentVar value)
 new = do
-  ref <- Task.fromIO GHC.newEmptyMVar
+  ref <- Task.fromIO GhcMVar.newEmptyMVar
   Task.yield (ConcurrentVar ref)
 
 
 containing :: value -> Task _ (ConcurrentVar value)
 containing value = do
-  ref <- GHC.newMVar value |> Task.fromIO
+  ref <- GhcMVar.newMVar value |> Task.fromIO
   Task.yield (ConcurrentVar ref)
 
 
 get :: ConcurrentVar value -> Task _ value
 get (ConcurrentVar ref) =
-  GHC.takeMVar ref
+  GhcMVar.takeMVar ref
     |> Task.fromIO
 
 
 peek :: ConcurrentVar value -> Task _ value
 peek (ConcurrentVar ref) =
-  GHC.readMVar ref
+  GhcMVar.readMVar ref
     |> Task.fromIO
 
 
@@ -53,7 +54,7 @@ peek (ConcurrentVar ref) =
 -- For updating based on current value, use 'modify' instead.
 set :: value -> ConcurrentVar value -> Task _ ()
 set value (ConcurrentVar ref) =
-  GHC.putMVar ref value
+  GhcMVar.putMVar ref value
     |> Task.fromIO
 
 
@@ -65,14 +66,14 @@ set value (ConcurrentVar ref) =
 -- Blocks if the ConcurrentVar is empty until a value is available.
 swap :: value -> ConcurrentVar value -> Task _ value
 swap newValue (ConcurrentVar ref) =
-  GHC.swapMVar ref newValue
+  GhcMVar.swapMVar ref newValue
     |> Task.fromIO
 
 
 modify ::
   (value -> value) -> ConcurrentVar value -> Task _ Unit
 modify transformer (ConcurrentVar ref) =
-  GHC.modifyMVar_ ref (transformer .> pure)
+  GhcMVar.modifyMVar_ ref (transformer .> pure)
     |> Task.fromIO
 
 
@@ -85,5 +86,5 @@ modifyReturning ::
   Task _ a
 modifyReturning modifier (ConcurrentVar ref) = do
   let ioModifier value = Task.runNoErrors (modifier value)
-  GHC.modifyMVar ref ioModifier
+  GhcMVar.modifyMVar ref ioModifier
     |> Task.fromIO

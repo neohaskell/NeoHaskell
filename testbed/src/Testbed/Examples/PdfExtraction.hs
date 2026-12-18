@@ -37,7 +37,7 @@ module Testbed.Examples.PdfExtraction
   ) where
 
 import Integration qualified
-import Integration.Pdf.ExtractText qualified as PdfExtract
+import Integration.Pdf.ExtractText qualified as ExtractText
 import Integration.Pdf.ExtractText.Internal ()  -- ToAction instance
 import Json qualified
 import Service.FileUpload.Core (FileRef)
@@ -118,12 +118,12 @@ documentUploadIntegration ::
   FileRef ->
   Integration.Action
 documentUploadIntegration documentId fileRef =
-  Integration.outbound PdfExtract.Request
+  Integration.outbound ExtractText.Request
     { fileRef = fileRef
-    , config = PdfExtract.defaultConfig
-        { PdfExtract.layout = PdfExtract.PreserveLayout
-        , PdfExtract.pageRange = Nothing  -- All pages
-        , PdfExtract.encoding = PdfExtract.UTF8
+    , config = ExtractText.defaultConfig
+        { ExtractText.layout = ExtractText.PreserveLayout
+        , ExtractText.pageRange = Nothing  -- All pages
+        , ExtractText.encoding = ExtractText.UTF8
         }
     , onSuccess = \result ->
         TextExtracted
@@ -158,12 +158,12 @@ batchDocumentExtraction ::
   FileRef ->
   Integration.Action
 batchDocumentExtraction batchId documentId fileRef =
-  Integration.outbound PdfExtract.Request
+  Integration.outbound ExtractText.Request
     { fileRef = fileRef
-    , config = PdfExtract.defaultConfig
-        { PdfExtract.layout = PdfExtract.RawText
-        , PdfExtract.pageRange = Just (1, 5)  -- First 5 pages only
-        , PdfExtract.timeoutSeconds = 15       -- Quick timeout for batch
+    , config = ExtractText.defaultConfig
+        { ExtractText.layout = ExtractText.RawText
+        , ExtractText.pageRange = Just (1, 5)  -- First 5 pages only
+        , ExtractText.timeoutSeconds = 15       -- Quick timeout for batch
         }
     , onSuccess = \_result ->
         BatchCompleted
@@ -193,12 +193,12 @@ tableExtractionIntegration ::
   FileRef ->
   Integration.Action
 tableExtractionIntegration documentId fileRef =
-  Integration.outbound PdfExtract.Request
+  Integration.outbound ExtractText.Request
     { fileRef = fileRef
-    , config = PdfExtract.defaultConfig
-        { PdfExtract.layout = PdfExtract.Table
-        , PdfExtract.pageRange = Nothing
-        , PdfExtract.timeoutSeconds = 60  -- Longer for table extraction
+    , config = ExtractText.defaultConfig
+        { ExtractText.layout = ExtractText.Table
+        , ExtractText.pageRange = Nothing
+        , ExtractText.timeoutSeconds = 60  -- Longer for table extraction
         }
     , onSuccess = \result ->
         TextExtracted

@@ -4,13 +4,13 @@ import Array qualified
 import Core
 import Json qualified
 import Service.EntityFetcher.Core (EntityFetcher (..))
-import Service.EntityFetcher.Core qualified as EntityFetcher
+import Service.EntityFetcher.Core qualified as EntityFetcherCore
 import Service.Event (Event (..), Insertion (..), InsertionPayload (..))
 import Service.Event.EntityName (EntityName (..))
 import Service.Event.EventMetadata qualified as EventMetadata
 import Service.Event.StreamId qualified as StreamId
 import Service.EventStore (EventStore (..))
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.EventStore.InMemory qualified as InMemory
 import Service.Query.Registry (QueryUpdater (..))
 import Service.Query.Updater qualified as Updater
@@ -98,7 +98,7 @@ spec = do
         insertCounterEvent eventStore entityName streamId CounterIncremented
 
         -- Create entity fetcher
-        let castedStore = EventStore.castEventStore @CounterEvent eventStore
+        let castedStore = EventStoreCore.castEventStore @CounterEvent eventStore
         entityFetcher <- createCounterFetcher castedStore
 
         -- Create updater
@@ -124,7 +124,7 @@ spec = do
         queryStore <- QueryObjectStore.InMemory.new |> Task.mapError toText
 
         -- Create entity fetcher (but don't insert any events)
-        let castedStore = EventStore.castEventStore @CounterEvent eventStore
+        let castedStore = EventStoreCore.castEventStore @CounterEvent eventStore
         entityFetcher <- createCounterFetcher castedStore
 
         let updater = Updater.createUpdater @CounterEntity @CounterSummary "CounterSummary" entityFetcher queryStore
@@ -153,7 +153,7 @@ spec = do
         insertCounterEvent eventStore entityName streamId (CounterCreated counterId)
         insertCounterEvent eventStore entityName streamId CounterIncremented
 
-        let castedStore = EventStore.castEventStore @CounterEvent eventStore
+        let castedStore = EventStoreCore.castEventStore @CounterEvent eventStore
         entityFetcher <- createCounterFetcher castedStore
 
         let updater = Updater.createUpdater @CounterEntity @CounterSummary "CounterSummary" entityFetcher queryStore
@@ -180,7 +180,7 @@ spec = do
 -- Helper to create an entity fetcher for Counter
 createCounterFetcher :: EventStore CounterEvent -> Task Text (EntityFetcher CounterEntity CounterEvent)
 createCounterFetcher eventStore = do
-  EntityFetcher.new eventStore initialStateImpl updateImpl
+  EntityFetcherCore.new eventStore initialStateImpl updateImpl
     |> Task.mapError toText
 
 

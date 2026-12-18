@@ -4,14 +4,14 @@ any response, including 4xx and 5xx. No function here enforces HTTPS, so the
 caller must validate the endpoint first.
 
 'getRaw' and 'sendRaw' reach trusted loopback endpoints and ignore environment
-proxies. 'postFormRaw' is the status-preserving twin of 'Http.Client.postForm'
+proxies. 'postFormRaw' is the status-preserving twin of 'NeoHttpClient.postForm'
 for callers that must read the status before they decode the body, such as the
 OAuth2 token requests in "Auth.OAuth2.Client".
 -}
 module Http.Client.Internal (
   -- * Internal HTTP access
 
-  -- | WARNING: Does NOT enforce HTTPS. Use 'Http.Client.getSecure' for external APIs.
+  -- | WARNING: Does NOT enforce HTTPS. Use 'NeoHttpClient.getSecure' for external APIs.
   -- This module is for internal use only (e.g., localhost OAuth2 discovery per ADR-0018).
   getRaw,
   sendRaw,
@@ -26,22 +26,22 @@ import Basics
 import Bytes (Bytes)
 import Bytes qualified
 import Data.ByteString (ByteString)
-import Data.ByteString qualified as GhcBS
-import Data.CaseInsensitive qualified as CI
+import Data.ByteString qualified as GhcByteString
+import Data.CaseInsensitive qualified as CaseInsensitive
 import Data.Either qualified as GhcEither
 import Http.Client (Method, Request (..), Response (..))
-import Http.Client qualified as Http
+import Http.Client qualified as NeoHttpClient
 import LinkedList qualified
 import Log qualified
 import Map qualified
 import Maybe (Maybe (..))
 import Maybe qualified
 import Network.HTTP.Client qualified as HttpClient
-import Network.HTTP.Client.TLS qualified as HttpTls
+import Network.HTTP.Client.TLS qualified as HttpTLS
 import Network.HTTP.Simple (setRequestIgnoreStatus)
 import Network.HTTP.Simple qualified as HttpSimple
 import Result (Result (..))
-import System.IO qualified as GhcIO
+import System.IO (IO)
 import System.IO.Unsafe qualified as GhcUnsafe
 import Task (Task)
 import Task qualified
@@ -51,31 +51,31 @@ import ToText (toText)
 
 
 -- | Performs a GET request without JSON decoding, returning raw Bytes.
--- Unlike 'Http.Client.get', this does NOT throw on non-2xx status codes because it uses
+-- Unlike 'NeoHttpClient.get', this does NOT throw on non-2xx status codes because it uses
 -- setRequestIgnoreStatus to disable http-conduit's default status-code exception behavior.
 -- Use this when you need to inspect status codes before decoding (e.g., for 401/429 handling).
 --
--- WARNING: Does NOT enforce HTTPS. For external APIs, use 'Http.Client.getSecure' instead.
+-- WARNING: Does NOT enforce HTTPS. For external APIs, use 'NeoHttpClient.getSecure' instead.
 -- This function exists for trusted internal callers (e.g., localhost OAuth2 discovery).
 getRaw ::
-  Http.Request ->
-  Task Http.Error (Http.Response Bytes)
-getRaw options = sendRaw Http.Get options Bytes.empty
+  NeoHttpClient.Request ->
+  Task NeoHttpClient.Error (NeoHttpClient.Response Bytes)
+getRaw options = sendRaw NeoHttpClient.Get options Bytes.empty
 
 
 -- | Performs a byte-level request with any 'Method' without enforcing HTTPS.
--- The plain-HTTP twin of 'Http.Client.sendSecure': same non-throwing status
+-- The plain-HTTP twin of 'NeoHttpClient.sendSecure': same non-throwing status
 -- handling, same response-size limit, same redirect/proxy defaults.
 --
 -- WARNING: Does NOT enforce HTTPS. Only for trusted loopback endpoints
 -- (local object-store fixtures, OAuth2 discovery per ADR-0018).
 sendRaw ::
   Method ->
-  Http.Request ->
+  NeoHttpClient.Request ->
   Bytes ->
-  Task Http.Error (Http.Response Bytes)
+  Task NeoHttpClient.Error (NeoHttpClient.Response Bytes)
 sendRaw method options body = do
-  let verb = Http.methodName method
+  let verb = NeoHttpClient.methodName method
   Log.debug [fmt|HTTP #{verb} (raw/internal)|] |> Task.ignoreError
   result <- sendRawInternal method options body
   case result of
@@ -84,15 +84,15 @@ sendRaw method options body = do
 
 
 -- | Performs a form-urlencoded POST and returns the response without decoding it.
--- The status-preserving twin of 'Http.Client.postForm': it sends the same
+-- The status-preserving twin of 'NeoHttpClient.postForm': it sends the same
 -- method, @Content-Type@ and field encoding through the same process-wide
 -- connection manager. TLS verification and environment-proxy handling are
--- therefore those of 'Http.Client.postForm', not those of 'sendRaw'.
+-- therefore those of 'NeoHttpClient.postForm', not those of 'sendRaw'.
 -- It honors the request headers, the response timeout and 'maxRedirects'.
 --
--- Unlike 'Http.Client.postForm', this never throws on a non-2xx status and never
+-- Unlike 'NeoHttpClient.postForm', this never throws on a non-2xx status and never
 -- parses the body, so a caller can classify the status first. It sends no
--- @Accept@ header of its own; add one with 'Http.Client.addHeader'. The body is
+-- @Accept@ header of its own; add one with 'NeoHttpClient.addHeader'. The body is
 -- bounded by 'maxResponseBytes' like every other byte-level request. Transport
 -- failures are sanitized: the error never carries the form fields, the request
 -- headers, or the URL path and query.
@@ -100,24 +100,24 @@ sendRaw method options body = do
 -- WARNING: Does NOT enforce HTTPS. The caller must validate the endpoint first.
 --
 -- @
--- let request = Http.request |> Http.withUrl tokenEndpoint
+-- let request = NeoHttpClient.request |> NeoHttpClient.withUrl tokenEndpoint
 -- response <- HttpInternal.postFormRaw request [("grant_type", "refresh_token")]
 -- if response.statusCode == 200
 --   then decodeTokens response.body
 --   else decodeProviderError response.statusCode response.body
 -- @
 postFormRaw ::
-  Http.Request ->
+  NeoHttpClient.Request ->
   Array (Text, Text) ->
-  Task Http.Error (Http.Response Bytes)
+  Task NeoHttpClient.Error (NeoHttpClient.Response Bytes)
 postFormRaw options formParams = do
   Log.debug "HTTP POST (form, raw/internal)" |> Task.ignoreError
-  manager <- HttpTls.getGlobalManager |> Task.fromIO
+  manager <- HttpTLS.getGlobalManager |> Task.fromIO
   let buildRequest baseReq =
         baseReq
           |> applyFormBody formParams
           |> applyRequestOptions options
-  result <- sendBounded manager Http.Post options buildRequest
+  result <- sendBounded manager NeoHttpClient.Post options buildRequest
   case result of
     Err error -> Task.throw error
     Ok response -> Task.yield response
@@ -127,16 +127,16 @@ postFormRaw options formParams = do
 -- | Isolate direct byte requests from the library global proxy-aware manager.
 rawManager :: HttpClient.Manager
 rawManager = GhcUnsafe.unsafePerformIO do
-  HttpClient.newManager (HttpClient.managerSetProxy HttpClient.noProxy HttpTls.tlsManagerSettings)
+  HttpClient.newManager (HttpClient.managerSetProxy HttpClient.noProxy HttpTLS.tlsManagerSettings)
 
 
 -- | Send a raw body through the proxy-free manager.
-sendRawInternal :: Method -> Http.Request -> Bytes -> Task Http.Error (Result Http.Error (Http.Response Bytes))
+sendRawInternal :: Method -> NeoHttpClient.Request -> Bytes -> Task NeoHttpClient.Error (Result NeoHttpClient.Error (NeoHttpClient.Response Bytes))
 sendRawInternal method options body = do
   let buildRequest baseReq =
         baseReq
           |> applyRequestOptions options
-          |> Http.applyMethodAndBody method body
+          |> NeoHttpClient.applyMethodAndBody method body
   sendBounded rawManager method options buildRequest
 
 
@@ -144,9 +144,9 @@ sendRawInternal method options body = do
 sendBounded ::
   HttpClient.Manager ->
   Method ->
-  Http.Request ->
+  NeoHttpClient.Request ->
   (HttpClient.Request -> HttpClient.Request) ->
-  Task Http.Error (Result Http.Error (Http.Response Bytes))
+  Task NeoHttpClient.Error (Result NeoHttpClient.Error (NeoHttpClient.Response Bytes))
 sendBounded manager method options buildRequest = Task.withCancellationDeferred \restore -> do
   baseReq <-
     parseRequestUrl options
@@ -168,8 +168,8 @@ sendBounded manager method options buildRequest = Task.withCancellationDeferred 
 
 
 -- | Set the POST method, the form @Content-Type@ and the url-encoded fields.
--- Mirrors the private encoding of 'Http.Client.postForm'. Kept private here to
--- avoid widening the public Http.Client API for plumbing.
+-- Mirrors the private encoding of 'NeoHttpClient.postForm'. Kept private here to
+-- avoid widening the public NeoHttpClient.Client API for plumbing.
 applyFormBody :: Array (Text, Text) -> HttpClient.Request -> HttpClient.Request
 applyFormBody formParams baseReq = do
   let formData =
@@ -185,35 +185,35 @@ applyFormBody formParams baseReq = do
 -- | HEAD bypasses advertised length; delivered chunks still obey the byte cap.
 readLimitedResponse ::
   Method ->
-  Http.Request ->
+  NeoHttpClient.Request ->
   HttpClient.Response HttpClient.BodyReader ->
-  GhcIO.IO (Result Http.Error (Http.Response Bytes))
+  IO (Result NeoHttpClient.Error (NeoHttpClient.Response Bytes))
 readLimitedResponse method options response = do
   let declaredLimit = case method of
-        Http.Head -> Nothing
-        _ -> Http.checkContentLengthHeaderLimit options.maxResponseBytes (HttpClient.responseHeaders response)
+        NeoHttpClient.Head -> Nothing
+        _ -> NeoHttpClient.checkContentLengthHeaderLimit options.maxResponseBytes (HttpClient.responseHeaders response)
   case declaredLimit of
-    Just maxBytes -> pure (Err (Http.ResponseTooLarge maxBytes))
+    Just maxBytes -> pure (Err (NeoHttpClient.ResponseTooLarge maxBytes))
     Nothing -> do
       bodyResult <- readBodyChunks options.maxResponseBytes (HttpClient.responseBody response) 0 []
       pure (bodyResult |> fmap (\body -> extractResponseBytes (response {HttpClient.responseBody = body})))
 
 
--- Kept private here to avoid widening the public Http.Client API for plumbing.
-readBodyChunks :: Maybe Int -> HttpClient.BodyReader -> Int -> [ByteString] -> GhcIO.IO (Result Http.Error ByteString)
+-- Kept private here to avoid widening the public NeoHttpClient.Client API for plumbing.
+readBodyChunks :: Maybe Int -> HttpClient.BodyReader -> Int -> [ByteString] -> IO (Result NeoHttpClient.Error ByteString)
 readBodyChunks limit reader received chunks = do
   chunk <- HttpClient.brRead reader
-  if GhcBS.null chunk
-    then pure (Ok (GhcBS.concat (LinkedList.reverse chunks)))
+  if GhcByteString.null chunk
+    then pure (Ok (GhcByteString.concat (LinkedList.reverse chunks)))
     else do
-      let chunkBytes = GhcBS.length chunk
+      let chunkBytes = GhcByteString.length chunk
       case limit of
-        Just maxBytes | chunkBytes > maxBytes - received -> pure (Err (Http.ResponseTooLarge maxBytes))
+        Just maxBytes | chunkBytes > maxBytes - received -> pure (Err (NeoHttpClient.ResponseTooLarge maxBytes))
         _ -> readBodyChunks limit reader (received + chunkBytes) (chunk : chunks)
 
 
 -- | Parse the URL from request options into an http-client Request.
-parseRequestUrl :: Http.Request -> GhcIO.IO HttpClient.Request
+parseRequestUrl :: NeoHttpClient.Request -> IO HttpClient.Request
 parseRequestUrl options = do
   let url = options.url |> Maybe.withDefault (panic "url is required")
   Text.toLinkedList url |> HttpSimple.parseRequest
@@ -221,7 +221,7 @@ parseRequestUrl options = do
 
 -- | Apply common request options: headers, timeout, redirect limit, and proxy settings.
 -- SECURITY: Proxies disabled to prevent SSRF via HTTP_PROXY/HTTPS_PROXY env vars
-applyRequestOptions :: Http.Request -> HttpClient.Request -> HttpClient.Request
+applyRequestOptions :: NeoHttpClient.Request -> HttpClient.Request -> HttpClient.Request
 applyRequestOptions options baseReq = do
   let withHeaders =
         options.headers
@@ -244,9 +244,9 @@ applyRequestOptions options baseReq = do
 
 
 -- | Extract Response with Bytes body from http-client Response
-extractResponseBytes :: HttpSimple.Response ByteString -> Http.Response Bytes
+extractResponseBytes :: HttpSimple.Response ByteString -> NeoHttpClient.Response Bytes
 extractResponseBytes httpResponse =
-  Http.Response
+  NeoHttpClient.Response
     { statusCode = HttpSimple.getResponseStatusCode httpResponse,
       headers = extractHeaders httpResponse,
       body = Bytes.fromLegacy (HttpSimple.getResponseBody httpResponse)
@@ -259,7 +259,7 @@ extractHeaders httpResponse =
   HttpSimple.getResponseHeaders httpResponse
     |> fmap
       ( \(name, value) ->
-          ( name |> CI.original |> Bytes.fromLegacy |> Text.fromBytes,
+          ( name |> CaseInsensitive.original |> Bytes.fromLegacy |> Text.fromBytes,
             value |> Bytes.fromLegacy |> Text.fromBytes
           )
       )
@@ -268,7 +268,7 @@ extractHeaders httpResponse =
 
 -- | Convert HttpException to a sanitized error message for internal callers.
 -- SECURITY: Does not include URL path/query in error messages to prevent credential leakage.
-sanitizeInternalHttpError :: HttpClient.HttpException -> Http.Error
+sanitizeInternalHttpError :: HttpClient.HttpException -> NeoHttpClient.Error
 sanitizeInternalHttpError exception = do
   let msg = case exception of
         HttpClient.HttpExceptionRequest req content -> do
@@ -286,7 +286,7 @@ sanitizeInternalHttpError exception = do
                   let host = toText (show (HttpClient.host req))
                   scheme |> Text.append host
           [fmt|Invalid URL: #{truncated}|]
-  Http.Error msg
+  NeoHttpClient.Error msg
 
 
 -- | Categorize HTTP exception content without revealing sensitive details

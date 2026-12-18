@@ -8,12 +8,12 @@ module Service.Query.Endpoint (
 import Array qualified
 import Auth.Claims (UserClaims)
 import Basics
-import Erasable.Internal qualified as Erasable
+import Erasable.Internal qualified as ErasableInternal
 import Json qualified
 import Maybe (Maybe (..))
 import Result (Result (..))
 import Service.AccessControl (QueryEndpointError)
-import Service.AccessControl qualified as Auth
+import Service.AccessControl qualified as AccessControl
 import Service.Query.Core (Query (..))
 import Service.Query.Pagination (QueryPageRequest (..), QueryPageResponse (..))
 import Service.QueryObjectStore.Core (Error (..), QueryObjectStore (..))
@@ -59,12 +59,12 @@ createQueryEndpoint queryStore userClaims maybeExpr pageRequest = do
 
 rejectProtectedJson :: Json.Value -> Task QueryEndpointError Json.Value
 rejectProtectedJson value =
-  case Erasable.references value of
-    Err _ -> Task.throw (Auth.StorageError "Malformed erasable response")
+  case ErasableInternal.references value of
+    Err _ -> Task.throw (AccessControl.StorageError "Malformed erasable response")
     Ok refs ->
       if Array.isEmpty refs
         then Task.yield value
-        else Task.throw (Auth.StorageError "Protected response resolver is unavailable")
+        else Task.throw (AccessControl.StorageError "Protected response resolver is unavailable")
 
 
 createQueryEndpointWithProtection ::
@@ -79,7 +79,7 @@ createQueryEndpointWithProtection ::
 createQueryEndpointWithProtection renderProtected queryStore userClaims maybeExpr pageRequest = do
   -- Phase 1: Pre-fetch authorization
   case canAccessImpl @query userClaims of
-    Just authErr -> Task.throw (Auth.AuthorizationError authErr)
+    Just authErr -> Task.throw (AccessControl.AuthorizationError authErr)
     Nothing -> do
       -- Fetch all query instances
       allQueries <-
@@ -123,7 +123,7 @@ createQueryEndpointWithProtection renderProtected queryStore userClaims maybeExp
 -- | Create a single-object handler for a query type.
 --
 -- Query-level access is checked before the UUID lookup. Missing and row-denied
--- objects return the same 'Auth.QueryNotFound' error. Protected JSON is rejected
+-- objects return the same 'AccessControl.QueryNotFound' error. Protected JSON is rejected
 -- unless the caller uses 'createQueryByIdEndpointWithProtection'.
 createQueryByIdEndpoint ::
   forall query.
@@ -152,14 +152,14 @@ createQueryByIdEndpointWithProtection ::
   Task QueryEndpointError Text
 createQueryByIdEndpointWithProtection renderProtected queryStore userClaims queryId = do
   case canAccessImpl @query userClaims of
-    Just authErr -> Task.throw (Auth.AuthorizationError authErr)
+    Just authErr -> Task.throw (AccessControl.AuthorizationError authErr)
     Nothing -> do
       maybeQuery <- queryStore.get queryId |> Task.mapError storeErrorToEndpointError
       case maybeQuery of
-        Nothing -> Task.throw Auth.QueryNotFound
+        Nothing -> Task.throw AccessControl.QueryNotFound
         Just query ->
           case canViewImpl @query userClaims query of
-            Just _ -> Task.throw Auth.QueryNotFound
+            Just _ -> Task.throw AccessControl.QueryNotFound
             Nothing -> do
               responseJson <- Json.toJSON query |> renderProtected
               Task.yield (Json.encodeText responseJson)
@@ -168,5 +168,5 @@ createQueryByIdEndpointWithProtection renderProtected queryStore userClaims quer
 -- | Convert QueryObjectStore Error to QueryEndpointError.
 storeErrorToEndpointError :: Error -> QueryEndpointError
 storeErrorToEndpointError err = case err of
-  Service.QueryObjectStore.Core.StorageError msg -> Auth.StorageError msg
-  SerializationError msg -> Auth.StorageError msg
+  Service.QueryObjectStore.Core.StorageError msg -> AccessControl.StorageError msg
+  SerializationError msg -> AccessControl.StorageError msg

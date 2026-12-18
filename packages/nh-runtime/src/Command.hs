@@ -20,10 +20,13 @@ import Array (Array)
 import Array qualified
 import Basics
 import Char (Char)
+import Control.Applicative (Applicative)
 import Control.Applicative qualified as Applicative
-import Data.Aeson qualified as Json
+import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as GhcAesonKey
-import Data.Either qualified as GHC
+import Data.Either (Either)
+import Data.Either qualified as GhcEither
+import Data.Functor (Functor)
 import Data.Functor qualified as Functor
 import Data.Version (Version)
 import Default (Default (..), defaultValue)
@@ -39,7 +42,7 @@ import Text.Colour qualified as GhcColour
 import Path (Path)
 import Result (Result (..))
 import Schema (FieldSchema (..), Schema (..))
-import System.Environment qualified as GhcEnv
+import System.Environment qualified as GhcEnvironment
 import Task (Task)
 import Task qualified
 import Text (Text, fromLinkedList, toLinkedList)
@@ -49,7 +52,7 @@ import Unknown qualified
 
 
 newtype OptionsParser value = OptionsParser (OptEnvConf.Parser value)
-  deriving (Functor.Functor, Applicative.Applicative)
+  deriving (Functor, Applicative)
 
 
 map :: (a -> b) -> OptionsParser a -> OptionsParser b
@@ -78,14 +81,14 @@ newtype Error = Error Text
 parseHandler :: CommandOptions event -> Task _ event
 parseHandler options = do
   let (OptionsParser parser) = options.decoder
-  rawArgs <- Task.fromIO GhcEnv.getArgs
-  rawEnv <- Task.fromIO GhcEnv.getEnvironment
+  rawArgs <- Task.fromIO GhcEnvironment.getArgs
+  rawEnv <- Task.fromIO GhcEnvironment.getEnvironment
   let args = Args.parseArgs rawArgs
   let envMap = EnvMap.parse rawEnv
   parseResult <- Task.fromIO (OptEnvConf.runParserOn Nothing parser args envMap Nothing)
   case parseResult of
-    GHC.Right result -> Task.yield result
-    GHC.Left errs -> do
+    GhcEither.Right result -> Task.yield result
+    GhcEither.Left errs -> do
         let errorChunks = GhcOptError.renderErrors errs
         let errorText = GhcColour.renderChunksText GhcColour.WithoutColours errorChunks
         Task.throw (Error [fmt|Failed to parse CLI arguments:\n#{errorText}|])
@@ -201,16 +204,16 @@ json ::
   ( Default value,
     ToText value,
     Eq value,
-    Json.FromJSON value
+    Aeson.FromJSON value
   ) =>
   JsonConfig value ->
   OptionsParser value
 json config = do
   let parseFunction textToParse = do
-        let either = Json.eitherDecodeStrict (Text.convert textToParse)
+        let either = Aeson.eitherDecodeStrict (Text.convert textToParse)
         case either of
-          GHC.Left err -> Err (Text.fromLinkedList err)
-          GHC.Right val -> Ok val
+          GhcEither.Left err -> Err (Text.fromLinkedList err)
+          GhcEither.Right val -> Ok val
   parseWith (parseFunction) config
 
 
@@ -277,9 +280,9 @@ parseWith parseFunc config = do
   OptionsParser finalParser
 
 
-resultToEither :: Result Text value -> GHC.Either (LinkedList Char) value
-resultToEither (Ok val) = GHC.Right val
-resultToEither (Err err) = GHC.Left (Text.toLinkedList err)
+resultToEither :: Result Text value -> Either (LinkedList Char) value
+resultToEither (Ok val) = GhcEither.Right val
+resultToEither (Err err) = GhcEither.Left (Text.toLinkedList err)
 
 
 commands :: Array (CommandOptions value) -> OptionsParser value
@@ -300,7 +303,7 @@ commands commandConfigs = do
 -- | Generate a parser from a Schema that produces a JSON Value.
 -- This allows schema-driven CLI argument parsing where each field
 -- in the schema becomes a CLI option.
-fromSchema :: Schema -> OptionsParser Json.Value
+fromSchema :: Schema -> OptionsParser Aeson.Value
 fromSchema schema =
   case schema of
     SObject fields -> do
@@ -316,40 +319,40 @@ fromSchema schema =
       map
         ( \pairs -> do
             let jsonPairs = Functor.fmap (\(k, v) -> (GhcAesonKey.fromText k, v)) pairs
-            Json.object jsonPairs
+            Aeson.object jsonPairs
         )
         combined
     SText ->
-      map Json.String (OptionsParser (OptEnvConf.setting [OptEnvConf.reader OptEnvConf.str, OptEnvConf.argument]))
+      map Aeson.String (OptionsParser (OptEnvConf.setting [OptEnvConf.reader OptEnvConf.str, OptEnvConf.argument]))
     SInt ->
-      map (\n -> Json.toJSON (n :: Int)) (OptionsParser (OptEnvConf.setting [OptEnvConf.reader OptEnvConf.auto, OptEnvConf.argument]))
+      map (\n -> Aeson.toJSON (n :: Int)) (OptionsParser (OptEnvConf.setting [OptEnvConf.reader OptEnvConf.auto, OptEnvConf.argument]))
     SNumber ->
-      map (\n -> Json.toJSON (n :: Float)) (OptionsParser (OptEnvConf.setting [OptEnvConf.reader OptEnvConf.auto, OptEnvConf.argument]))
+      map (\n -> Aeson.toJSON (n :: Float)) (OptionsParser (OptEnvConf.setting [OptEnvConf.reader OptEnvConf.auto, OptEnvConf.argument]))
     SBool ->
-      map Json.Bool (OptionsParser (OptEnvConf.setting [OptEnvConf.reader OptEnvConf.auto, OptEnvConf.argument]) :: OptionsParser Bool)
+      map Aeson.Bool (OptionsParser (OptEnvConf.setting [OptEnvConf.reader OptEnvConf.auto, OptEnvConf.argument]) :: OptionsParser Bool)
     _ ->
-      map Json.String (OptionsParser (OptEnvConf.setting [OptEnvConf.reader OptEnvConf.str, OptEnvConf.argument]))
+      map Aeson.String (OptionsParser (OptEnvConf.setting [OptEnvConf.reader OptEnvConf.str, OptEnvConf.argument]))
 
 
 -- | Generate a parser for a single field producing a (fieldName, value) pair.
 -- The field name is converted to kebab-case for the CLI long option.
-fromFieldSchema :: FieldSchema -> OptionsParser (Text, Json.Value)
+fromFieldSchema :: FieldSchema -> OptionsParser (Text, Aeson.Value)
 fromFieldSchema field = do
   let kebabName = field.fieldName |> Text.toKebabCase |> Text.toLinkedList
   let helpText = field.fieldDescription |> Text.toLinkedList
   case field.fieldSchema of
     SText -> do
       let parser = OptEnvConf.setting [OptEnvConf.long kebabName, OptEnvConf.help helpText, OptEnvConf.option, OptEnvConf.reader OptEnvConf.str]
-      map (\val -> (field.fieldName, Json.String val)) (OptionsParser parser)
+      map (\val -> (field.fieldName, Aeson.String val)) (OptionsParser parser)
     SInt -> do
       let parser = OptEnvConf.setting [OptEnvConf.long kebabName, OptEnvConf.help helpText, OptEnvConf.option, OptEnvConf.reader OptEnvConf.auto] :: OptEnvConf.Parser Int
-      map (\n -> (field.fieldName, Json.toJSON n)) (OptionsParser parser)
+      map (\n -> (field.fieldName, Aeson.toJSON n)) (OptionsParser parser)
     SNumber -> do
       let parser = OptEnvConf.setting [OptEnvConf.long kebabName, OptEnvConf.help helpText, OptEnvConf.option, OptEnvConf.reader OptEnvConf.auto] :: OptEnvConf.Parser Float
-      map (\n -> (field.fieldName, Json.toJSON n)) (OptionsParser parser)
+      map (\n -> (field.fieldName, Aeson.toJSON n)) (OptionsParser parser)
     SBool -> do
       let parser = OptEnvConf.setting [OptEnvConf.long kebabName, OptEnvConf.help helpText, OptEnvConf.switch True, OptEnvConf.value False]
-      map (\b -> (field.fieldName, Json.Bool b)) (OptionsParser parser)
+      map (\b -> (field.fieldName, Aeson.Bool b)) (OptionsParser parser)
     SOptional innerSchema -> do
       let innerField = FieldSchema {fieldName = field.fieldName, fieldSchema = innerSchema, fieldRequired = False, fieldDescription = field.fieldDescription}
       let (OptionsParser innerParser) = fromFieldSchema innerField
@@ -358,7 +361,7 @@ fromFieldSchema field = do
         ( \result ->
             case result of
               Just (_, val) -> (field.fieldName, val)
-              Nothing -> (field.fieldName, Json.Null)
+              Nothing -> (field.fieldName, Aeson.Null)
         )
         (OptionsParser optionalParser)
     SEnum variants -> do
@@ -369,21 +372,21 @@ fromFieldSchema field = do
             OptEnvConf.checkMapEither
               ( \val ->
                   case Array.find (\v -> v == val) variants of
-                    Just _ -> GHC.Right val
-                    Nothing -> GHC.Left (Text.toLinkedList [fmt|Invalid value: expected one of #{variantList}|])
+                    Just _ -> GhcEither.Right val
+                    Nothing -> GhcEither.Left (Text.toLinkedList [fmt|Invalid value: expected one of #{variantList}|])
               )
               parser
-      map (\val -> (field.fieldName, Json.String val)) (OptionsParser checkedParser)
+      map (\val -> (field.fieldName, Aeson.String val)) (OptionsParser checkedParser)
     SArray innerSchema -> do
       let innerField = FieldSchema {fieldName = field.fieldName, fieldSchema = innerSchema, fieldRequired = field.fieldRequired, fieldDescription = field.fieldDescription}
       let (OptionsParser innerParser) = fromFieldSchema innerField
       let manyParser = map (\pairs -> pairs |> Mappable.fmap (\(_, v) -> v)) (OptionsParser (Applicative.many innerParser))
       map
         ( \vals ->
-            (field.fieldName, Json.toJSON vals)
+            (field.fieldName, Aeson.toJSON vals)
         )
         manyParser
     _ -> do
       -- Fallback: parse as JSON string for complex types
       let parser = OptEnvConf.setting [OptEnvConf.long kebabName, OptEnvConf.help helpText, OptEnvConf.option, OptEnvConf.reader OptEnvConf.str] :: OptEnvConf.Parser Text
-      map (\val -> (field.fieldName, Json.String val)) (OptionsParser parser)
+      map (\val -> (field.fieldName, Aeson.String val)) (OptionsParser parser)

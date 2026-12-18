@@ -3,7 +3,7 @@ module Service.Transport.Web.HealthCheckSpec where
 import Core
 import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as GhcKeyMap
-import Data.ByteString.Lazy qualified as GhcLBS
+import Data.ByteString.Lazy qualified as ByteStringLazy
 import Prelude (Either (..), String)
 import Array qualified
 import Service.Transport.Web (HealthCheckConfig (..), IntegrationStatus (..), WebTransport (..), buildHealthResponse, isHealthCheckPath, server)
@@ -70,7 +70,7 @@ spec = do
 
     describe "security" do
       it "health response body does not contain version info" \_ -> do
-        let bodyText = GhcLBS.toStrict (buildHealthResponse server)
+        let bodyText = ByteStringLazy.toStrict (buildHealthResponse server)
         bodyText |> shouldBe "{\"status\":\"ok\"}"
 
       it "health response body is minimal for server with no integration status" \_ -> do
@@ -112,7 +112,7 @@ spec = do
                   _ -> fail "Expected string 'mode' inside integrations"
                 case GhcKeyMap.lookup "fakes" inner of
                   Just (Aeson.Array arr) ->
-                    Aeson.encode (Aeson.Array arr) |> GhcLBS.toStrict |> shouldBe "[\"Sendgrid\",\"Stripe\"]"
+                    Aeson.encode (Aeson.Array arr) |> ByteStringLazy.toStrict |> shouldBe "[\"Sendgrid\",\"Stripe\"]"
                   _ -> fail "Expected array 'fakes'"
               Just _ -> fail "Expected integrations to be an object"
           Right _ -> fail "Expected JSON object"
@@ -133,7 +133,7 @@ spec = do
                   _ -> fail "Expected string 'mode'"
                 case GhcKeyMap.lookup "fakes" inner of
                   Just (Aeson.Array arr) ->
-                    Aeson.encode (Aeson.Array arr) |> GhcLBS.toStrict |> shouldBe "[\"Sendgrid\"]"
+                    Aeson.encode (Aeson.Array arr) |> ByteStringLazy.toStrict |> shouldBe "[\"Sendgrid\"]"
                   _ -> fail "Expected array 'fakes'"
               Just _ -> fail "Expected integrations to be an object"
           Right _ -> fail "Expected JSON object"
@@ -151,7 +151,7 @@ spec = do
               Just (Aeson.Object inner) ->
                 case GhcKeyMap.lookup "fakes" inner of
                   Just (Aeson.Array arr) ->
-                    Aeson.encode (Aeson.Array arr) |> GhcLBS.toStrict |> shouldBe "[]"
+                    Aeson.encode (Aeson.Array arr) |> ByteStringLazy.toStrict |> shouldBe "[]"
                   _ -> fail "Expected array 'fakes'"
               Just _ -> fail "Expected integrations to be an object"
           Right _ -> fail "Expected JSON object"
@@ -168,7 +168,7 @@ spec = do
               Just (Aeson.Object inner) ->
                 case GhcKeyMap.lookup "fakes" inner of
                   Just (Aeson.Array arr) ->
-                    Aeson.encode (Aeson.Array arr) |> GhcLBS.toStrict |> shouldBe "[\"Bad\\\"Name\"]"
+                    Aeson.encode (Aeson.Array arr) |> ByteStringLazy.toStrict |> shouldBe "[\"Bad\\\"Name\"]"
                   _ -> fail "Expected array 'fakes'"
               Just _ -> fail "Expected integrations to be an object"
           Right _ -> fail "Expected JSON object"

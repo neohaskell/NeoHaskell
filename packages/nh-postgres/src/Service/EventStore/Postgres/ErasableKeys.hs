@@ -15,7 +15,7 @@ module Service.EventStore.Postgres.ErasableKeys (
 
 import Basics
 import Bytes qualified
-import Data.ByteString qualified as ByteString
+import Data.ByteString (ByteString)
 import Data.Functor.Contravariant ((>$<))
 import Data.Semigroup ((<>))
 import Default (Default (..))
@@ -24,6 +24,7 @@ import Erasable.Cipher qualified as Cipher
 import Erasable.Internal (KeyState (..))
 import Hasql.Decoders qualified as Decoders
 import Hasql.Encoders qualified as Encoders
+import Hasql.Session (Session)
 import Hasql.Session qualified as Session
 import Hasql.Statement (Statement (..))
 import Maybe (Maybe (..))
@@ -34,7 +35,7 @@ import Service.EventStore.Core (ErasureTarget (..))
 import Text (Text)
 
 
-createTable :: Session.Session ()
+createTable :: Session ()
 createTable =
   do
     Session.sql
@@ -44,9 +45,9 @@ createTable =
     Session.sql "ALTER TABLE erasable_keys ADD COLUMN IF NOT EXISTS owner_stream TEXT NOT NULL DEFAULT ''"
 
 
-insertKey :: Text -> Key -> Session.Session ()
+insertKey :: Text -> Key -> Session ()
 insertKey reference key = do
-  let statement :: Statement (Text, ByteString.ByteString) () =
+  let statement :: Statement (Text, ByteString) () =
         Statement
           "INSERT INTO erasable_keys (reference, key_bytes) VALUES ($1, $2)"
           (((\(ref, _) -> ref) >$< Encoders.param (Encoders.nonNullable Encoders.text))
@@ -56,7 +57,7 @@ insertKey reference key = do
   Session.statement (reference, Cipher.keyToBytes key |> Bytes.unwrap) statement
 
 
-readKey :: Text -> Session.Session (Result Text KeyState)
+readKey :: Text -> Session (Result Text KeyState)
 readKey reference = do
   state <- readKeyBytes reference
   case state of
@@ -68,9 +69,9 @@ readKey reference = do
         Ok key -> pure (Ok (Active key))
 
 
-readKeyBytes :: Text -> Session.Session (Maybe (Maybe ByteString.ByteString))
+readKeyBytes :: Text -> Session (Maybe (Maybe ByteString))
 readKeyBytes reference = do
-  let statement :: Statement Text (Maybe (Maybe ByteString.ByteString)) =
+  let statement :: Statement Text (Maybe (Maybe ByteString)) =
         Statement
           "SELECT key_bytes FROM erasable_keys WHERE reference = $1"
           (Encoders.param (Encoders.nonNullable Encoders.text))
@@ -79,7 +80,7 @@ readKeyBytes reference = do
   Session.statement reference statement
 
 
-eraseKey :: Text -> Session.Session (Result Text KeyState)
+eraseKey :: Text -> Session (Result Text KeyState)
 eraseKey reference = do
   let statement :: Statement Text () =
         Statement
@@ -99,7 +100,7 @@ instance Default ScopedErasure where
   def = UnknownReference
 
 
-eraseScoped :: Text -> ErasureTarget -> Session.Session ScopedErasure
+eraseScoped :: Text -> ErasureTarget -> Session ScopedErasure
 eraseScoped applicationScope target = do
   erased <- updateScoped applicationScope target
   case erased of
@@ -118,7 +119,7 @@ eraseScoped applicationScope target = do
               Just _ -> pure CorruptKey
 
 
-updateScoped :: Text -> ErasureTarget -> Session.Session (Maybe Text)
+updateScoped :: Text -> ErasureTarget -> Session (Maybe Text)
 updateScoped applicationScope target = do
   let statement :: Statement (Text, Text, Text, Text) (Maybe Text) =
         Statement
@@ -139,7 +140,7 @@ updateScoped applicationScope target = do
     statement
 
 
-readScoped :: Text -> Session.Session (Maybe (Text, Text, Text, Maybe ByteString.ByteString))
+readScoped :: Text -> Session (Maybe (Text, Text, Text, Maybe ByteString))
 readScoped reference = do
   let row = do
         applicationScope <- Decoders.column (Decoders.nonNullable Decoders.text)
@@ -147,7 +148,7 @@ readScoped reference = do
         stream <- Decoders.column (Decoders.nonNullable Decoders.text)
         key <- Decoders.column (Decoders.nullable Decoders.bytea)
         pure (applicationScope, entity, stream, key)
-  let statement :: Statement Text (Maybe (Text, Text, Text, Maybe ByteString.ByteString)) =
+  let statement :: Statement Text (Maybe (Text, Text, Text, Maybe ByteString)) =
         Statement
           "SELECT application_scope, owner_entity, owner_stream, key_bytes FROM erasable_keys WHERE reference = $1"
           (Encoders.param (Encoders.nonNullable Encoders.text))
@@ -156,7 +157,7 @@ readScoped reference = do
   Session.statement reference statement
 
 
-referenceExists :: Text -> Session.Session Bool
+referenceExists :: Text -> Session Bool
 referenceExists reference = do
   let statement :: Statement Text Bool =
         Statement

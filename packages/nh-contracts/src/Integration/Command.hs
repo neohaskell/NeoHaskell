@@ -30,7 +30,7 @@ module Integration.Command (
 ) where
 
 import Basics
-import GHC.TypeLits qualified as GHC
+import GHC.TypeLits qualified as TypeLits
 import Integration qualified
 import Json qualified
 import Service.Command.Core (NameOf)
@@ -53,7 +53,7 @@ data Emit command = Emit
 
 
 instance
-  (Json.ToJSON command, GHC.KnownSymbol (NameOf command)) =>
+  (Json.ToJSON command, TypeLits.KnownSymbol (NameOf command)) =>
   Integration.ToAction (Emit command)
   where
   toAction config = Integration.action \_ctx -> do

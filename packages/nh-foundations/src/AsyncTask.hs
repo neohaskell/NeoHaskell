@@ -25,12 +25,13 @@ module AsyncTask (
 import Array (Array)
 import Array qualified
 import Basics
-import Control.Concurrent qualified as Ghc
+import Control.Concurrent qualified as GhcConcurrent
+import Control.Concurrent.Async (Async)
 import Control.Concurrent.Async qualified as GhcAsync
 import Control.Exception (SomeAsyncException)
 import Control.Exception qualified as GhcException
 import GHC.Conc qualified as GhcConc
-import GHC.IO qualified as GHC
+import IO (IO)
 import Maybe (Maybe (..))
 import Prelude qualified
 import Result (Result)
@@ -41,7 +42,7 @@ import Task (Task)
 import Task qualified
 
 
-newtype AsyncTask err result = AsyncTask (GhcAsync.Async (Result err result))
+newtype AsyncTask err result = AsyncTask (Async (Result err result))
 
 
 data Outcome err result
@@ -129,7 +130,7 @@ isWaitingForExceptionDelivery (AsyncTask child) = do
 -- child to finish cleanup. Use 'waitOutcome' to observe its eventual exit.
 requestThreadTermination :: AsyncTask err result -> Task otherErr Unit
 requestThreadTermination (AsyncTask child) =
-  Ghc.throwTo (GhcAsync.asyncThreadId child) GhcException.ThreadKilled
+  GhcConcurrent.throwTo (GhcAsync.asyncThreadId child) GhcException.ThreadKilled
     |> Task.fromIO
 
 
@@ -138,7 +139,7 @@ requestThreadTermination (AsyncTask child) =
 -- tests that check cleanup when a failure arrives from outside the task.
 injectRuntimeFailure :: Text -> AsyncTask err result -> Task otherErr Unit
 injectRuntimeFailure message (AsyncTask child) =
-  Ghc.throwTo (GhcAsync.asyncThreadId child) (GhcException.ErrorCall (Text.toLinkedList message))
+  GhcConcurrent.throwTo (GhcAsync.asyncThreadId child) (GhcException.ErrorCall (Text.toLinkedList message))
     |> Task.fromIO
 
 
@@ -181,7 +182,7 @@ cancel (AsyncTask self) =
 process :: forall err a b. (Show err) => Task err a -> (AsyncTask err a -> Task err b) -> Task err b
 process task processor =
   do
-    let internalProcessor :: GhcAsync.Async (Result err a) -> GHC.IO (Result err b)
+    let internalProcessor :: Async (Result err a) -> IO (Result err b)
         internalProcessor t = AsyncTask t |> processor |> Task.runResult
     internalProcessor
     |> GhcAsync.withAsync (Task.runResult task)
@@ -213,7 +214,7 @@ race leftTask rightTask = Task.fromIOResult do
 sleep :: Int -> Task _ Unit
 sleep milliseconds =
   (milliseconds * 1000)
-    |> Ghc.threadDelay
+    |> GhcConcurrent.threadDelay
     |> Task.fromIO
 
 

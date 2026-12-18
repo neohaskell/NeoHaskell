@@ -2,7 +2,7 @@ module Service.Entity.TH.PreservedFixture where
 
 import Core
 import Json qualified
-import Service.Entity.Core qualified as Entity
+import Service.Entity.Core qualified as EntityCore
 
 -- Custom behavior deliberately has no marker companion functions.
 data CustomEntity = CustomEntity {count :: Int}
@@ -32,7 +32,7 @@ instance Entity CustomEntity where
   initialStateImpl = CustomEntity {count = 11}
   updateImpl change entity = entity {count = entity.count + change.delta + 100}
 
-instance Entity.Event CustomEvent where
+instance EntityCore.Event CustomEvent where
   getEventEntityIdImpl change = change.customId
 
 deriveEntity ''CustomEntity ''CustomEvent
@@ -54,7 +54,7 @@ instance Entity ExistingEntity where
   initialStateImpl = ExistingEntity {count = 33}
   updateImpl change entity = ExistingEntity {count = entity.count + change.delta}
 
-instance Entity.Event ExistingEvent where
+instance EntityCore.Event ExistingEvent where
   getEventEntityIdImpl change = change.customId
 
 deriveEntity ''ExistingEntity ''ExistingEvent

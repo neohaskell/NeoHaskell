@@ -9,6 +9,7 @@ module Service.CommandResultReceipt.Internal (
 import Basics
 import AtomicVar (AtomicVar)
 import AtomicVar qualified
+import ConcurrentMap (ConcurrentMap)
 import ConcurrentMap qualified
 import IO qualified
 import Maybe (Maybe (..))
@@ -33,8 +34,8 @@ data ResultReceipt = ResultReceipt
   }
 
 
-receipts :: ConcurrentMap.ConcurrentMap Text ResultReceipt
-receipts = IO.dangerouslyRun (Task.runOrPanic (ConcurrentMap.new :: Task Text (ConcurrentMap.ConcurrentMap Text ResultReceipt)))
+receipts :: ConcurrentMap Text ResultReceipt
+receipts = IO.dangerouslyRun (Task.runOrPanic (ConcurrentMap.new :: Task Text (ConcurrentMap Text ResultReceipt)))
 {-# NOINLINE receipts #-}
 
 

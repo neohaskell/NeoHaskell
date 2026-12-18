@@ -10,7 +10,7 @@ module Integration.Erasable (
 ) where
 
 import Basics
-import GHC.TypeLits qualified as GHC
+import GHC.TypeLits qualified as TypeLits
 import Integration qualified
 import Json qualified
 import Maybe (Maybe (..))
@@ -28,7 +28,7 @@ data Erase command = Erase
 
 
 instance
-  (Json.ToJSON command, GHC.KnownSymbol (NameOf command)) =>
+  (Json.ToJSON command, TypeLits.KnownSymbol (NameOf command)) =>
   Integration.ToAction (Erase command)
   where
   toAction config = Integration.action \context -> do

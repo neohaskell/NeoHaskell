@@ -12,6 +12,7 @@ module Channel (
 import Basics
 import Control.Concurrent.Chan.Unagi qualified as Unagi
 import Control.Concurrent.STM qualified as STM
+import Control.Concurrent.STM.TBQueue (TBQueue)
 import Control.Concurrent.STM.TBQueue qualified as TBQueue
 import Maybe (Maybe (..))
 import Result (Result (..))
@@ -50,7 +51,7 @@ data Channel value
       }
   | -- | Bounded channel using STM TBQueue (backpressure when full)
     BoundedChannel
-      { tbQueue :: TBQueue.TBQueue value,
+      { tbQueue :: TBQueue value,
         capacity :: Int
       }
 

@@ -7,7 +7,7 @@ import Core
 import Data.Proxy (Proxy (..))
 import GHC.TypeLits (symbolVal)
 import Json qualified
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as Syntax
 import Service.AccessControl (AccessError)
 import Test
 import Text qualified
@@ -175,28 +175,28 @@ instance QueryOf UserEntity FreshQuery where
 
 
 $(do
-    is <- TH.reifyInstances ''Show [TH.ConT ''FreshQuery]
+    is <- Syntax.reifyInstances ''Show [Syntax.ConT ''FreshQuery]
     case is of
       [] -> [d| hasFreshQueryShow :: Bool; hasFreshQueryShow = False |]
       _ : _ -> [d| hasFreshQueryShow :: Bool; hasFreshQueryShow = True |])
 
 
 $(do
-    is <- TH.reifyInstances ''Generic [TH.ConT ''FreshQuery]
+    is <- Syntax.reifyInstances ''Generic [Syntax.ConT ''FreshQuery]
     case is of
       [] -> [d| hasFreshQueryGeneric :: Bool; hasFreshQueryGeneric = False |]
       _ : _ -> [d| hasFreshQueryGeneric :: Bool; hasFreshQueryGeneric = True |])
 
 
 $(do
-    is <- TH.reifyInstances ''Json.ToJSON [TH.ConT ''FreshQuery]
+    is <- Syntax.reifyInstances ''Json.ToJSON [Syntax.ConT ''FreshQuery]
     case is of
       [] -> [d| hasFreshQueryToJSON :: Bool; hasFreshQueryToJSON = False |]
       _ : _ -> [d| hasFreshQueryToJSON :: Bool; hasFreshQueryToJSON = True |])
 
 
 $(do
-    is <- TH.reifyInstances ''Json.FromJSON [TH.ConT ''FreshQuery]
+    is <- Syntax.reifyInstances ''Json.FromJSON [Syntax.ConT ''FreshQuery]
     case is of
       [] -> [d| hasFreshQueryFromJSON :: Bool; hasFreshQueryFromJSON = False |]
       _ : _ -> [d| hasFreshQueryFromJSON :: Bool; hasFreshQueryFromJSON = True |])
@@ -204,7 +204,7 @@ $(do
 
 -- ToSchema probe
 $(do
-    is <- TH.reifyInstances ''ToSchema [TH.ConT ''FreshQuery]
+    is <- Syntax.reifyInstances ''ToSchema [Syntax.ConT ''FreshQuery]
     case is of
       [] -> [d| hasFreshQueryToSchema :: Bool; hasFreshQueryToSchema = False |]
       _ : _ -> [d| hasFreshQueryToSchema :: Bool; hasFreshQueryToSchema = True |])
@@ -226,7 +226,7 @@ instance QueryOf UserEntity EmptyQuery where
 
 
 $(do
-    is <- TH.reifyInstances ''Json.ToJSON [TH.ConT ''EmptyQuery]
+    is <- Syntax.reifyInstances ''Json.ToJSON [Syntax.ConT ''EmptyQuery]
     case is of
       [] -> [d| hasEmptyQueryToJSON :: Bool; hasEmptyQueryToJSON = False |]
       _ : _ -> [d| hasEmptyQueryToJSON :: Bool; hasEmptyQueryToJSON = True |])

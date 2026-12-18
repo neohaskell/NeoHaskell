@@ -18,16 +18,16 @@ import Service.Application qualified as Application
 import Service.Auth (RequestContext)
 import Service.Command.Core (AccessError, Event (..), TransportsOf, UserClaims)
 import Service.CommandExecutor.TH (command)
-import Service.EntityFetcher.Core qualified as EntityFetcher
+import Service.EntityFetcher.Core qualified as EntityFetcherCore
 import Service.Event.EntityName (EntityName (..))
 import Service.Event.StreamId qualified as StreamId
 import Service.EventStore.InMemory qualified as InMemory
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.EventStore.Simple (SimpleEventStore (..))
 import Service.InboundIntegration.ConfiguredFixture (ConfiguredWorker, InboundWorkerSettings)
 import Service.Integration.Dispatcher qualified as Dispatcher
 import Service.Transport.Internal (InternalTransport)
-import Service.Transport.InternalSpec qualified as First
+import Service.Transport.InternalSpec qualified as InternalSpec
 import Path qualified
 import Maybe qualified
 import Task qualified
@@ -115,11 +115,11 @@ data WorkerConfig = WorkerConfig {firstId :: Uuid, secondId :: Uuid}
 data TwoEntityWorker = TwoEntityWorker
 
 
-workerImpl :: WorkerConfig -> Integration.TypedInbound '[ '(First.CreateInternalRecord, First.InternalEntity), '(CreateSecond, SecondEntity)]
+workerImpl :: WorkerConfig -> Integration.TypedInbound '[ '(InternalSpec.CreateInternalRecord, InternalSpec.InternalEntity), '(CreateSecond, SecondEntity)]
 workerImpl config =
   Integration.typedInbound Integration.TypedInboundConfig
     { Integration.run = \emit -> do
-        emit First.CreateInternalRecord {First.recordId = config.firstId}
+        emit InternalSpec.CreateInternalRecord {InternalSpec.recordId = config.firstId}
         emit CreateSecond {recordId = config.secondId}
     }
 
@@ -132,13 +132,13 @@ spec = do
   describe "Service.InboundIntegration.Typed" do
     it "keeps the single-command timer dispatching to its entity runtime" \_ -> do
       eventStore <- InMemory.new |> Task.mapError toText
-      let runner = Service.new |> Service.command @First.CreateInternalRecord |> Service.toServiceRunner
+      let runner = Service.new |> Service.command @InternalSpec.CreateInternalRecord |> Service.toServiceRunner
       (_, _, endpoints) <- runner.getEndpointsByTransport eventStore Map.empty
       recordId <- Uuid.generate
       emitted <- ConcurrentVar.new
       let timer = Timer.every Timer.Every
             { interval = Timer.seconds 60
-            , toCommand = \_ -> First.CreateInternalRecord {First.recordId = recordId}
+            , toCommand = \_ -> InternalSpec.CreateInternalRecord {InternalSpec.recordId = recordId}
             }
       worker <- AsyncTask.run
         (Integration.runInbound timer (\payload -> do
@@ -152,16 +152,16 @@ spec = do
       case outcome of
         AsyncTask.LeftWon _ -> Task.yield unit
         AsyncTask.RightWon _ -> fail "Timer did not emit its first command"
-      fetcher <- EntityFetcher.new (eventStore |> EventStore.castEventStore @First.InternalEvent) (initialStateImpl @First.InternalEntity) (updateImpl @First.InternalEntity)
+      fetcher <- EntityFetcherCore.new (eventStore |> EventStoreCore.castEventStore @InternalSpec.InternalEvent) (initialStateImpl @InternalSpec.InternalEntity) (updateImpl @InternalSpec.InternalEntity)
         |> Task.mapError toText
       result <- fetcher.fetch (EntityName "InternalEntity") (StreamId.toStreamId recordId) |> Task.mapError toText
       case result of
-        EntityFetcher.EntityNotFound -> fail "Timer command did not reach its entity runtime"
-        EntityFetcher.EntityFound fetched -> fetched.state.wasCreated |> shouldBe True
+        EntityFetcherCore.EntityNotFound -> fail "Timer command did not reach its entity runtime"
+        EntityFetcherCore.EntityFound fetched -> fetched.state.wasCreated |> shouldBe True
 
     it "dispatches one worker's two commands to their respective entity runtimes" \_ -> do
       eventStore <- InMemory.new |> Task.mapError toText
-      let firstRunner = Service.new |> Service.command @First.CreateInternalRecord |> Service.toServiceRunner
+      let firstRunner = Service.new |> Service.command @InternalSpec.CreateInternalRecord |> Service.toServiceRunner
       let secondRunner = Service.new |> Service.command @CreateSecond |> Service.toServiceRunner
       (_, _, firstEndpoints) <- firstRunner.getEndpointsByTransport eventStore Map.empty
       (_, _, secondEndpoints) <- secondRunner.getEndpointsByTransport eventStore Map.empty
@@ -174,24 +174,24 @@ spec = do
         Nothing -> fail "Expected one inbound worker"
         Just worker -> AsyncTask.waitFor worker
 
-      firstFetcher <- EntityFetcher.new (eventStore |> EventStore.castEventStore @First.InternalEvent) (initialStateImpl @First.InternalEntity) (updateImpl @First.InternalEntity)
+      firstFetcher <- EntityFetcherCore.new (eventStore |> EventStoreCore.castEventStore @InternalSpec.InternalEvent) (initialStateImpl @InternalSpec.InternalEntity) (updateImpl @InternalSpec.InternalEntity)
         |> Task.mapError toText
       firstResult <- firstFetcher.fetch (EntityName "InternalEntity") (StreamId.toStreamId firstId) |> Task.mapError toText
       case firstResult of
-        EntityFetcher.EntityNotFound -> fail "First entity did not receive its command"
-        EntityFetcher.EntityFound fetched -> fetched.state.wasCreated |> shouldBe True
+        EntityFetcherCore.EntityNotFound -> fail "First entity did not receive its command"
+        EntityFetcherCore.EntityFound fetched -> fetched.state.wasCreated |> shouldBe True
 
-      secondFetcher <- EntityFetcher.new (eventStore |> EventStore.castEventStore @SecondEvent) (initialStateImpl @SecondEntity) (updateImpl @SecondEntity)
+      secondFetcher <- EntityFetcherCore.new (eventStore |> EventStoreCore.castEventStore @SecondEvent) (initialStateImpl @SecondEntity) (updateImpl @SecondEntity)
         |> Task.mapError toText
       secondResult <- secondFetcher.fetch (EntityName "SecondEntity") (StreamId.toStreamId secondId) |> Task.mapError toText
       case secondResult of
-        EntityFetcher.EntityNotFound -> fail "Second entity did not receive its command"
-        EntityFetcher.EntityFound fetched -> fetched.state.wasCreated |> shouldBe True
+        EntityFetcherCore.EntityNotFound -> fail "Second entity did not receive its command"
+        EntityFetcherCore.EntityFound fetched -> fetched.state.wasCreated |> shouldBe True
 
     it "rejects a missing receiving runtime before starting its worker" \_ -> do
       started <- ConcurrentVar.containing False
       let inboundWorker =
-            Integration.typedInbound @'[ '(First.CreateInternalRecord, First.InternalEntity)]
+            Integration.typedInbound @'[ '(InternalSpec.CreateInternalRecord, InternalSpec.InternalEntity)]
               Integration.TypedInboundConfig
                 { Integration.run = \_ -> started |> ConcurrentVar.modify (\_ -> True)
                 }
@@ -206,7 +206,7 @@ spec = do
     it "restarts a failed typed worker and stops after a successful attempt" \_ -> do
       attempts <- ConcurrentVar.containing (0 :: Int)
       let inboundWorker =
-            Integration.typedInbound @'[ '(First.CreateInternalRecord, First.InternalEntity)]
+            Integration.typedInbound @'[ '(InternalSpec.CreateInternalRecord, InternalSpec.InternalEntity)]
               Integration.TypedInboundConfig
                 { Integration.run = \_ -> do
                     attempts |> ConcurrentVar.modify (\count -> count + 1)
@@ -216,7 +216,7 @@ spec = do
                 }
               |> Integration.asInbound
       eventStore <- InMemory.new |> Task.mapError toText
-      let runner = Service.new |> Service.command @First.CreateInternalRecord |> Service.toServiceRunner
+      let runner = Service.new |> Service.command @InternalSpec.CreateInternalRecord |> Service.toServiceRunner
       (_, _, endpoints) <- runner.getEndpointsByTransport eventStore Map.empty
       workers <- Integrations.startInboundWorkers (Array.wrap inboundWorker) endpoints
       case Array.first workers of

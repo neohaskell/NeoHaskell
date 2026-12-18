@@ -6,6 +6,7 @@ import Control.Lens qualified as Lens
 import Core
 import Data.HashMap.Strict.InsOrd qualified as InsOrdHashMap
 import Data.HashSet.InsOrd qualified as InsOrdHashSet
+import Data.OpenApi (OpenApi)
 import Data.OpenApi qualified as OpenApi
 import Json qualified
 import LinkedList qualified
@@ -75,7 +76,7 @@ queryPageSchema rowSchema = SObject (Array.fromLinkedList
 extractResponseSchema ::
   [Char] ->
   Lens.Getting (Maybe OpenApi.Operation) OpenApi.PathItem (Maybe OpenApi.Operation) ->
-  OpenApi.OpenApi ->
+  OpenApi ->
   (OpenApi.Schema -> Task Text Unit) ->
   Task Text Unit
 extractResponseSchema path operationLens openApiSpec assertion = do

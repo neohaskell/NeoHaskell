@@ -10,7 +10,7 @@ module Integration.Oura.SyncAll (
 
 import AsyncTask qualified
 import Auth.OAuth2.TokenRefresh (withValidToken)
-import Auth.OAuth2.Client qualified as OAuth2
+import Auth.OAuth2.Client qualified as OAuth2Client
 import Integration (ActionContext (..))
 import Integration qualified
 import Integration.Oura.Types (SleepData, ActivityData, ReadinessData, HeartRateData, WorkoutData, SessionData, PersonalInfoData, DailyStressData, DailySpO2Data, DailyResilienceData, DailyCardiovascularAgeData, VO2MaxData, EnhancedTagData, SleepTimeData, RestModePeriodData, RingConfigurationData, SleepPeriodData)
@@ -85,7 +85,7 @@ executeSyncAll httpFetch httpFetchSingle ctx config = do
   let ActionContext { secretStore, refreshLocks } = ctx
   providerConfig <- getOuraProvider ctx
   let ValidatedOAuth2ProviderConfig {validatedProvider, clientId, clientSecret} = providerConfig
-  let refreshAction = OAuth2.refreshTokenValidated validatedProvider clientId clientSecret
+  let refreshAction = OAuth2Client.refreshTokenValidated validatedProvider clientId clientSecret
   
   -- Build date range URLs
   let sleepUrl = [fmt|#{ouraApiBase}/daily_sleep?start_date=#{startDate}&end_date=#{endDate}|]

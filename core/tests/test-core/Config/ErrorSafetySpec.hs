@@ -19,7 +19,7 @@ module Config.ErrorSafetySpec where
 
 import Config.Core (ConfigError (..), validateFieldDef, FieldDef(..), FieldModifier(..))
 import Core
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as Syntax
 import LinkedList qualified
 import Test
 import Text qualified
@@ -30,7 +30,7 @@ makeFieldDef :: Text -> [FieldModifier] -> FieldDef
 makeFieldDef name mods =
   FieldDef
     { fieldName = name
-    , fieldType = TH.ConT (TH.mkName "Text")
+    , fieldType = Syntax.ConT (Syntax.mkName "Text")
     , fieldModifiers = mods
     }
 
@@ -73,7 +73,7 @@ spec = do
           LinkedList.any (Text.contains "databasePassword") errs)
 
       it "BothDefaultAndRequired error contains only field name" \_ -> do
-        let fd = makeFieldDef "apiToken" [ModDoc "token", ModSecret, ModRequired, ModDefault (TH.lift ("secret-token-value" :: Text))]
+        let fd = makeFieldDef "apiToken" [ModDoc "token", ModSecret, ModRequired, ModDefault (Syntax.lift ("secret-token-value" :: Text))]
         let errors = validateFieldDef fd
         let errorTexts = errors |> LinkedList.map formatConfigError
         -- Error should mention field name
@@ -87,7 +87,7 @@ spec = do
       it "reports all errors at once for fail-fast debugging" \_ -> do
         -- Multiple invalid fields should all be reported together
         let fd1 = makeFieldDef "field1" []  -- Missing doc and default/required
-        let fd2 = makeFieldDef "field2" [ModDoc "doc", ModRequired, ModDefault (TH.lift (42 :: Int))]  -- Both
+        let fd2 = makeFieldDef "field2" [ModDoc "doc", ModRequired, ModDefault (Syntax.lift (42 :: Int))]  -- Both
         let fd3 = makeFieldDef "field3" [ModRequired]  -- Missing doc
         let errors1 = validateFieldDef fd1
         let errors2 = validateFieldDef fd2

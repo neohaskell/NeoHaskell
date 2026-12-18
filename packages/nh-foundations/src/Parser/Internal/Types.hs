@@ -8,7 +8,7 @@ module Parser.Internal.Types (
 
 import Basics
 import Array (Array)
-import Data.Void qualified as GhcVoid
+import Data.Void (Void)
 import File
 import Maybe (Maybe)
 import Prelude qualified
@@ -18,7 +18,7 @@ import Text (Text)
 
 -- | Internal alias for the megaparsec void error type.
 -- Never exposed to users.
-type InternalFailure = GhcVoid.Void
+type InternalFailure = Void
 
 
 -- | Source position of a parse error.

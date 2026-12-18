@@ -137,7 +137,7 @@ import Array (Array)
 import Array qualified
 import Applicable qualified
 import Char (Char)
-import Control.Applicative qualified as GhcAlt
+import Control.Applicative qualified as GhcApplicative
 import Data.Either qualified as GhcEither
 import Data.Set qualified as GhcSet
 import LinkedList qualified
@@ -313,13 +313,13 @@ between open close parser =
 -- Run parser first, then trailing; keep parser result (parser is LEFT in stream)
 keepLeft :: forall trailing value. Parser trailing -> Parser value -> Parser value
 keepLeft trailing parser =
-  Internal.wrap (Internal.unwrap parser GhcAlt.<* Internal.unwrap trailing)
+  Internal.wrap (Internal.unwrap parser GhcApplicative.<* Internal.unwrap trailing)
 {-# INLINE keepLeft #-}
 
 -- Run leading first (discarded), then parser (parser is RIGHT in stream)
 keepRight :: forall leading value. Parser leading -> Parser value -> Parser value
 keepRight leading parser =
-  Internal.wrap (Internal.unwrap leading GhcAlt.*> Internal.unwrap parser)
+  Internal.wrap (Internal.unwrap leading GhcApplicative.*> Internal.unwrap parser)
 {-# INLINE keepRight #-}
 
 pair :: forall left right. Parser left -> Parser right -> Parser (left, right)

@@ -11,7 +11,7 @@ import Service.Event.EventMetadata (EventMetadata (..))
 import Service.Event.EventMetadata qualified as EventMetadata
 import Service.Event.StreamId qualified as StreamId
 import Service.EventStore (EventStore)
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Stream qualified
 import Task qualified
 import Test
@@ -44,13 +44,13 @@ spec newStore = do
 
       -- Read back the events
       let startPosition = Event.StreamPosition 0
-      let limit = EventStore.Limit 10
+      let limit = EventStoreCore.Limit 10
       streamMessages <-
         store.readStreamForwardFrom entityName streamId startPosition limit
           |> Task.mapError toText
           |> Task.andThen Stream.toArray
 
-      let storedEvents = EventStore.collectStreamEvents streamMessages
+      let storedEvents = EventStoreCore.collectStreamEvents streamMessages
 
       -- Verify we got 3 events back
       Array.length storedEvents |> shouldBe 3
@@ -133,7 +133,7 @@ spec newStore = do
 
       -- Read all events
       streamMessages <- store.readAllStreamEvents entityName streamId |> Task.mapError toText |> Task.andThen Stream.toArray
-      let allEvents = EventStore.collectStreamEvents streamMessages
+      let allEvents = EventStoreCore.collectStreamEvents streamMessages
       Array.length allEvents |> shouldBe 5
 
       -- Verify local positions are sequential from 0 to 4
@@ -198,7 +198,7 @@ spec newStore = do
 
       -- Read back and verify positions were preserved
       streamMessages <- store.readAllStreamEvents entityName streamId |> Task.mapError toText |> Task.andThen Stream.toArray
-      let allEvents = EventStore.collectStreamEvents streamMessages
+      let allEvents = EventStoreCore.collectStreamEvents streamMessages
       Array.length allEvents |> shouldBe 2
 
       -- Both events should have their explicitly-set local positions
@@ -248,7 +248,7 @@ spec newStore = do
 
       -- Read back events
       streamMessages <- store.readAllStreamEvents entityName streamId |> Task.mapError toText |> Task.andThen Stream.toArray
-      let allEvents = EventStore.collectStreamEvents streamMessages
+      let allEvents = EventStoreCore.collectStreamEvents streamMessages
       Array.length allEvents |> shouldBe 2
 
       -- Events should have auto-assigned sequential positions

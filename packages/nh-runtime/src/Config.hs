@@ -140,7 +140,7 @@ import OptEnvConf qualified
 import OptEnvConf.Args qualified as Args
 import OptEnvConf.EnvMap qualified as EnvMap
 import OptEnvConf.Error qualified as Error
-import System.Environment qualified as GhcEnv
+import System.Environment qualified as GhcEnvironment
 import Task qualified
 import Text.Colour qualified as Colour
 
@@ -182,8 +182,8 @@ loadWithVersion ::
   Text ->
   Task Text config
 loadWithVersion _ver _description = do
-  rawArgs <- Task.fromIO GhcEnv.getArgs
-  rawEnv <- Task.fromIO GhcEnv.getEnvironment
+  rawArgs <- Task.fromIO GhcEnvironment.getArgs
+  rawEnv <- Task.fromIO GhcEnvironment.getEnvironment
   let args = Args.parseArgs rawArgs
   let envMap = EnvMap.parse rawEnv
   let parser = OptEnvConf.settingsParser

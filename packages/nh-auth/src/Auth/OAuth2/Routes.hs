@@ -54,7 +54,7 @@ module Auth.OAuth2.Routes (
   OAuth2RouteError (..),
 ) where
 
-import Auth.OAuth2.Client qualified as OAuth2
+import Auth.OAuth2.Client qualified as OAuth2Client
 import Auth.OAuth2.Provider (OAuth2Action (..), ValidatedOAuth2ProviderConfig (..))
 import Auth.OAuth2.RateLimiter (RateLimiter (..), RateLimitResult (..))
 import Auth.OAuth2.StateToken (HmacKey, StatePayload (..), StateTokenError)
@@ -69,7 +69,7 @@ import Auth.OAuth2.Types (
  )
 import Auth.SecretStore (SecretStore (..), TokenKey (..))
 import Basics
-import Data.Time.Clock.POSIX qualified as GhcPosix
+import Data.Time.Clock.POSIX qualified as GhcPOSIX
 import Log qualified
 import Prelude qualified as GhcPrelude
 import Map (Map)
@@ -180,8 +180,8 @@ handleConnectImpl deps providerName userId = Log.withScope [("component", "OAuth
     Just c -> Task.yield c
 
   -- 3. Generate PKCE verifier and challenge
-  verifier <- OAuth2.generateCodeVerifier |> Task.mapError (\_ -> ProviderNotFound "PKCE generation failed")
-  let challenge = OAuth2.deriveCodeChallenge verifier
+  verifier <- OAuth2Client.generateCodeVerifier |> Task.mapError (\_ -> ProviderNotFound "PKCE generation failed")
+  let challenge = OAuth2Client.deriveCodeChallenge verifier
 
   -- 4. Generate state token (NO userId - GDPR compliance)
   nowSeconds <- getCurrentTimeSeconds
@@ -209,7 +209,7 @@ handleConnectImpl deps providerName userId = Log.withScope [("component", "OAuth
     |> Task.ignoreError
   -- 5. Build authorization URL
   let authUrl =
-        OAuth2.authorizeUrlWithPkce
+        OAuth2Client.authorizeUrlWithPkce
           config.provider
           config.clientId
           config.redirectUri
@@ -284,7 +284,7 @@ handleCallbackImpl deps providerName code stateToken = do
 
   -- 5. Exchange code for tokens (using pre-validated provider for performance)
   tokensResult <-
-    OAuth2.exchangeCodeWithPkceValidated
+    OAuth2Client.exchangeCodeWithPkceValidated
       config.validatedProvider
       config.clientId
       config.clientSecret
@@ -354,6 +354,6 @@ handleDisconnectImpl deps providerName userId = Log.withScope [("component", "OA
 -- | Get current time as Unix seconds.
 getCurrentTimeSeconds :: forall error. Task error Int
 getCurrentTimeSeconds = do
-  posixTime <- GhcPosix.getPOSIXTime |> Task.fromIO
+  posixTime <- GhcPOSIX.getPOSIXTime |> Task.fromIO
   let seconds :: Int = GhcPrelude.floor (GhcPrelude.realToFrac posixTime :: GhcPrelude.Double)
   Task.yield seconds

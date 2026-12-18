@@ -20,7 +20,7 @@ import Data.Dynamic (Dynamic)
 import Data.Dynamic qualified as Dynamic
 import Data.Proxy (Proxy (..))
 import EventVariantOf (EventVariantOf (..))
-import GHC.TypeLits qualified as GHC
+import GHC.TypeLits qualified as TypeLits
 import Json qualified
 import Map (Map)
 import Map qualified
@@ -28,7 +28,7 @@ import Maybe (Maybe (..))
 import Result (Result (..))
 import Service.Command.Core (NameOf)
 import Service.Entity.Core (Entity (..), EntityOf, Event (..), EventOf)
-import Service.Event qualified as Stored
+import Service.Event qualified as StoredEvent
 import Service.Event.EntityName (EntityName (..))
 import Service.Event.StreamId qualified as StreamId
 import Service.EventModel qualified as EventModel
@@ -52,7 +52,7 @@ import Service.EventModel.Types (
  )
 import Service.EventModel.Types qualified as Types
 import Service.EventStore.Core (EventStore)
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.EventStore.InMemory qualified as InMemoryEvents
 import Service.Query.Core (EntitiesOf, QueryAction (..))
 import Service.Query.Definition (WireEntities (..))
@@ -289,13 +289,13 @@ checkCommand expected response emitted = case response of
   Unauthorized problem -> Task.throw [fmt|framework authorization error: #{toText problem}|]
 
 
-allEvents :: EventStore Json.Value -> Task Text [Stored.Event Json.Value]
+allEvents :: EventStore Json.Value -> Task Text [StoredEvent.Event Json.Value]
 allEvents store = do
   stream <-
-    store.readAllEventsForwardFrom (Stored.StreamPosition 0) (EventStore.Limit 9223372036854775807)
+    store.readAllEventsForwardFrom (StoredEvent.StreamPosition 0) (EventStoreCore.Limit 9223372036854775807)
       |> Task.mapError toText
   messages <- Stream.toArray stream
-  Task.yield (messages |> EventStore.collectAllEvents |> Array.toLinkedList)
+  Task.yield (messages |> EventStoreCore.collectAllEvents |> Array.toLinkedList)
 
 
 seedHistory :: EventStore Json.Value -> Maybe QueryRegistry -> HistoricalEvent -> Task Text ()
@@ -313,23 +313,23 @@ insertConcrete ::
     EntityOf (EventOf entity) ~ entity,
     EventVariantOf (EventOf entity) payload,
     StreamId.ToStreamId (EntityIdType entity),
-    GHC.KnownSymbol (NameOf entity),
+    TypeLits.KnownSymbol (NameOf entity),
     Json.ToJSON (EventOf entity)
   ) =>
-  EventStore Json.Value -> payload -> Task Text (Stored.Event Json.Value)
+  EventStore Json.Value -> payload -> Task Text (StoredEvent.Event Json.Value)
 insertConcrete store concrete = do
   let eventValue = fromVariant concrete :: EventOf entity
-  let entityName = EntityName (GHC.symbolVal (Proxy @(NameOf entity)) |> Text.fromLinkedList)
+  let entityName = EntityName (TypeLits.symbolVal (Proxy @(NameOf entity)) |> Text.fromLinkedList)
   let streamId = StreamId.toStreamId (getEventEntityIdImpl eventValue)
   let rawValue = Json.toJSON eventValue
-  payload <- Stored.payloadFromEvents entityName streamId (Array.wrap rawValue)
+  payload <- StoredEvent.payloadFromEvents entityName streamId (Array.wrap rawValue)
   _ <- store.insert payload |> Task.mapError toText
   case Array.first payload.insertions of
     Nothing -> Task.throw "event insertion did not contain the authored fixture"
-    Just insertion -> Task.yield Stored.Event {entityName, streamId, event = rawValue, metadata = insertion.metadata}
+    Just insertion -> Task.yield StoredEvent.Event {entityName, streamId, event = rawValue, metadata = insertion.metadata}
 
 
-updateProjection :: QueryRegistry -> Stored.Event Json.Value -> Task Text ()
+updateProjection :: QueryRegistry -> StoredEvent.Event Json.Value -> Task Text ()
 updateProjection registry rawEvent = do
   let updaters = Registry.getUpdatersForEntity rawEvent.entityName registry
   _ <- updaters |> Task.mapArray (\updater -> updater.updateQuery rawEvent)
@@ -339,7 +339,7 @@ updateProjection registry rawEvent = do
 executeView ::
   forall query.
   ( Json.ToJSON query,
-    GHC.KnownSymbol (NameOf query),
+    TypeLits.KnownSymbol (NameOf query),
     WireEntities (EntitiesOf query) query
   ) =>
   EventStore Json.Value -> [ReadSource query] -> RuleCase ('View query) -> Task Text ()
@@ -359,7 +359,7 @@ executeView store sources selected = do
                       Just value -> Map.set rowId value snapshot
                   )
           }
-  let queryName = GHC.symbolVal (Proxy @(NameOf query)) |> Text.fromLinkedList
+  let queryName = TypeLits.symbolVal (Proxy @(NameOf query)) |> Text.fromLinkedList
   registry <-
     wireEntitiesWithObserver @(EntitiesOf query) @query
       queryName

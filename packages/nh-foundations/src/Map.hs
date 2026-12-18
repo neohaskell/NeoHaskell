@@ -1,7 +1,7 @@
 module Map (
   Map,
   build,
-  HaskellMap.empty,
+  GhcStrictMap.empty,
   fromArray,
   (-->),
   set,
@@ -24,14 +24,14 @@ import Array (Array)
 import Array qualified
 import Basics
 import Data.Map.Strict (Map)
-import Data.Map.Strict qualified as HaskellMap
+import Data.Map.Strict qualified as GhcStrictMap
 import Maybe (Maybe)
 import Maybe qualified
 
 
 -- | Merge two `Map`s.
 merge :: (Eq key, Ord key) => Map key value -> Map key value -> Map key value
-merge left right = HaskellMap.union left right
+merge left right = GhcStrictMap.union left right
 
 
 -- | Accumulator operator to build a `Map`
@@ -41,7 +41,7 @@ merge left right = HaskellMap.union left right
   value ->
   Accumulator (Map key value)
 (-->) key value =
-  HaskellMap.singleton key value
+  GhcStrictMap.singleton key value
     |> Accumulator.push
 
 
@@ -75,17 +75,17 @@ fromArray :: (Eq key, Ord key) => Array (key, value) -> Map key value
 fromArray array =
   array
     |> Array.toLinkedList
-    |> HaskellMap.fromList
+    |> GhcStrictMap.fromList
 
 
 -- | Set a value in a `Map`.
 set :: (Eq key, Ord key) => key -> value -> Map key value -> Map key value
-set key value map = (HaskellMap.insert key value map)
+set key value map = (GhcStrictMap.insert key value map)
 
 
 -- | Get the value from a `Map`.
 get :: (Eq key, Ord key) => key -> Map key value -> Maybe value
-get key map = HaskellMap.lookup key map
+get key map = GhcStrictMap.lookup key map
 
 
 -- | Get the value from a `Map`, defaulting to a value
@@ -97,40 +97,40 @@ getOrElse key defaultValue map =
 
 -- | Reduce a `Map`.
 reduce :: acc -> (key -> value -> acc -> acc) -> Map key value -> acc
-reduce acc f map = HaskellMap.foldrWithKey f acc map
+reduce acc f map = GhcStrictMap.foldrWithKey f acc map
 
 
 -- | Converts a map to an array of tuples
 entries :: Map key value -> Array (key, value)
-entries self = HaskellMap.toList self |> Array.fromLinkedList
+entries self = GhcStrictMap.toList self |> Array.fromLinkedList
 
 
 -- | Gets all the values in a map
 values :: Map key value -> Array value
-values self = HaskellMap.elems self |> Array.fromLinkedList
+values self = GhcStrictMap.elems self |> Array.fromLinkedList
 
 
 -- | Gets all the keys in a map
 keys :: Map key value -> Array key
-keys self = HaskellMap.keys self |> Array.fromLinkedList
+keys self = GhcStrictMap.keys self |> Array.fromLinkedList
 
 
 -- | Checks if a key exists in a map
 contains :: (Eq key, Ord key) => key -> Map key value -> Bool
-contains key map = HaskellMap.member key map
+contains key map = GhcStrictMap.member key map
 {-# INLINE contains #-}
 
 
 -- | Removes an element from the map
 remove :: (Ord key) => key -> Map key value -> Map key value
-remove key self = HaskellMap.delete key self
+remove key self = GhcStrictMap.delete key self
 
 
 -- | Returns the length of the map
 length :: Map key value -> Int
-length self = HaskellMap.size self
+length self = GhcStrictMap.size self
 
 
 -- | Maps a function over the values in a map
 mapValues :: (valueA -> valueB) -> Map key valueA -> Map key valueB
-mapValues f self = HaskellMap.map f self
+mapValues f self = GhcStrictMap.map f self

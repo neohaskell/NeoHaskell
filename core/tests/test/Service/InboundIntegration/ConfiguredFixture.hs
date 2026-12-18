@@ -6,7 +6,7 @@ import Config (defineConfig)
 import Config qualified
 import Core
 import Integration qualified
-import Service.Transport.InternalSpec qualified as First
+import Service.Transport.InternalSpec qualified as InternalSpec
 import Task qualified
 import Uuid qualified
 
@@ -22,12 +22,12 @@ defineConfig
 data ConfiguredWorker = ConfiguredWorker
 
 
-workerImpl :: InboundWorkerSettings -> Integration.TypedInbound '[ '(First.CreateInternalRecord, First.InternalEntity)]
+workerImpl :: InboundWorkerSettings -> Integration.TypedInbound '[ '(InternalSpec.CreateInternalRecord, InternalSpec.InternalEntity)]
 workerImpl settings =
   if settings.enabled
     then
       Integration.typedInbound Integration.TypedInboundConfig
-        { Integration.run = \emit -> emit First.CreateInternalRecord {First.recordId = Uuid.nil}
+        { Integration.run = \emit -> emit InternalSpec.CreateInternalRecord {InternalSpec.recordId = Uuid.nil}
         }
     else
       Integration.typedInbound Integration.TypedInboundConfig

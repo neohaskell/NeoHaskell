@@ -6,7 +6,7 @@ import Auth.Middleware (AuthContext (..), checkAuth, checkAuthWithToken, extract
 import Auth.Options (AuthOptions (..))
 import Core
 import Data.Text.Encoding qualified as GhcTextEncoding
-import Network.HTTP.Types.Header qualified as HTTP
+import Network.HTTP.Types.Header qualified as Header
 import Network.Wai qualified as Wai
 import Network.Wai.Internal qualified as WaiInternal
 import Test
@@ -155,7 +155,7 @@ mockRequestWithAuth :: Text -> Wai.Request
 mockRequestWithAuth authHeader =
   Wai.defaultRequest
     { WaiInternal.requestHeaders =
-        [(HTTP.hAuthorization, GhcTextEncoding.encodeUtf8 authHeader)]
+        [(Header.hAuthorization, GhcTextEncoding.encodeUtf8 authHeader)]
     }
 
 
@@ -187,7 +187,7 @@ mockRequestWithAuthAndQueryParam :: Text -> Text -> Text -> Wai.Request
 mockRequestWithAuthAndQueryParam authHeader paramName paramValue =
   Wai.defaultRequest
     { WaiInternal.requestHeaders =
-        [(HTTP.hAuthorization, GhcTextEncoding.encodeUtf8 authHeader)]
+        [(Header.hAuthorization, GhcTextEncoding.encodeUtf8 authHeader)]
     , WaiInternal.queryString =
         [(GhcTextEncoding.encodeUtf8 paramName, Just (GhcTextEncoding.encodeUtf8 paramValue))]
     }

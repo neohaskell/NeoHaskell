@@ -9,15 +9,15 @@ module Version (
 
 import Array qualified
 import Basics
-import Control.Monad.Fail qualified as GHC
-import Data.List qualified as GHC
+import Control.Monad.Fail qualified as GhcFail
+import Data.List qualified as GhcList
 import Data.Version (Version (..))
 import Data.Version qualified
-import GHC.Real qualified as GHC
+import GHC.Real qualified as GhcReal
 import Language.Haskell.TH qualified as TH
 import Language.Haskell.TH.Quote (QuasiQuoter (..))
 import Language.Haskell.TH.Quote qualified as Quote
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as THSyntax
 import Mappable qualified
 import Maybe (Maybe (..))
 import Text (Text)
@@ -26,12 +26,12 @@ import Text.ParserCombinators.ReadP qualified as ReadP
 import ToText qualified
 
 
-instance TH.Lift Version where
+instance THSyntax.Lift Version where
   lift (Version branch tags) =
     TH.appE
       (TH.conE 'Version)
       ( branch
-          |> Mappable.map (GHC.fromIntegral .> TH.integerL)
+          |> Mappable.map (GhcReal.fromIntegral .> TH.integerL)
           |> Mappable.map TH.litE
           |> TH.listE
       )
@@ -41,7 +41,7 @@ instance TH.Lift Version where
                     |> TH.listE
                 )
   liftTyped (Version branch tags) =
-    TH.unsafeCodeCoerce (TH.lift (Version branch tags))
+    THSyntax.unsafeCodeCoerce (THSyntax.lift (Version branch tags))
 
 
 -- | Smart text constructor for versions.
@@ -57,9 +57,9 @@ version :: Quote.QuasiQuoter
 version =
   QuasiQuoter
     { quoteExp = \input -> parseVersionExp (Text.fromLinkedList input),
-      quotePat = \_ -> GHC.fail "Versions can only be used as expressions",
-      quoteType = \_ -> GHC.fail "Versions can only be used as expressions",
-      quoteDec = \_ -> GHC.fail "Versions can only be used as expressions"
+      quotePat = \_ -> GhcFail.fail "Versions can only be used as expressions",
+      quoteType = \_ -> GhcFail.fail "Versions can only be used as expressions",
+      quoteDec = \_ -> GhcFail.fail "Versions can only be used as expressions"
     }
 
 
@@ -74,7 +74,7 @@ parse input =
   case ReadP.readP_to_S Data.Version.parseVersion (Text.toLinkedList input) of
     [] -> Nothing
     parses ->
-      case GHC.find (\(_, remaining) -> remaining == "") parses of
+      case GhcList.find (\(_, remaining) -> remaining == "") parses of
         Just (v, "") -> Just v
         _ -> Nothing
 
@@ -82,11 +82,11 @@ parse input =
 parseVersionExp :: Text -> TH.Q TH.Exp
 parseVersionExp input =
   case ReadP.readP_to_S Data.Version.parseVersion (Text.toLinkedList input) of
-    [] -> GHC.fail "Invalid version format: no valid parse"
+    [] -> GhcFail.fail "Invalid version format: no valid parse"
     parses ->
-      case GHC.find (\(_, remaining) -> remaining == "") parses of
+      case GhcList.find (\(_, remaining) -> remaining == "") parses of
         Just (v, "") -> [|v|]
-        _ -> GHC.fail "Invalid version format, must be in the form A.B.C-XYZ"
+        _ -> GhcFail.fail "Invalid version format, must be in the form A.B.C-XYZ"
 
 
 toText :: Version -> Text

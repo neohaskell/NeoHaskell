@@ -9,7 +9,7 @@ import ConcurrentMap qualified
 import Integration (ActionContext (..), FileAccessContext (..))
 import Integration qualified
 import Integration.Pdf.ExtractText (Config (..), ExtractionResult (..), Request (..))
-import Integration.Pdf.ExtractText qualified as Pdf
+import Integration.Pdf.ExtractText qualified as PdfExtractText
 import Integration.Pdf.ExtractText.Internal ()
 import IO (IO)
 import Json qualified
@@ -19,8 +19,8 @@ import Result (Result (..))
 import Service.Command.Core (NameOf)
 import Service.FileUpload.Core (FileAccessError (..), FileCreationError (..), FileRef (..))
 import Service.Integration.DispatchRegistry qualified as DispatchRegistry
-import System.Environment qualified as GhcEnv
-import Prelude qualified as Ghc
+import System.Environment qualified as GhcEnvironment
+import Prelude qualified as GhcPrelude
 import Task qualified
 import Test.Hspec
 import Text (Text)
@@ -29,12 +29,12 @@ import Text qualified
 
 main :: IO ()
 main = do
-  arguments <- GhcEnv.getArgs
+  arguments <- GhcEnvironment.getArgs
   case arguments of
     ["-layout", "-enc", "UTF-8", _, "-"] ->
-      Ghc.putStrLn "Text from configured pdftotext"
+      GhcPrelude.putStrLn "Text from configured pdftotext"
     [input] | Text.endsWith ".pdf" (Text.fromLinkedList input) ->
-      Ghc.putStrLn "Pages: 7\nTitle: Title from configured pdfinfo"
+      GhcPrelude.putStrLn "Pages: 7\nTitle: Title from configured pdfinfo"
     _ -> hspec spec
 
 
@@ -42,10 +42,10 @@ spec :: Spec
 spec = describe "Integration.Pdf.ExtractText" do
   it "decodes existing config JSON using defaults for absent executable paths" do
     let existing = "{\"layout\":\"PreserveLayout\",\"pageRange\":null,\"encoding\":\"UTF8\",\"timeoutSeconds\":30}"
-    Json.decodeText existing `shouldBe` Ok Pdf.defaultConfig
+    Json.decodeText existing `shouldBe` Ok PdfExtractText.defaultConfig
 
   it "extracts text and metadata using the build defaults" do
-    result <- extract Pdf.defaultConfig
+    result <- extract PdfExtractText.defaultConfig
     case result of
       Extracted extraction -> do
         Text.trim extraction.text `shouldBe` "Capability extraction"
@@ -54,8 +54,8 @@ spec = describe "Integration.Pdf.ExtractText" do
       ExtractionFailed message -> expectationFailure (Text.toLinkedList message)
 
   it "uses explicit pdftotext and pdfinfo executables before the defaults" do
-    executable <- fmap Text.fromLinkedList GhcEnv.getExecutablePath
-    result <- extract Pdf.defaultConfig
+    executable <- fmap Text.fromLinkedList GhcEnvironment.getExecutablePath
+    result <- extract PdfExtractText.defaultConfig
       { pdftotextPath = Just executable
       , pdfinfoPath = Just executable
       }
@@ -91,8 +91,8 @@ extract config = do
   case outcome of
     Just payload -> case Json.decode payload.commandData of
       Ok command -> pure command
-      Err message -> Ghc.fail (Text.toLinkedList message)
-    Nothing -> Ghc.fail "Expected PDF extraction to emit a command"
+      Err message -> GhcPrelude.fail (Text.toLinkedList message)
+    Nothing -> GhcPrelude.fail "Expected PDF extraction to emit a command"
 
 
 access :: FileAccessContext
@@ -133,11 +133,11 @@ pdfFixture = Text.toBytes (Text.concat [body, table, trailer])
     stream :: Text
     stream = "BT /F1 12 Tf 72 720 Td (Capability extraction) Tj ET\n"
     sections :: [Text]
-    sections = Ghc.zipWith (\number object -> [fmt|#{number} 0 obj\n#{object}\nendobj\n|]) [1 :: Int ..] objects
+    sections = GhcPrelude.zipWith (\number object -> [fmt|#{number} 0 obj\n#{object}\nendobj\n|]) [1 :: Int ..] objects
     header = "%PDF-1.4\n"
     body = Text.concat (Array.fromLinkedList (header : sections))
-    offsets = Ghc.scanl (+) (Text.length header) (Ghc.map Text.length sections)
+    offsets = GhcPrelude.scanl (+) (Text.length header) (GhcPrelude.map Text.length sections)
     entry :: Int -> Text
     entry offset = [fmt|#{Text.fromInt offset |> Text.padLeft 10 '0'} 00000 n \n|]
-    table = Text.concat (Array.fromLinkedList ("xref\n0 7\n0000000000 65535 f \n" : Ghc.zipWith (\offset _ -> entry offset) offsets sections))
+    table = Text.concat (Array.fromLinkedList ("xref\n0 7\n0000000000 65535 f \n" : GhcPrelude.zipWith (\offset _ -> entry offset) offsets sections))
     trailer = [fmt|trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n#{Text.length body}\n%%EOF\n|]

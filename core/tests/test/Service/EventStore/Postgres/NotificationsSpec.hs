@@ -16,7 +16,8 @@ import LinkedList qualified
 import Array qualified
 import ConcurrentVar qualified
 import Uuid qualified
-import Hasql.Connection qualified as Hasql
+import Hasql.Connection (Connection)
+import Hasql.Connection qualified as Connection
 import Hasql.Session (Session)
 import Hasql.Session qualified as Session
 import Hasql.Decoders qualified as Decoders
@@ -439,7 +440,7 @@ spec = do
         catchUpFixture \conn store entityName -> do
           let _ = entityName
           -- Close the connection, then attempt catch-up: the read must error.
-          Hasql.release conn |> Task.fromIO
+          Connection.release conn |> Task.fromIO
           cursor <- Var.new (0 :: Int64)
           result <- catchUpFromCursor conn store cursor |> Task.asResult
           result |> shouldSatisfy resultIsErr
@@ -518,7 +519,7 @@ spec = do
         cleanup <- subStore |> connectTo factory
         let teardown = do
               cleanup
-              (Hasql.release adminConn |> Task.fromIO) |> Task.asResult |> discard
+              (Connection.release adminConn |> Task.fromIO) |> Task.asResult |> discard
         let scenario = do
               -- Wait for the first connect to establish LISTEN + initialise cursor.
               waitUntil 50 (do n <- Var.get connectCount; Task.yield (n >= 1))
@@ -584,7 +585,7 @@ spec = do
 -- build a SubscriptionStore, run the body on a unique entity name, and always
 -- release the connection afterwards.
 catchUpFixture ::
-  (Hasql.Connection -> SubscriptionStore -> EntityName -> Task Text Unit) ->
+  (Connection -> SubscriptionStore -> EntityName -> Task Text Unit) ->
   Task Text Unit
 catchUpFixture body = do
   let cfg =
@@ -602,13 +603,13 @@ catchUpFixture body = do
     Err err -> Task.throw err
     Ok settings -> Task.yield settings
   conn <-
-    Hasql.acquire connSettings
+    Connection.acquire connSettings
       |> Task.fromIOEither
       |> Task.mapError toText
   -- Bracket the connection: release it on EVERY path, so an exception in
   -- SubscriptionStore.new or in the body cannot leak the Hasql connection.
   -- Release is best-effort because B4 may already have released it.
-  let releaseConn = (Hasql.release conn |> Task.fromIO) |> Task.asResult |> discard
+  let releaseConn = (Connection.release conn |> Task.fromIO) |> Task.asResult |> discard
   result <-
     Task.finally releaseConn do
       subStore <- SubscriptionStore.new |> Task.mapError toText
@@ -624,7 +625,7 @@ catchUpFixture body = do
 -- exercising the real insert + NOTIFY-trigger path. Returns the event ids of
 -- the inserted events (in insertion order) so callers can assert that those
 -- EXACT events — not merely some count of events — were later dispatched.
-insertN :: Hasql.Connection -> EntityName -> Int -> Task Text (Array Uuid)
+insertN :: Connection -> EntityName -> Int -> Task Text (Array Uuid)
 insertN _conn entityName n = do
   let cfg =
         (def :: PostgresEventStore)
@@ -677,7 +678,7 @@ insertReturningId store entityName = do
 
 
 -- | The current MAX(globalPosition), or -1 when the table is empty.
-currentMaxPosition :: Hasql.Connection -> Task Text Int64
+currentMaxPosition :: Connection -> Task Text Int64
 currentMaxPosition conn = do
   maybeMax <-
     Sessions.selectMaxGlobalPosition
@@ -692,7 +693,7 @@ currentMaxPosition conn = do
 -- collector.
 attachCollector ::
   SubscriptionStore ->
-  ConcurrentVar.ConcurrentVar (Array (Event Json.Value)) ->
+  ConcurrentVar (Array (Event Json.Value)) ->
   Task Text Unit
 attachCollector store collector = do
   let callback event = do
@@ -755,12 +756,12 @@ resultIsErr result =
 
 -- | Acquire a raw Hasql connection from the test config (used to drive the
 -- reconnect wiring test's connection factory and its admin connection).
-acquireConn :: PostgresEventStore -> Task Text Hasql.Connection
+acquireConn :: PostgresEventStore -> Task Text Connection
 acquireConn cfg =
   case toConnectionSettings cfg of
     Err err -> Task.throw err
     Ok settings ->
-      Hasql.acquire settings
+      Connection.acquire settings
         |> Task.fromIOEither
         |> Task.mapError toText
 
@@ -768,7 +769,7 @@ acquireConn cfg =
 -- | The PostgreSQL backend process id (@pg_backend_pid()@) of a connection.
 -- Captured for the listener's listen connection so the test can terminate
 -- exactly that backend and force a reconnect.
-backendPid :: Hasql.Connection -> Task Text Int64
+backendPid :: Connection -> Task Text Int64
 backendPid conn = do
   let query :: Text = "SELECT pg_backend_pid() :: int8"
   let decoder = Decoders.singleRow (Decoders.column (Decoders.nonNullable Decoders.int8))
@@ -788,7 +789,7 @@ backendPid conn = do
 -- up, so the outage never starts and the reconnect catch-up is never exercised.
 -- Throwing here makes such a no-op fail the regression loudly instead of letting
 -- it pass for the wrong reason.
-terminateBackend :: Hasql.Connection -> Int64 -> Task Text Unit
+terminateBackend :: Connection -> Int64 -> Task Text Unit
 terminateBackend conn pid = do
   let query :: Text = "SELECT pg_terminate_backend(($1) :: int4) :: bool"
   let encoder = Encoders.param (Encoders.nonNullable Encoders.int8)
@@ -801,7 +802,7 @@ terminateBackend conn pid = do
 
 
 -- | Run a Hasql session on a raw connection, surfacing any error as Text.
-runRawSession :: Hasql.Connection -> Session result -> Task Text result
+runRawSession :: Connection -> Session result -> Task Text result
 runRawSession conn session = do
   result <- Session.run session conn |> Task.fromIO |> Task.map Result.fromEither
   case result of

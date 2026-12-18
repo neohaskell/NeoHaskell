@@ -6,7 +6,7 @@ import Core
 import Service.Event qualified as Event
 import Service.Event.StreamId qualified as StreamId
 import Service.SnapshotCache.Core (SnapshotCache)
-import Service.SnapshotCache.Core qualified as SnapshotCache
+import Service.SnapshotCache.Core qualified as SnapshotCacheCore
 import Service.SnapshotCache.Snapshot (Snapshot (..), SnapshotKey (..))
 import Task qualified
 import Test

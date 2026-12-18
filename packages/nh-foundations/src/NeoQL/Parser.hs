@@ -5,7 +5,7 @@ module NeoQL.Parser (
 import Basics
 import Data.Char qualified as GhcChar
 import Data.Either qualified as GhcEither
-import Data.Void qualified as GhcVoid
+import Data.Void (Void)
 import NeoQL.Types (Expr (..), FieldName (..), Value (..))
 import Result (Result (..))
 import Maybe (Maybe (..))
@@ -21,7 +21,7 @@ maxQueryLength :: Int
 maxQueryLength = 500
 
 
-type Parser = GhcMegaparsec.Parsec GhcVoid.Void Text
+type Parser = GhcMegaparsec.Parsec Void Text
 
 
 -- | Parse a NeoQL expression from a Text string.

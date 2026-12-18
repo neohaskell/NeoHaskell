@@ -3,15 +3,16 @@ module Service.Transport.Web.InvalidTokenSpec where
 import Basics
 import AsyncTask qualified
 import Bytes qualified
+import Control.Concurrent.MVar (MVar)
 import Control.Concurrent.MVar qualified as GhcMVar
-import Data.ByteString.Base64.URL qualified as GhcBase64Url
-import Data.ByteString.Lazy qualified as GhcLBS
+import Data.ByteString.Base64.URL qualified as Base64URL
+import Data.ByteString.Lazy qualified as ByteStringLazy
 import Auth.Config (AuthConfig (..))
 import Auth.Jwks (JwksManager (..))
 import Json qualified
 import Map qualified
 import Maybe (Maybe (..))
-import Network.HTTP.Types.Header qualified as HTTP
+import Network.HTTP.Types.Header qualified as Header
 import Network.HTTP.Types.Method qualified as HTTPMethod
 import Network.HTTP.Types.Status qualified as HTTPStatus
 import Network.Wai qualified as Wai
@@ -22,9 +23,10 @@ import Service.Transport (EndpointHandler)
 import Service.Transport qualified as Transport
 import Service.Transport.Web qualified as Web
 import System.Timeout qualified as GhcTimeout
+import Task (Task)
 import Task qualified
 import Test
-import Test.Auth.Jwt.Core qualified as Jwt
+import Test.Auth.Jwt.Core qualified as JwtCore
 import Text (Text)
 import Text qualified
 
@@ -33,15 +35,15 @@ spec :: Spec Unit
 spec = do
   describe "Service.Transport.Web invalid command token" do
     it "returns 401 without exposing the invalid token" \_ -> do
-      keys <- Jwt.testKeys
-      manager <- Jwt.createTestManager keys
+      keys <- JwtCore.testKeys
+      manager <- JwtCore.createTestManager keys
       let transport =
             Web.server
               { Web.authEnabled =
                   Just
                     Web.AuthEnabled
                       { Web.jwksManager = manager
-                      , Web.authConfig = Jwt.testConfig
+                      , Web.authConfig = JwtCore.testConfig
                       }
               }
       let endpoints = invalidTokenEndpoints transport
@@ -55,14 +57,14 @@ spec = do
 
       HTTPStatus.statusCode response.simpleStatus |> shouldBe 401
       response.simpleBody
-        |> GhcLBS.toStrict
+        |> ByteStringLazy.toStrict
         |> Bytes.fromLegacy
         |> Text.fromBytes
         |> shouldBe "{\"error\":\"Authentication failed\"}"
 
     it "preserves cancellation during JWKS refresh and reports one command result" \_ -> do
-      keys <- Jwt.testKeys
-      manager <- Jwt.createTestManager keys
+      keys <- JwtCore.testKeys
+      manager <- JwtCore.createTestManager keys
       refreshStarted <- Task.fromIO GhcMVar.newEmptyMVar
       refreshRelease <- Task.fromIO GhcMVar.newEmptyMVar
 
@@ -85,14 +87,14 @@ spec = do
                             Just
                               Web.AuthEnabled
                                 { Web.jwksManager = managerWithLocalJwks
-                                , Web.authConfig = Jwt.testConfig
+                                , Web.authConfig = JwtCore.testConfig
                                 }
                         }
                 let app = webApplication (invalidTokenEndpoints transport)
                 let request = requestWithUnknownKid
                 requestTask <-
                   AsyncTask.run
-                    (Task.fromIO (WaiTest.runSession (WaiTest.srequest (WaiTest.SRequest request "")) app) :: Task.Task Text WaiTest.SResponse)
+                    (Task.fromIO (WaiTest.runSession (WaiTest.srequest (WaiTest.SRequest request "")) app) :: Task Text WaiTest.SResponse)
                 let cleanup = do
                       AsyncTask.requestThreadTermination requestTask
                       _ <- Task.fromIO (GhcMVar.tryPutMVar refreshRelease ())
@@ -104,8 +106,8 @@ spec = do
                     GhcPrelude.Just () -> do
                       AsyncTask.requestThreadTermination requestTask
                       completion <- AsyncTask.race
-                        (AsyncTask.waitOutcome requestTask :: Task.Task Text (AsyncTask.Outcome Text WaiTest.SResponse))
-                        (AsyncTask.sleep 5000 :: Task.Task Text Unit)
+                        (AsyncTask.waitOutcome requestTask :: Task Text (AsyncTask.Outcome Text WaiTest.SResponse))
+                        (AsyncTask.sleep 5000 :: Task Text Unit)
                       case completion of
                         AsyncTask.LeftWon AsyncTask.Interrupted -> Task.yield (GhcPrelude.Right ())
                         AsyncTask.LeftWon _ -> Task.yield (GhcPrelude.Left "Expected authentication cancellation to escape the WAI request")
@@ -150,8 +152,8 @@ invalidTokenRequest =
     , Wai.rawPathInfo = "/commands/auth-probe"
     , Wai.pathInfo = ["commands", "auth-probe"]
     , Wai.requestHeaders =
-        [ ( HTTP.hAuthorization
-          , Text.concat ["Bearer ", Jwt.makeMalformedToken]
+        [ ( Header.hAuthorization
+          , Text.concat ["Bearer ", JwtCore.makeMalformedToken]
               |> Text.toBytes
               |> Bytes.unwrap
           )
@@ -163,7 +165,7 @@ requestWithUnknownKid :: Wai.Request
 requestWithUnknownKid =
   invalidTokenRequest
     { Wai.requestHeaders =
-        [ ( HTTP.hAuthorization
+        [ ( Header.hAuthorization
           , [fmt|Bearer #{tokenWithUnknownKid}|]
               |> Text.toBytes
               |> Bytes.unwrap
@@ -184,13 +186,13 @@ tokenWithUnknownKid = do
         Json.encodeText header
           |> Text.toBytes
           |> Bytes.unwrap
-          |> GhcBase64Url.encodeUnpadded
+          |> Base64URL.encodeUnpadded
           |> Bytes.fromLegacy
           |> Text.fromBytes
   [fmt|#{encodedHeader}.e30.signature|]
 
 
-blockedJwksApplication :: GhcMVar.MVar () -> GhcMVar.MVar () -> Wai.Application
+blockedJwksApplication :: MVar () -> MVar () -> Wai.Application
 blockedJwksApplication refreshStarted refreshRelease _request respond = do
   GhcMVar.putMVar refreshStarted ()
   GhcMVar.takeMVar refreshRelease

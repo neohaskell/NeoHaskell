@@ -7,7 +7,7 @@ import Core
 import Json qualified
 import Map qualified
 import Service.AccessControl (AccessError (..), QueryEndpointError)
-import Service.AccessControl qualified as Auth
+import Service.AccessControl qualified as AccessControl
 import Service.Query.Core qualified
 import Service.Query.Endpoint qualified as Endpoint
 import Service.Query.Pagination (QueryPageRequest (..), QueryPageResponse (..), absoluteMaxLimit)
@@ -249,7 +249,7 @@ spec = do
         result <- Endpoint.createQueryByIdEndpoint @AuthenticatedQuery guardedStore Nothing requestedId |> Task.asResult
         observedIds <- lookupIds |> ConcurrentVar.peek
         observedIds |> shouldBe Array.empty
-        result |> shouldBe (Err (Auth.AuthorizationError Unauthenticated))
+        result |> shouldBe (Err (AccessControl.AuthorizationError Unauthenticated))
 
       it "uses the same not-found outcome for missing and row-denied objects" \_ -> do
         store <- InMemoryStore.new @OwnerOnlyQuery |> Task.mapError toText
@@ -265,8 +265,8 @@ spec = do
         let user = testUser "user-2" []
         deniedResult <- handler (Just user) storedId |> Task.asResult
         missingResult <- handler (Just user) missingId |> Task.asResult
-        deniedResult |> shouldBe (Err Auth.QueryNotFound)
-        missingResult |> shouldBe (Err Auth.QueryNotFound)
+        deniedResult |> shouldBe (Err AccessControl.QueryNotFound)
+        missingResult |> shouldBe (Err AccessControl.QueryNotFound)
         observedRenderCalls <- renderCalls |> ConcurrentVar.peek
         observedRenderCalls |> shouldBe 0
 
@@ -283,7 +283,7 @@ spec = do
           result <- Endpoint.createQueryEndpoint @AuthenticatedQuery store Nothing Nothing defaultPageRequest |> Task.asResult
 
           case result of
-            Err (Auth.AuthorizationError Unauthenticated) -> pass
+            Err (AccessControl.AuthorizationError Unauthenticated) -> pass
             Err other -> fail [fmt|Expected Unauthenticated, got: #{ToText.toText other}|]
             Ok _ -> fail "Expected Unauthenticated error, but query succeeded"
 
@@ -341,7 +341,7 @@ spec = do
           result <- Endpoint.createQueryEndpoint @PermissionQuery store (Just userWithoutPerm) Nothing defaultPageRequest |> Task.asResult
 
           case result of
-            Err (Auth.AuthorizationError (InsufficientPermissions perms)) -> do
+            Err (AccessControl.AuthorizationError (InsufficientPermissions perms)) -> do
               perms |> shouldBe ["admin:read"]
             Err other -> fail [fmt|Expected InsufficientPermissions, got: #{ToText.toText other}|]
             Ok _ -> fail "Expected InsufficientPermissions error, but query succeeded"
@@ -419,6 +419,6 @@ errorToText err = case err of
 -- | Convert QueryEndpointError to Text for tests.
 endpointErrorToText :: QueryEndpointError -> Text
 endpointErrorToText err = case err of
-  Auth.AuthorizationError authErr -> ToText.toText authErr
-  Auth.QueryNotFound -> "Query object not found"
-  Auth.StorageError msg -> msg
+  AccessControl.AuthorizationError authErr -> ToText.toText authErr
+  AccessControl.QueryNotFound -> "Query object not found"
+  AccessControl.StorageError msg -> msg

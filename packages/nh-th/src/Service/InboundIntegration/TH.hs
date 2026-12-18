@@ -11,7 +11,7 @@ import Basics
 import Control.Monad.Fail qualified as MonadFail
 import Language.Haskell.TH.Lib qualified as THLib
 import Language.Haskell.TH.Ppr qualified as THPpr
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as THSyntax
 import Maybe (Maybe (..))
 import Service.CommandExecutor.TH (deriveKnownHash)
 import Text (Text)
@@ -23,50 +23,50 @@ import Text qualified
 -- @workerImpl :: Config -> Integration.TypedInbound '[ '(Command, Entity)]@
 -- must be in scope. The output list is copied into 'InboundOutputsOf' so the
 -- Event Model can check every command and its target.
-inboundIntegration :: TH.Name -> THLib.DecsQ
+inboundIntegration :: THSyntax.Name -> THLib.DecsQ
 inboundIntegration handlerName = do
-  workerName <- TH.lookupValueName "workerImpl"
+  workerName <- THSyntax.lookupValueName "workerImpl"
     >>= required "Missing workerImpl. Define workerImpl :: Config -> Integration.TypedInbound Outputs before inboundIntegration."
-  workerInfo <- TH.reify workerName
+  workerInfo <- THSyntax.reify workerName
   (configType, outputsType) <- case workerInfo of
-    TH.VarI _ signature _ -> parseWorkerSignature signature
+    THSyntax.VarI _ signature _ -> parseWorkerSignature signature
     _ -> MonadFail.fail "Could not inspect workerImpl signature."
 
   className <- lookupType "InboundIntegration"
   configFamilyName <- lookupType "InboundConfigOf"
   outputsFamilyName <- lookupType "InboundOutputsOf"
   nameFamilyName <- lookupType "NameOf"
-  let handlerType = TH.ConT handlerName
+  let handlerType = THSyntax.ConT handlerName
   let instanceDeclaration =
-        TH.InstanceD Nothing [] (TH.ConT className `TH.AppT` handlerType)
-          [ TH.TySynInstD (TH.TySynEqn Nothing (TH.ConT configFamilyName `TH.AppT` handlerType) configType)
-          , TH.TySynInstD (TH.TySynEqn Nothing (TH.ConT outputsFamilyName `TH.AppT` handlerType) outputsType)
-          , TH.ValD (TH.VarP (TH.mkName "workerImplFor")) (TH.NormalB (TH.VarE workerName)) []
+        THSyntax.InstanceD Nothing [] (THSyntax.ConT className `THSyntax.AppT` handlerType)
+          [ THSyntax.TySynInstD (THSyntax.TySynEqn Nothing (THSyntax.ConT configFamilyName `THSyntax.AppT` handlerType) configType)
+          , THSyntax.TySynInstD (THSyntax.TySynEqn Nothing (THSyntax.ConT outputsFamilyName `THSyntax.AppT` handlerType) outputsType)
+          , THSyntax.ValD (THSyntax.VarP (THSyntax.mkName "workerImplFor")) (THSyntax.NormalB (THSyntax.VarE workerName)) []
           ]
-  let handlerNameText = TH.nameBase handlerName
+  let handlerNameText = THSyntax.nameBase handlerName
   let nameDeclaration =
-        TH.TySynInstD
-          (TH.TySynEqn Nothing (TH.ConT nameFamilyName `TH.AppT` handlerType) (TH.LitT (TH.StrTyLit handlerNameText)))
+        THSyntax.TySynInstD
+          (THSyntax.TySynEqn Nothing (THSyntax.ConT nameFamilyName `THSyntax.AppT` handlerType) (THSyntax.LitT (THSyntax.StrTyLit handlerNameText)))
   hashDeclarations <- deriveKnownHash handlerNameText
   pure ([nameDeclaration, instanceDeclaration] ++ hashDeclarations)
 
 
-parseWorkerSignature :: TH.Type -> TH.Q (TH.Type, TH.Type)
+parseWorkerSignature :: THSyntax.Type -> THSyntax.Q (THSyntax.Type, THSyntax.Type)
 parseWorkerSignature signature = case signature of
-  TH.ForallT _ _ inner -> parseWorkerSignature inner
-  TH.SigT inner _ -> parseWorkerSignature inner
-  TH.AppT (TH.AppT TH.ArrowT configType) (TH.AppT (TH.ConT inboundType) outputsType)
-    | TH.nameBase inboundType == "TypedInbound" -> pure (configType, outputsType)
+  THSyntax.ForallT _ _ inner -> parseWorkerSignature inner
+  THSyntax.SigT inner _ -> parseWorkerSignature inner
+  THSyntax.AppT (THSyntax.AppT THSyntax.ArrowT configType) (THSyntax.AppT (THSyntax.ConT inboundType) outputsType)
+    | THSyntax.nameBase inboundType == "TypedInbound" -> pure (configType, outputsType)
   _ -> MonadFail.fail [fmt|workerImpl must have type Config -> Integration.TypedInbound Outputs. Found: #{THPpr.pprint signature}|]
 
 
-lookupType :: Text -> TH.Q TH.Name
+lookupType :: Text -> THSyntax.Q THSyntax.Name
 lookupType name = do
-  result <- TH.lookupTypeName (Text.toLinkedList name)
+  result <- THSyntax.lookupTypeName (Text.toLinkedList name)
   required [fmt|Missing #{name}. Import Core before inboundIntegration.|] result
 
 
-required :: Text -> Maybe value -> TH.Q value
+required :: Text -> Maybe value -> THSyntax.Q value
 required message result = case result of
   Just value -> pure value
   Nothing -> MonadFail.fail (Text.toLinkedList message)

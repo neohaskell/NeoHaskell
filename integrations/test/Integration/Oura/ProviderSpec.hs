@@ -6,7 +6,7 @@ import Auth.OAuth2.Provider (OAuth2ProviderConfig (..))
 import Auth.OAuth2.Types (ClientId (..), Provider (..), RedirectUri, Scope (..), mkClientSecret, mkRedirectUri)
 import Basics (panic, (|>))
 import Integration.Oura.Provider (makeOuraConfig, ouraProvider)
-import LinkedList qualified
+import LinkedList (LinkedList)
 import Result (Result (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Text (Text)
@@ -67,7 +67,7 @@ spec = do
 
         let scopeNames = config.scopes |> Array.map (\(Scope name) -> name) |> Array.toLinkedList
 
-        scopeNames `shouldBe` (["email", "personal", "daily", "heartrate", "workout", "tag", "session", "spo2"] :: LinkedList.LinkedList Text)
+        scopeNames `shouldBe` (["email", "personal", "daily", "heartrate", "workout", "tag", "session", "spo2"] :: LinkedList Text)
 
       it "has correct provider endpoints in config" do
         let clientId = ClientId "test-client-id"

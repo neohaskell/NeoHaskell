@@ -74,10 +74,9 @@ import Collection (Collection (..))
 import Control.Monad qualified
 import Data.Default (Default (..))
 import Data.Foldable qualified
-import Data.Vector ((!?), (++), (//), enumFromTo)
+import Data.Vector (Vector, (!?), (++), (//), enumFromTo)
 import Data.Vector qualified
 import Function qualified
-import GHC.IsList qualified as GHC
 import IO (IO)
 import LinkedList (LinkedList)
 import LinkedList qualified
@@ -90,7 +89,7 @@ import Prelude qualified
 -- | Representation of fast immutable arrays. You can create arrays of integers
 -- (@Array Int@) or strings (@Array String@) or any other type of value you can
 -- dream up.
-newtype Array a = Array (Data.Vector.Vector a)
+newtype Array a = Array (Vector a)
   deriving (Prelude.Eq, Prelude.Show, Prelude.Ord, Prelude.Functor, Generic)
 
 
@@ -137,7 +136,7 @@ instance Collection Array where
   reverseImpl = reverse
 
 
-instance GHC.IsList (Array a) where
+instance IsList (Array a) where
   type Item (Array a) = a
   fromList =
     fromLinkedList
@@ -145,7 +144,7 @@ instance GHC.IsList (Array a) where
 
 
 -- | Helper function to unwrap an array
-unwrap :: Array a -> Data.Vector.Vector a
+unwrap :: Array a -> Vector a
 unwrap (Array v) = v
 
 
@@ -537,9 +536,9 @@ last (Array vector) = do
 
 -- | Convert a Haskell Vector to a NeoHaskell Array.
 -- Only use this for compatibility with legacy code.
--- >>> fromLegacy (Data.Vector.fromList [1,2,3] :: Data.Vector.Vector Int)
+-- >>> fromLegacy (Data.Vector.fromList [1,2,3] :: Vector Int)
 -- Array [1,2,3]
-fromLegacy :: Data.Vector.Vector a -> Array a
+fromLegacy :: Vector a -> Array a
 fromLegacy = Array
 
 

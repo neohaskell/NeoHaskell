@@ -21,7 +21,7 @@ import Config.Builder (defaultsTo, doc, envVar, field, required)
 import Config.Core (ConfigError (..), FieldDef (..), FieldModifier (..), validateFieldDef)
 import Core
 import GHC.Enum qualified as GhcEnum
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as Syntax
 import LinkedList qualified
 import Test
 import Text qualified
@@ -65,7 +65,7 @@ makeFieldDef :: Text -> [FieldModifier] -> FieldDef
 makeFieldDef name mods =
   FieldDef
     { fieldName = name
-    , fieldType = TH.ConT (TH.mkName "Text")
+    , fieldType = Syntax.ConT (Syntax.mkName "Text")
     , fieldModifiers = mods
     }
 
@@ -101,7 +101,7 @@ spec = do
         let fdA = makeFieldDef "a" []  -- 2 errors
         let fdB = makeFieldDef "b" [ModDoc "doc"]  -- 1 error
         let fdC = makeFieldDef "c" [ModRequired]  -- 1 error
-        let fdD = makeFieldDef "d" [ModDoc "d", ModRequired, ModDefault (TH.lift (1 :: Int))]  -- 1 error
+        let fdD = makeFieldDef "d" [ModDoc "d", ModRequired, ModDefault (Syntax.lift (1 :: Int))]  -- 1 error
         let errors = validateFieldDef fdA ++ validateFieldDef fdB ++ validateFieldDef fdC ++ validateFieldDef fdD
         -- All errors should be collected, not just from first field
         errors |> shouldSatisfy (\errs ->

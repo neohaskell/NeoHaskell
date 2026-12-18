@@ -6,13 +6,14 @@ module Main (main) where
 import Array qualified
 import Decider (Decision (..))
 import Decider qualified
+import Erasable (Erasable)
 import Erasable qualified
 import Integration qualified
 import Json qualified
 import Service.Auth (UserClaims (..))
 import Service.Auth qualified as Auth
-import Service.Entity.Core qualified as Entity
-import Service.Query.Core qualified as Query
+import Service.Entity.Core qualified as EntityCore
+import Service.Query.Core qualified as QueryCore
 import Task qualified
 import Test
 import Test.Hspec qualified as Hspec
@@ -58,9 +59,9 @@ spec = do
                     createdSecond = verified,
                     createdMapped = verified
                   }
-            let probeEntity = Entity.updateImpl (ProtectedEventProtectedCreated probe) (Entity.initialStateImpl @ProtectedEntity)
-            case Query.combine probeEntity Nothing :: Query.QueryAction ProtectedView of
-              Query.Update view ->
+            let probeEntity = EntityCore.updateImpl (ProtectedEventProtectedCreated probe) (EntityCore.initialStateImpl @ProtectedEntity)
+            case QueryCore.combine probeEntity Nothing :: QueryCore.QueryAction ProtectedView of
+              QueryCore.Update view ->
                 case Json.decode @ProtectedView (Json.toJSON view) of
                   Err _ -> panic "Generated query did not decode its protected fields"
                   Ok decoded ->
@@ -101,10 +102,10 @@ spec = do
                     expectProtectedField value decoded.createdFirst
                     expectProtectedField value decoded.createdSecond
                     expectProtectedField value decoded.createdMapped
-                let entity = Entity.updateImpl decodedEvent (Entity.initialStateImpl @ProtectedEntity)
+                let entity = EntityCore.updateImpl decodedEvent (EntityCore.initialStateImpl @ProtectedEntity)
                 expectProtectedFields entity.firstSecret entity.secondSecret entity.mappedSecret value
-                case Query.combine entity Nothing :: Query.QueryAction ProtectedView of
-                  Query.Update view -> do
+                case QueryCore.combine entity Nothing :: QueryCore.QueryAction ProtectedView of
+                  QueryCore.Update view -> do
                     expectProtectedFields view.firstSecret view.secondSecret view.mappedSecret value
                     let stored = Json.toJSON view
                     case Json.decode @ProtectedView stored of
@@ -117,8 +118,8 @@ spec = do
                         displayed |> shouldSatisfy (\output -> not (Text.contains "nested-private-alias" output))
                         displayed |> shouldSatisfy (\output -> not (Text.contains (Erasable.reference value) output))
                         displayed |> shouldSatisfy (\output -> not (Text.contains "$erasable" output))
-                  Query.Delete -> fail "Protected query was deleted"
-                  Query.NoOp -> fail "Protected query was not updated"
+                  QueryCore.Delete -> fail "Protected query was deleted"
+                  QueryCore.NoOp -> fail "Protected query was not updated"
 
   describe "Protected erasure result command" do
     it "keeps its protected payload out of Show" \_ -> do
@@ -188,7 +189,7 @@ spec = do
         Decider.AcceptCommand _ _ -> fail "A userless transport accepted the erasure request"
 
 
-expectProtectedFields :: Maybe (Erasable.Erasable SecretPayload) -> Maybe (Erasable.Erasable SecretPayload) -> Maybe (Erasable.Erasable SecretPayload) -> Erasable.Erasable SecretPayload -> Task Text Unit
+expectProtectedFields :: Maybe (Erasable SecretPayload) -> Maybe (Erasable SecretPayload) -> Maybe (Erasable SecretPayload) -> Erasable SecretPayload -> Task Text Unit
 expectProtectedFields first second mapped original =
   case (first, second, mapped) of
     (Just firstValue, Just secondValue, Just mappedValue) -> do
@@ -198,7 +199,7 @@ expectProtectedFields first second mapped original =
     _ -> fail "A protected field was missing"
 
 
-expectProtectedField :: Erasable.Erasable SecretPayload -> Erasable.Erasable SecretPayload -> Task Text Unit
+expectProtectedField :: Erasable SecretPayload -> Erasable SecretPayload -> Task Text Unit
 expectProtectedField expected actual = do
   Erasable.reference actual |> shouldBe (Erasable.reference expected)
   (Json.toJSON actual == Json.toJSON expected) |> shouldBe True

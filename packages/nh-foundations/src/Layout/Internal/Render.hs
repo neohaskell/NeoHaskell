@@ -8,8 +8,8 @@ import Array qualified
 import Data.Char qualified as GhcChar
 import Layout.Internal (Blueprint, RenderOptions (..), WrapMode (..), unwrap)
 import Prelude qualified
-import Prettyprinter qualified as GhcPretty
-import Prettyprinter.Render.Text qualified as GhcPrettyRender
+import Prettyprinter qualified as Prettyprinter
+import Prettyprinter.Render.Text qualified as PrettyprinterText
 import Text (Text)
 import Text qualified
 
@@ -20,30 +20,30 @@ renderWith options blueprint =
     Balanced ->
       blueprint
         |> unwrap
-        |> GhcPretty.layoutSmart (toLayoutOptions options)
-        |> GhcPrettyRender.renderStrict
+        |> Prettyprinter.layoutSmart (toLayoutOptions options)
+        |> PrettyprinterText.renderStrict
         |> stripTrailingWhitespaceBeforeNewline
         |> sanitizeRenderOutput
     Fast ->
       blueprint
         |> unwrap
-        |> GhcPretty.layoutPretty (toFastLayoutOptions options)
-        |> GhcPrettyRender.renderStrict
+        |> Prettyprinter.layoutPretty (toFastLayoutOptions options)
+        |> PrettyprinterText.renderStrict
         |> sanitizeRenderOutput
     Compact ->
       blueprint
         |> unwrap
-        |> GhcPretty.group
-        |> GhcPretty.layoutPretty (GhcPretty.LayoutOptions {GhcPretty.layoutPageWidth = GhcPretty.AvailablePerLine 10_000 1.0})
-        |> GhcPrettyRender.renderStrict
+        |> Prettyprinter.group
+        |> Prettyprinter.layoutPretty (Prettyprinter.LayoutOptions {Prettyprinter.layoutPageWidth = Prettyprinter.AvailablePerLine 10_000 1.0})
+        |> PrettyprinterText.renderStrict
         |> sanitizeRenderOutput
 
 
-toLayoutOptions :: RenderOptions -> GhcPretty.LayoutOptions
+toLayoutOptions :: RenderOptions -> Prettyprinter.LayoutOptions
 toLayoutOptions options =
-  GhcPretty.LayoutOptions
-    { GhcPretty.layoutPageWidth =
-        GhcPretty.AvailablePerLine
+  Prettyprinter.LayoutOptions
+    { Prettyprinter.layoutPageWidth =
+        Prettyprinter.AvailablePerLine
           options.maxWidth
           (Prelude.realToFrac options.ribbonFraction)
     }
@@ -52,14 +52,14 @@ toLayoutOptions options =
 -- | Fast mode intentionally uses a minimal width (fastWidth = 1) to force
 -- aggressive line breaks via the greedy layoutPretty algorithm. This bypasses
 -- the user's maxWidth setting. Use Balanced mode (layoutSmart) for width-aware layout.
-toFastLayoutOptions :: RenderOptions -> GhcPretty.LayoutOptions
+toFastLayoutOptions :: RenderOptions -> Prettyprinter.LayoutOptions
 toFastLayoutOptions options =
   let fastRibbon = options.ribbonFraction * 0.4
       fastWidth = 1
   in
-    GhcPretty.LayoutOptions
-      { GhcPretty.layoutPageWidth =
-          GhcPretty.AvailablePerLine
+    Prettyprinter.LayoutOptions
+      { Prettyprinter.layoutPageWidth =
+          Prettyprinter.AvailablePerLine
             fastWidth
             (Prelude.realToFrac fastRibbon)
       }

@@ -12,14 +12,14 @@ import Maybe (Maybe (..))
 import Result (Result (..))
 import Service.Auth qualified as Auth
 import Service.CommandExecutor.CommandExecutionFailure qualified as CommandExecutionFailure
-import Service.CommandExecutor.Core qualified as Executor
-import Service.EntityFetcher.Core qualified as Fetcher
+import Service.CommandExecutor.Core qualified as CommandExecutorCore
+import Service.EntityFetcher.Core qualified as EntityFetcherCore
 import Service.Event qualified as Event
 import Service.Event.EventMetadata (EventMetadata (..))
 import Service.Event.EventMetadata qualified as EventMetadata
 import Service.Event.EntityName (EntityName (..))
 import Service.Event.StreamId qualified as StreamId
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.EventStore.InMemory qualified as InMemory
 import Stream qualified
 import Task qualified
@@ -46,13 +46,13 @@ spec = do
 
   describe "persisted command metadata" do
     it "records the verified actor and server request correlation" \_ -> do
-      store <- InMemory.new |> Task.map (EventStore.castEventStore @CartEvent) |> Task.mapError toText
+      store <- InMemory.new |> Task.map (EventStoreCore.castEventStore @CartEvent) |> Task.mapError toText
       cartId <- Uuid.generate
       let entityName = EntityName "CartEntity"
       let streamId = StreamId.toStreamId cartId
       seed <- Event.payloadFromEvents entityName streamId [CartCreated cartId]
       store.insert seed |> Task.mapError toText |> Task.map (\_ -> unit)
-      fetcher <- Fetcher.new store initialCartState applyCartEvent |> Task.mapError toText
+      fetcher <- EntityFetcherCore.new store initialCartState applyCartEvent |> Task.mapError toText
       let claims = UserClaims
             { sub = "metadata-test-user"
             , email = Nothing
@@ -64,16 +64,16 @@ spec = do
       context <- Auth.authenticatedContext claims
       let command = AuthenticatedAddItem {cartId, itemId = Uuid.nil, amount = 1}
       result <-
-        Executor.execute
+        CommandExecutorCore.execute
           (executionDependencies store fetcher entityName)
-          (Executor.FromRequest context)
+          (CommandExecutorCore.FromRequest context)
           command
           |> Task.mapError CommandExecutionFailure.message
       case result of
-        Executor.CommandAccepted {eventsAppended} -> eventsAppended |> shouldBe 1
+        CommandExecutorCore.CommandAccepted {eventsAppended} -> eventsAppended |> shouldBe 1
         other -> fail [fmt|Expected accepted command, received #{toText other}|]
       messages <- store.readAllStreamEvents entityName streamId |> Task.mapError toText
-      events <- messages |> Stream.toArray |> Task.map EventStore.collectStreamEvents
+      events <- messages |> Stream.toArray |> Task.map EventStoreCore.collectStreamEvents
       Array.length events |> shouldBe 2
       case Array.last events of
         Nothing -> fail "Expected a saved command event"
@@ -84,31 +84,31 @@ spec = do
       store.close |> Task.mapError toText
 
     it "does not treat source actor attribution as authenticated claims" \_ -> do
-      store <- InMemory.new |> Task.map (EventStore.castEventStore @CartEvent) |> Task.mapError toText
-      fetcher <- Fetcher.new store initialCartState applyCartEvent |> Task.mapError toText
+      store <- InMemory.new |> Task.map (EventStoreCore.castEventStore @CartEvent) |> Task.mapError toText
+      fetcher <- EntityFetcherCore.new store initialCartState applyCartEvent |> Task.mapError toText
       sourceMetadataBase <- EventMetadata.new
       let sourceMetadata = sourceMetadataBase {relatedUserSub = Just "historical-actor"}
       cartId <- Uuid.generate
       let command = AuthenticatedAddItem {cartId, itemId = Uuid.nil, amount = 1}
       result <-
-        Executor.execute
+        CommandExecutorCore.execute
           (executionDependencies store fetcher (EntityName "CartEntity"))
-          (Executor.FromEvent Auth.emptyContext sourceMetadata)
+          (CommandExecutorCore.FromEvent Auth.emptyContext sourceMetadata)
           command
           |> Task.mapError CommandExecutionFailure.message
       case result of
-        Executor.CommandUnauthorized {} -> pass
+        CommandExecutorCore.CommandUnauthorized {} -> pass
         other -> fail [fmt|Expected an unauthenticated result, received #{toText other}|]
       store.close |> Task.mapError toText
 
     it "allocates a distinct correlation for each nil request ID" \_ -> do
-      store <- InMemory.new |> Task.map (EventStore.castEventStore @CartEvent) |> Task.mapError toText
+      store <- InMemory.new |> Task.map (EventStoreCore.castEventStore @CartEvent) |> Task.mapError toText
       cartId <- Uuid.generate
       let entityName = EntityName "CartEntity"
       let streamId = StreamId.toStreamId cartId
       seed <- Event.payloadFromEvents entityName streamId [CartCreated cartId]
       store.insert seed |> Task.mapError toText |> Task.map (\_ -> unit)
-      fetcher <- Fetcher.new store initialCartState applyCartEvent |> Task.mapError toText
+      fetcher <- EntityFetcherCore.new store initialCartState applyCartEvent |> Task.mapError toText
       let claims = UserClaims
             { sub = "nil-request-user"
             , email = Nothing
@@ -120,22 +120,22 @@ spec = do
       let context = Auth.emptyContext {Auth.user = Just claims}
       let command = AuthenticatedAddItem {cartId, itemId = Uuid.nil, amount = 1}
       firstResult <-
-        Executor.execute
+        CommandExecutorCore.execute
           (executionDependencies store fetcher entityName)
-          (Executor.FromRequest context)
+          (CommandExecutorCore.FromRequest context)
           command
           |> Task.mapError CommandExecutionFailure.message
       secondResult <-
-        Executor.execute
+        CommandExecutorCore.execute
           (executionDependencies store fetcher entityName)
-          (Executor.FromRequest context)
+          (CommandExecutorCore.FromRequest context)
           command
           |> Task.mapError CommandExecutionFailure.message
       case (firstResult, secondResult) of
-        (Executor.CommandAccepted {}, Executor.CommandAccepted {}) -> pass
+        (CommandExecutorCore.CommandAccepted {}, CommandExecutorCore.CommandAccepted {}) -> pass
         other -> fail [fmt|Expected two accepted commands, received #{toText other}|]
       messages <- store.readAllStreamEvents entityName streamId |> Task.mapError toText
-      events <- messages |> Stream.toArray |> Task.map EventStore.collectStreamEvents
+      events <- messages |> Stream.toArray |> Task.map EventStoreCore.collectStreamEvents
       Array.length events |> shouldBe 3
       case (Array.get 1 events, Array.get 2 events) of
         (Just first, Just second) -> do
@@ -149,13 +149,13 @@ spec = do
       store.close |> Task.mapError toText
 
     it "does not report an event when append fails" \_ -> do
-      store <- InMemory.new |> Task.map (EventStore.castEventStore @CartEvent) |> Task.mapError toText
+      store <- InMemory.new |> Task.map (EventStoreCore.castEventStore @CartEvent) |> Task.mapError toText
       cartId <- Uuid.generate
       let entityName = EntityName "CartEntity"
       let streamId = StreamId.toStreamId cartId
       seed <- Event.payloadFromEvents entityName streamId [CartCreated cartId]
       store.insert seed |> Task.mapError toText |> Task.map (\_ -> unit)
-      fetcher <- Fetcher.new store initialCartState applyCartEvent |> Task.mapError toText
+      fetcher <- EntityFetcherCore.new store initialCartState applyCartEvent |> Task.mapError toText
       let claims = UserClaims
             { sub = "failure-user"
             , email = Nothing
@@ -166,30 +166,30 @@ spec = do
             }
       context <- Auth.authenticatedContext claims
       let command = AuthenticatedAddItem {cartId, itemId = Uuid.nil, amount = 1}
-      let failure = EventStore.InsertionError (Event.InsertionFailed "private-store-error-sentinel")
-      let failedStore = store {EventStore.insert = \_ -> Task.throw failure}
+      let failure = EventStoreCore.InsertionError (Event.InsertionFailed "private-store-error-sentinel")
+      let failedStore = store {EventStoreCore.insert = \_ -> Task.throw failure}
       result <-
-        Executor.execute
+        CommandExecutorCore.execute
           (executionDependencies failedStore fetcher entityName)
-          (Executor.FromRequest context)
+          (CommandExecutorCore.FromRequest context)
           command
           |> Task.mapError CommandExecutionFailure.message
       case result of
-        Executor.CommandFailed {} -> pass
+        CommandExecutorCore.CommandFailed {} -> pass
         other -> fail [fmt|Expected append failure, received #{toText other}|]
       messages <- store.readAllStreamEvents entityName streamId |> Task.mapError toText
-      events <- messages |> Stream.toArray |> Task.map EventStore.collectStreamEvents
+      events <- messages |> Stream.toArray |> Task.map EventStoreCore.collectStreamEvents
       Array.length events |> shouldBe 1
       store.close |> Task.mapError toText
 
     it "stops after bounded append conflicts without saving a candidate" \_ -> do
-      store <- InMemory.new |> Task.map (EventStore.castEventStore @CartEvent) |> Task.mapError toText
+      store <- InMemory.new |> Task.map (EventStoreCore.castEventStore @CartEvent) |> Task.mapError toText
       cartId <- Uuid.generate
       let entityName = EntityName "CartEntity"
       let streamId = StreamId.toStreamId cartId
       seed <- Event.payloadFromEvents entityName streamId [CartCreated cartId]
       store.insert seed |> Task.mapError toText |> Task.map (\_ -> unit)
-      fetcher <- Fetcher.new store initialCartState applyCartEvent |> Task.mapError toText
+      fetcher <- EntityFetcherCore.new store initialCartState applyCartEvent |> Task.mapError toText
       let claims = UserClaims
             { sub = "conflict-user"
             , email = Nothing
@@ -200,32 +200,32 @@ spec = do
             }
       context <- Auth.authenticatedContext claims
       let command = AuthenticatedAddItem {cartId, itemId = Uuid.nil, amount = 1}
-      let conflict = EventStore.InsertionError Event.ConsistencyCheckFailed
-      let conflictingStore = store {EventStore.insert = \_ -> Task.throw conflict}
+      let conflict = EventStoreCore.InsertionError Event.ConsistencyCheckFailed
+      let conflictingStore = store {EventStoreCore.insert = \_ -> Task.throw conflict}
       result <-
-        Executor.execute
+        CommandExecutorCore.execute
           (executionDependencies conflictingStore fetcher entityName)
-          (Executor.FromRequest context)
+          (CommandExecutorCore.FromRequest context)
           command
           |> Task.mapError CommandExecutionFailure.message
       case result of
-        Executor.CommandFailed {retriesAttempted} -> retriesAttempted |> shouldBe 10
+        CommandExecutorCore.CommandFailed {retriesAttempted} -> retriesAttempted |> shouldBe 10
         other -> fail [fmt|Expected bounded retry failure, received #{toText other}|]
       messages <- store.readAllStreamEvents entityName streamId |> Task.mapError toText
-      events <- messages |> Stream.toArray |> Task.map EventStore.collectStreamEvents
+      events <- messages |> Stream.toArray |> Task.map EventStoreCore.collectStreamEvents
       Array.length events |> shouldBe 1
       store.close |> Task.mapError toText
 
     it "reports synchronous IO failures without scoped metadata or exception text" \_ -> do
-      store <- InMemory.new |> Task.map (EventStore.castEventStore @CartEvent) |> Task.mapError toText
-      fetcher <- Fetcher.new store initialCartState applyCartEvent |> Task.mapError toText
+      store <- InMemory.new |> Task.map (EventStoreCore.castEventStore @CartEvent) |> Task.mapError toText
+      fetcher <- EntityFetcherCore.new store initialCartState applyCartEvent |> Task.mapError toText
       context <- Auth.trustedContext
       cartId <- Uuid.generate
       let entityName = EntityName "CartEntity"
       let command = AuthenticatedAddItem {cartId, itemId = Uuid.nil, amount = 1}
       let throwingFetcher =
             fetcher
-              { Fetcher.fetch = \_ _ ->
+              { EntityFetcherCore.fetch = \_ _ ->
                   Task.fromIO (panic "private-io-exception-sentinel")
               }
       Log.withScope
@@ -233,20 +233,20 @@ spec = do
         , ("streamId", "ambient-stream-id-sentinel")
         ] do
         result <-
-          Executor.execute
+          CommandExecutorCore.execute
             (executionDependencies store throwingFetcher entityName)
-            (Executor.FromRequest context)
+            (CommandExecutorCore.FromRequest context)
             command
             |> Task.asResult
         case result of
-          Err (Executor.SynchronousExecutionFailed _) -> pass
+          Err (CommandExecutorCore.SynchronousExecutionFailed _) -> pass
           Err other -> fail [fmt|Expected a synchronous execution failure, received #{CommandExecutionFailure.message other}|]
           Ok executionResult -> fail [fmt|Expected the IO exception to fail the command, received #{toText executionResult}|]
       store.close |> Task.mapError toText
 
     it "reports an interrupted command attempt when cancelled" \_ -> do
-      store <- InMemory.new |> Task.map (EventStore.castEventStore @CartEvent) |> Task.mapError toText
-      fetcher <- Fetcher.new store initialCartState applyCartEvent |> Task.mapError toText
+      store <- InMemory.new |> Task.map (EventStoreCore.castEventStore @CartEvent) |> Task.mapError toText
+      fetcher <- EntityFetcherCore.new store initialCartState applyCartEvent |> Task.mapError toText
       context <- Auth.trustedContext
       cartId <- Uuid.generate
       let entityName = EntityName "CartEntity"
@@ -254,16 +254,16 @@ spec = do
       fetchStarted <- ConcurrentVar.containing False
       let blockingFetcher =
             fetcher
-              { Fetcher.fetch = \_ _ -> do
+              { EntityFetcherCore.fetch = \_ _ -> do
                   fetchStarted |> ConcurrentVar.modify (\_ -> True)
                   AsyncTask.sleep 100000
-                  Task.yield Fetcher.EntityNotFound
+                  Task.yield EntityFetcherCore.EntityNotFound
               }
       commandTask <-
         AsyncTask.run
-          (Executor.execute
+          (CommandExecutorCore.execute
             (executionDependencies store blockingFetcher entityName)
-            (Executor.FromRequest context)
+            (CommandExecutorCore.FromRequest context)
             command)
           |> Task.mapError CommandExecutionFailure.message
       AsyncTask.sleep 50 |> Task.mapError (\_ -> "sleep error" :: Text)
@@ -278,13 +278,13 @@ spec = do
 
 
 executionDependencies ::
-  EventStore.EventStore event ->
-  Fetcher.EntityFetcher entity event ->
+  EventStoreCore.EventStore event ->
+  EntityFetcherCore.EntityFetcher entity event ->
   EntityName ->
-  Executor.ExecutionDependencies entity event
+  CommandExecutorCore.ExecutionDependencies entity event
 executionDependencies eventStore entityFetcher entityName =
-  Executor.ExecutionDependencies
-    { Executor.eventStore = eventStore,
-      Executor.entityFetcher = entityFetcher,
-      Executor.entityName = entityName
+  CommandExecutorCore.ExecutionDependencies
+    { CommandExecutorCore.eventStore = eventStore,
+      CommandExecutorCore.entityFetcher = entityFetcher,
+      CommandExecutorCore.entityName = entityName
     }

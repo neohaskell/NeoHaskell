@@ -3,7 +3,9 @@
 -- The core test runner calls 'spec' to exercise map composition and cancellation.
 module AtomicVarSpec (spec) where
 
+import AsyncTask (AsyncTask)
 import AsyncTask qualified
+import AtomicVar (AtomicVar)
 import AtomicVar qualified
 import ConcurrentMap qualified
 import Core
@@ -17,7 +19,7 @@ spec = do
   describe "AtomicVar" do
     it "updates a value inside a map removal transaction" \_ -> do
       status <- AtomicVar.containing True
-      workers <- ConcurrentMap.new @Text @(AtomicVar.AtomicVar Bool)
+      workers <- ConcurrentMap.new @Text @(AtomicVar Bool)
       ConcurrentMap.set "worker" status workers
       removed <-
         workers
@@ -35,7 +37,7 @@ spec = do
     it "replaces a map entry and updates the old value in one transaction" \_ -> do
       existing <- AtomicVar.containing (1 :: Int)
       candidate <- AtomicVar.containing (5 :: Int)
-      workers <- ConcurrentMap.new @Text @(AtomicVar.AtomicVar Int)
+      workers <- ConcurrentMap.new @Text @(AtomicVar Int)
       ConcurrentMap.set "worker" existing workers
       (_, discarded) <-
         workers
@@ -88,7 +90,7 @@ spec = do
         AsyncTask.Crashed _ -> Test.fail "expected cancellation to interrupt the wait"
 
 
-waitForStateChange :: AsyncTask.AsyncTask Text Unit -> Int -> Task Text Unit
+waitForStateChange :: AsyncTask Text Unit -> Int -> Task Text Unit
 waitForStateChange waiter attempts = do
   waiting <- AsyncTask.isWaitingForStateChange waiter
   Task.unless waiting do

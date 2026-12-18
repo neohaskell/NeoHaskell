@@ -22,7 +22,7 @@ import Char qualified
 import DateTime (DateTime)
 import DateTime qualified
 import Http.Client (Method (..), Request, Response)
-import Http.Client qualified as Http
+import Http.Client qualified as HttpClient
 import Http.Client.Internal qualified as HttpInternal
 import Maybe (Maybe (..))
 import Network.URI qualified as URI
@@ -241,16 +241,16 @@ sendObject store method blobKey body = do
     Ok validPath -> Task.yield validPath
   now <- DateTime.now
   let request = signedRequest store method path body now
-  let send = if store.secure then Http.sendSecure else HttpInternal.sendRaw
+  let send = if store.secure then HttpClient.sendSecure else HttpInternal.sendRaw
   send method request body
     |> Task.mapError transportError
 
 
-transportError :: Http.Error -> BlobStoreError
+transportError :: HttpClient.Error -> BlobStoreError
 transportError err = case err of
-  Http.ResponseTooLarge limit -> StorageError [fmt|S3 response exceeded #{limit} bytes|]
-  Http.InvalidUrl _ -> StorageError "S3 endpoint rejected by the HTTP client"
-  Http.Error _ -> StorageError "S3 transport failure (write outcome may be unknown)"
+  HttpClient.ResponseTooLarge limit -> StorageError [fmt|S3 response exceeded #{limit} bytes|]
+  HttpClient.InvalidUrl _ -> StorageError "S3 endpoint rejected by the HTTP client"
+  HttpClient.Error _ -> StorageError "S3 transport failure (write outcome may be unknown)"
 
 
 signedRequest :: S3Store -> Method -> Text -> Bytes -> DateTime -> Request
@@ -263,7 +263,7 @@ signedRequest store method path body now = do
         ]
   let canonical =
         CanonicalRequest
-          { method = Http.methodName method
+          { method = HttpClient.methodName method
           , path
           , query = Array.empty
           , headers
@@ -271,12 +271,12 @@ signedRequest store method path body now = do
           }
   let authorization = SigV4.authorizationHeader store.credentials now canonical
   let baseUrl = store.baseUrl
-  Http.request
-    |> Http.withUrl [fmt|#{baseUrl}#{path}|]
-    |> Http.withTimeout 30
+  HttpClient.request
+    |> HttpClient.withUrl [fmt|#{baseUrl}#{path}|]
+    |> HttpClient.withTimeout 30
     |> withHeaders headers
-    |> Http.addHeader "Authorization" authorization
-    |> Http.withMaxResponseSize maxObjectBytes
+    |> HttpClient.addHeader "Authorization" authorization
+    |> HttpClient.withMaxResponseSize maxObjectBytes
 
 
 maxObjectBytes :: Int
@@ -286,7 +286,7 @@ maxObjectBytes = 256 * 1024 * 1024
 withHeaders :: Array (Text, Text) -> Request -> Request
 withHeaders headers request =
   headers
-    |> Array.foldl (\(name, value) acc -> Http.addHeader name value acc) request
+    |> Array.foldl (\(name, value) acc -> HttpClient.addHeader name value acc) request
 
 
 -- Reject empty or dot path segments so HTTP intermediaries cannot normalize a request to another key.

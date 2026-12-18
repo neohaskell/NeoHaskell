@@ -17,7 +17,7 @@ module Service.CommandExecutor.TH.FreshCommandFixture (
 import Core
 import Decider qualified
 import Json qualified
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as Syntax
 import Service.Auth (RequestContext)
 import Uuid qualified
 
@@ -74,28 +74,28 @@ deriveCommand ''FreshCommand
 -- TH probes -----------------------------------------------------------------
 
 $(do
-    is <- TH.reifyInstances ''Show [TH.ConT ''FreshCommand]
+    is <- Syntax.reifyInstances ''Show [Syntax.ConT ''FreshCommand]
     case is of
       [] -> [d| hasFreshCommandShow :: Bool; hasFreshCommandShow = False |]
       _ : _ -> [d| hasFreshCommandShow :: Bool; hasFreshCommandShow = True |])
 
 
 $(do
-    is <- TH.reifyInstances ''Generic [TH.ConT ''FreshCommand]
+    is <- Syntax.reifyInstances ''Generic [Syntax.ConT ''FreshCommand]
     case is of
       [] -> [d| hasFreshCommandGeneric :: Bool; hasFreshCommandGeneric = False |]
       _ : _ -> [d| hasFreshCommandGeneric :: Bool; hasFreshCommandGeneric = True |])
 
 
 $(do
-    is <- TH.reifyInstances ''Json.ToJSON [TH.ConT ''FreshCommand]
+    is <- Syntax.reifyInstances ''Json.ToJSON [Syntax.ConT ''FreshCommand]
     case is of
       [] -> [d| hasFreshCommandToJSON :: Bool; hasFreshCommandToJSON = False |]
       _ : _ -> [d| hasFreshCommandToJSON :: Bool; hasFreshCommandToJSON = True |])
 
 
 $(do
-    is <- TH.reifyInstances ''Json.FromJSON [TH.ConT ''FreshCommand]
+    is <- Syntax.reifyInstances ''Json.FromJSON [Syntax.ConT ''FreshCommand]
     case is of
       [] -> [d| hasFreshCommandFromJSON :: Bool; hasFreshCommandFromJSON = False |]
       _ : _ -> [d| hasFreshCommandFromJSON :: Bool; hasFreshCommandFromJSON = True |])

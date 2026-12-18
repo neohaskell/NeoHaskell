@@ -41,7 +41,7 @@ module Collection (
 ) where
 
 import Basics hiding (Item)
-import Data.Vector qualified
+import Data.Vector (Vector)
 import IO (IO)
 import LinkedList (LinkedList)
 import Maybe (Maybe (..))
@@ -93,7 +93,7 @@ class Collection (f :: Type -> Type) where
   anyImpl :: (a -> Bool) -> f a -> Bool
 
 
-  fromLegacyImpl :: Data.Vector.Vector a -> f a
+  fromLegacyImpl :: Vector a -> f a
   lastImpl :: f a -> Maybe a
   zipImpl :: f b -> f a -> f (a, b)
   sumIntegersImpl :: f Int -> Int
@@ -258,7 +258,7 @@ any = anyImpl
 
 
 -- | Converts a legacy Vector to a collection.
-fromLegacy :: (Collection f) => Data.Vector.Vector a -> f a
+fromLegacy :: (Collection f) => Vector a -> f a
 fromLegacy = fromLegacyImpl
 
 

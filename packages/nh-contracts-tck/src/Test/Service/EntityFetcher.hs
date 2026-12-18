@@ -6,15 +6,15 @@ import Service.EventStore.Core (EventStore)
 import Service.SnapshotCache.Core (SnapshotCache)
 import Test
 import Test.Service.EntityFetcher.Core (CartEvent, CartState)
-import Test.Service.EntityFetcher.Fetch.Spec qualified as Fetch
-import Test.Service.EntityFetcher.FetchWithCache.Spec qualified as FetchWithCache
+import Test.Service.EntityFetcher.Fetch.Spec qualified as FetchSpec
+import Test.Service.EntityFetcher.FetchWithCache.Spec qualified as FetchWithCacheSpec
 
 
 spec ::
   Task Text (EventStore CartEvent, EntityFetcher CartState CartEvent) -> Spec Unit
 spec newStoreAndFetcher = do
   describe "Entity Fetcher Specification Tests" do
-    Fetch.spec newStoreAndFetcher
+    FetchSpec.spec newStoreAndFetcher
 
 
 specWithCache ::
@@ -22,4 +22,4 @@ specWithCache ::
   Spec Unit
 specWithCache newStoreAndFetcherAndCache = do
   describe "Entity Fetcher with Cache Specification Tests" do
-    FetchWithCache.spec newStoreAndFetcherAndCache
+    FetchWithCacheSpec.spec newStoreAndFetcherAndCache

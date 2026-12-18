@@ -37,7 +37,7 @@ import Auth.Discovery qualified as Discovery
 import Auth.Error (DiscoveryError)
 import Basics
 import Control.Lens qualified as Lens
-import Crypto.JOSE qualified as Jose
+import Crypto.JOSE qualified as JOSE
 import Data.Int qualified as GhcInt
 import Log qualified
 import Map (Map)
@@ -46,7 +46,7 @@ import Maybe (Maybe (..))
 import Result (Result (..))
 import Task (Task)
 import Task qualified
-import Data.Time.Clock.POSIX qualified as GhcPosix
+import Data.Time.Clock.POSIX qualified as GhcPOSIX
 import Prelude qualified
 import Text (Text)
 import ToText (toText)
@@ -54,13 +54,13 @@ import ToText (toText)
 
 -- | Snapshot of cached keys for lock-free reads.
 data KeySnapshot = KeySnapshot
-  { keysByKid :: Map Text Jose.JWK,
+  { keysByKid :: Map Text JOSE.JWK,
     -- ^ Current keys indexed by kid
-    jwkSetsByKid :: Map Text Jose.JWKSet,
+    jwkSetsByKid :: Map Text JOSE.JWKSet,
     -- ^ Pre-built singleton JWKSets per kid (avoid per-request allocation)
-    cachedJwkSet :: Jose.JWKSet,
+    cachedJwkSet :: JOSE.JWKSet,
     -- ^ Pre-built JWKSet with all keys (for tokens without kid)
-    allKeysArray :: Array Jose.JWK,
+    allKeysArray :: Array JOSE.JWK,
     -- ^ Pre-built array of all keys (for tokens without kid)
     fetchedAt :: GhcInt.Int64,
     -- ^ Unix timestamp when keys were fetched
@@ -78,7 +78,7 @@ emptySnapshot =
   KeySnapshot
     { keysByKid = Map.empty,
       jwkSetsByKid = Map.empty,
-      cachedJwkSet = Jose.JWKSet [],
+      cachedJwkSet = JOSE.JWKSet [],
       allKeysArray = Array.empty,
       fetchedAt = 0,
       snapshotVersion = 0,
@@ -170,7 +170,7 @@ stopManager manager = do
 
 -- | Look up a key by kid (key ID).
 -- This is the hot path - uses lock-free reads.
-lookupKey :: Text -> JwksManager -> Task err (Maybe Jose.JWK)
+lookupKey :: Text -> JwksManager -> Task err (Maybe JOSE.JWK)
 lookupKey kid manager = do
   snapshot <- AtomicVar.peek manager.keySnapshot
   Task.yield (Map.get kid snapshot.keysByKid)
@@ -178,7 +178,7 @@ lookupKey kid manager = do
 
 -- | Get all cached keys.
 -- Used when no kid is specified in the token.
-getAllKeys :: JwksManager -> Task err (Array Jose.JWK)
+getAllKeys :: JwksManager -> Task err (Array JOSE.JWK)
 getAllKeys manager = do
   snapshot <- AtomicVar.peek manager.keySnapshot
   Task.yield snapshot.allKeysArray
@@ -186,7 +186,7 @@ getAllKeys manager = do
 
 -- | Get the cached JWKSet for signature verification.
 -- This is the preferred hot path - avoids per-request JWKSet construction.
-getJwkSet :: JwksManager -> Task err Jose.JWKSet
+getJwkSet :: JwksManager -> Task err JOSE.JWKSet
 getJwkSet manager = do
   snapshot <- AtomicVar.peek manager.keySnapshot
   Task.yield snapshot.cachedJwkSet
@@ -196,7 +196,7 @@ getJwkSet manager = do
 -- This is the optimal path when the token contains a kid claim.
 -- Uses pre-cached singleton JWKSet to avoid per-request allocation.
 -- Returns the full JWKSet if kid is not found (fallback to try all keys).
-getJwkSetForKid :: Text -> JwksManager -> Task err Jose.JWKSet
+getJwkSetForKid :: Text -> JwksManager -> Task err JOSE.JWKSet
 getJwkSetForKid kid manager = do
   snapshot <- AtomicVar.peek manager.keySnapshot
   -- Use cached singleton JWKSet if available (avoids allocation)
@@ -211,7 +211,7 @@ getJwkSetForKid kid manager = do
 -- 2. Re-reads snapshot to pick up newly rotated keys
 -- 3. Returns full JWKSet as fallback if still not found
 -- Uses pre-cached singleton JWKSet to avoid per-request allocation.
-getJwkSetForKidWithRefresh :: Text -> JwksManager -> Task err (Jose.JWKSet, Bool)
+getJwkSetForKidWithRefresh :: Text -> JwksManager -> Task err (JOSE.JWKSet, Bool)
 getJwkSetForKidWithRefresh kid manager = do
   snapshot <- AtomicVar.peek manager.keySnapshot
   -- Use cached singleton JWKSet if available (avoids allocation)
@@ -390,16 +390,16 @@ markKeysStaleIfVersion expectedVersion manager = do
 
 -- | Build a key snapshot from an array of JWKs.
 -- Pre-builds all derived structures for lock-free hot path access.
-buildSnapshot :: Array Jose.JWK -> GhcInt.Int64 -> GhcInt.Int64 -> KeySnapshot
+buildSnapshot :: Array JOSE.JWK -> GhcInt.Int64 -> GhcInt.Int64 -> KeySnapshot
 buildSnapshot keys now version = do
   -- Build kid -> key map using safe filtering (no partial functions)
   let keyPairs = keys |> Array.map extractKidAndKey |> collectJusts
   let keysByKid = Map.fromArray keyPairs
   -- Pre-build singleton JWKSets per kid (avoid per-request allocation)
-  let jwkSetPairs = keyPairs |> Array.map (\(kid, key) -> (kid, Jose.JWKSet [key]))
+  let jwkSetPairs = keyPairs |> Array.map (\(kid, key) -> (kid, JOSE.JWKSet [key]))
   let jwkSetsByKid = Map.fromArray jwkSetPairs
   -- Pre-build JWKSet with all keys for signature verification
-  let cachedJwkSet = Jose.JWKSet (Array.toLinkedList keys)
+  let cachedJwkSet = JOSE.JWKSet (Array.toLinkedList keys)
   KeySnapshot
     { keysByKid = keysByKid,
       jwkSetsByKid = jwkSetsByKid,
@@ -425,9 +425,9 @@ collectJusts maybes =
 
 
 -- | Extract (kid, JWK) tuple from a JWK.
-extractKidAndKey :: Jose.JWK -> Maybe (Text, Jose.JWK)
+extractKidAndKey :: JOSE.JWK -> Maybe (Text, JOSE.JWK)
 extractKidAndKey jwk =
-  case jwk Lens.^. Jose.jwkKid of
+  case jwk Lens.^. JOSE.jwkKid of
     Nothing -> Nothing
     Just kid -> Just (kid, jwk)
 
@@ -435,6 +435,6 @@ extractKidAndKey jwk =
 -- | Get current Unix timestamp in seconds.
 getCurrentSeconds :: Task err GhcInt.Int64
 getCurrentSeconds = do
-  posixTime <- GhcPosix.getPOSIXTime |> Task.fromIO
+  posixTime <- GhcPOSIX.getPOSIXTime |> Task.fromIO
   let seconds :: GhcInt.Int64 = Prelude.floor (Prelude.realToFrac posixTime :: Prelude.Double)
   Task.yield seconds

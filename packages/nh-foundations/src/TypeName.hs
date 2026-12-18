@@ -7,6 +7,7 @@ module TypeName (
 ) where
 
 import Basics
+import Data.Typeable (Typeable)
 import Data.Typeable qualified as Typeable
 import GHC.Base qualified as GhcBase
 import Text (Text)
@@ -14,7 +15,7 @@ import Text qualified
 import ToText (toText)
 
 
-type Inspectable a = Typeable.Typeable a
+type Inspectable a = Typeable a
 
 
 -- | Get the type name of a value.

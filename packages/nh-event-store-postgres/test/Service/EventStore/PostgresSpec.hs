@@ -1,7 +1,8 @@
 module Service.EventStore.PostgresSpec where
 
 import Core
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core (EventStore)
+import Service.EventStore.Core qualified as EventStoreCore
 import AsyncTask qualified
 import Service.EventStore.Postgres qualified as Postgres
 import Service.EventStore.Postgres.Internal qualified as Internal
@@ -29,7 +30,8 @@ import Service.Infra.Postgres.ConnectionConfig qualified as ConnectionConfig
 import Result qualified
 import Text qualified
 import Bytes qualified
-import Hasql.Connection qualified as Hasql
+import Hasql.Connection (Connection)
+import Hasql.Connection qualified as HasqlConnection
 import Hasql.Session qualified as Session
 import Hasql.Decoders qualified as Decoders
 import Hasql.Encoders qualified as Encoders
@@ -80,7 +82,7 @@ spec socket = do
       it "operations reuse the store-owned pool until close" \_ -> do
         (ops, observe) <- mockNewOps
         store <- Internal.new ops config |> Task.mapError toText
-        store.readAllEventsForwardFrom (StreamPosition 0) (EventStore.Limit 1)
+        store.readAllEventsForwardFrom (StreamPosition 0) (EventStoreCore.Limit 1)
           |> Task.mapError toText
           |> discard
         observe.acquireCalls |> varContents shouldBe 1
@@ -95,7 +97,7 @@ spec socket = do
           prevStore.close |> discard
           dropPostgres ops config
           Postgres.new config
-            |> Task.map (EventStore.castEventStore @CartEvent)
+            |> Task.map (EventStoreCore.castEventStore @CartEvent)
             |> Task.mapError toText
     EventStoreSpec.spec "postgres" newStore
 
@@ -111,7 +113,7 @@ spec socket = do
           prevStore.close |> discard
           dropPostgres ops config
           Postgres.new config
-            |> Task.map (EventStore.castEventStore @CartEvent)
+            |> Task.map (EventStoreCore.castEventStore @CartEvent)
             |> Task.mapError toText
     CommandHandler.spec "postgres" newCartStore
 
@@ -134,7 +136,7 @@ spec socket = do
           -- leak, the backend connection count climbs by N across N cycles.
           store <-
             Postgres.new config
-              |> Task.map (EventStore.castEventStore @CartEvent)
+              |> Task.map (EventStoreCore.castEventStore @CartEvent)
               |> Task.mapError toText
 
           -- WI-2 made 'toConnectionSettings' return a 'Result' (port validation).
@@ -145,7 +147,7 @@ spec socket = do
               Ok settings -> Task.yield settings
               Err err -> Task.throw err
           adminConn <-
-            Hasql.acquire adminSettings
+            HasqlConnection.acquire adminSettings
               |> Task.fromIOEither
               |> Task.mapError toText
 
@@ -154,7 +156,7 @@ spec socket = do
           -- Otherwise a failure here leaks connections into later Postgres-gated
           -- specs and contaminates them.
           let cleanup = do
-                Hasql.release adminConn |> Task.fromIO
+                HasqlConnection.release adminConn |> Task.fromIO
                 store.close |> Task.mapError toText |> Task.ignoreError
 
           Task.finally cleanup do
@@ -198,11 +200,11 @@ data NewObserve = NewObserve
 
 emptyStream ::
   Postgres.PostgresEventStore ->
-  Task Text (EventStore.EventStore CartEvent, EntityName, Event.StreamId)
+  Task Text (EventStore CartEvent, EntityName, Event.StreamId)
 emptyStream config = do
   store <-
     Postgres.new config
-      |> Task.map (EventStore.castEventStore @CartEvent)
+      |> Task.map (EventStoreCore.castEventStore @CartEvent)
       |> Task.mapError toText
   entityName <- Uuid.generate |> Task.map (Uuid.toText .> EntityName)
   streamId <- StreamId.new
@@ -211,7 +213,7 @@ emptyStream config = do
 
 seededStream ::
   Postgres.PostgresEventStore ->
-  Task Text (EventStore.EventStore CartEvent, EntityName, Event.StreamId)
+  Task Text (EventStore CartEvent, EntityName, Event.StreamId)
 seededStream config = do
   (store, entityName, streamId) <- emptyStream config
   Regression.seedStream store entityName streamId [CartCreated {entityId = def}]
@@ -219,7 +221,7 @@ seededStream config = do
 
 
 storedPositions ::
-  EventStore.EventStore CartEvent ->
+  EventStore CartEvent ->
   EntityName ->
   Event.StreamId ->
   Task Text (Array (Maybe StreamPosition))
@@ -227,7 +229,7 @@ storedPositions store entityName streamId =
   store.readAllStreamEvents entityName streamId
     |> Task.mapError toText
     |> Task.andThen Stream.toArray
-    |> Task.map (EventStore.collectStreamEvents .> Array.map (\event -> event.metadata.localPosition))
+    |> Task.map (EventStoreCore.collectStreamEvents .> Array.map (\event -> event.metadata.localPosition))
 
 
 dropPostgres :: Internal.Ops -> Postgres.PostgresEventStore -> Task Text Unit
@@ -282,7 +284,7 @@ mockNewOps = do
 
 
 subscribeUnsubscribeCycles ::
-  EventStore.EventStore CartEvent -> EntityName -> (Event CartEvent -> Task Text Unit) -> Int -> Task Text Unit
+  EventStore CartEvent -> EntityName -> (Event CartEvent -> Task Text Unit) -> Int -> Task Text Unit
 subscribeUnsubscribeCycles store entityName callback n =
   Task.unless (n <= 0) do
     streamId <- StreamId.new
@@ -296,7 +298,7 @@ subscribeUnsubscribeCycles store entityName callback n =
 -- user against the same database, so a leak shows up as a higher count. Scoping
 -- to @current_database()@ keeps unrelated sessions for the same user on other
 -- databases from inflating the count.
-countUserBackends :: Hasql.Connection -> Task Text Int64
+countUserBackends :: Connection -> Task Text Int64
 countUserBackends conn = do
   let query :: Text = "SELECT count(*) :: int8 FROM pg_stat_activity WHERE usename = current_user AND datname = current_database()"
   let decoder = Decoders.singleRow (Decoders.column (Decoders.nonNullable Decoders.int8))
@@ -315,7 +317,7 @@ countUserBackends conn = do
 -- @target@ baseline is supplied, the count is at or below it. Polling stops as
 -- soon as it settles, or after a bounded number of attempts (≈5 s), returning
 -- the last sample either way so the caller's assertion still runs.
-pollSettledBackends :: Hasql.Connection -> Maybe Int64 -> Task Text Int64
+pollSettledBackends :: Connection -> Maybe Int64 -> Task Text Int64
 pollSettledBackends conn target = do
   let maxAttempts = 100 :: Int
   let stepMs = 50

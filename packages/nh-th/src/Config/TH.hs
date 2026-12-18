@@ -25,6 +25,7 @@ import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as AesonKey
 
 import Data.Char qualified as GhcChar
+import Data.Default (Default)
 import Data.Default qualified as GhcDefault
 import Data.Maybe qualified as GhcMaybe
 import Data.Text qualified as Text
@@ -290,7 +291,7 @@ generateDefaultInstance configName fields = do
     ( TH.InstanceD
         Nothing
         []
-        (TH.ConT ''GhcDefault.Default `TH.AppT` TH.ConT configName)
+        (TH.ConT ''Default `TH.AppT` TH.ConT configName)
         [TH.FunD 'GhcDefault.def [defClause]]
     )
 

@@ -46,13 +46,13 @@ import Basics
 import Control.Exception (Exception, SomeAsyncException, SomeException)
 import Control.Exception qualified as Exception
 import Control.Monad qualified
-import Control.Monad.IO.Class qualified as Monad
+import Control.Monad.IO.Class qualified as MonadIOClass
 import Control.Monad.Loops qualified as Loops
 import Control.Monad.Trans.Except (ExceptT)
 import Control.Monad.Trans.Except qualified as Except
 import Data.Either qualified as Either
 import Data.Foldable qualified
-import Data.Text.IO qualified as GHCText
+import Data.Text.IO qualified as GhcTextIO
 import IO (IO)
 import IO qualified
 import Main.Utf8 (withUtf8)
@@ -232,7 +232,7 @@ runOrPanic task = do
 runMain :: Task Text Unit -> IO Unit
 runMain task = do
   let reducer (Result.Ok _) = IO.yield ()
-      reducer (Result.Err err) = GHCText.putStrLn err
+      reducer (Result.Err err) = GhcTextIO.putStrLn err
   task
     |> run reducer
     |> withUtf8
@@ -250,7 +250,7 @@ fromFailableIO ::
   IO result ->
   Task exception result
 fromFailableIO io = do
-  result <- io |> Exception.try @exception |> Monad.liftIO |> Task
+  result <- io |> Exception.try @exception |> MonadIOClass.liftIO |> Task
   case result of
     Either.Left exception -> throw exception
     Either.Right value -> yield value
@@ -260,7 +260,7 @@ fromFailableIO io = do
 fromIO :: IO value -> Task _ value
 fromIO io =
   io
-    |> Monad.liftIO
+    |> MonadIOClass.liftIO
     |> Task
 {-# INLINE fromIO #-}
 
@@ -329,7 +329,7 @@ when condition task =
 forever :: Task err Unit -> Task err Unit
 forever task = Task do
   let loop = do
-        result <- Monad.liftIO (Except.runExceptT (task.runTask))
+        result <- MonadIOClass.liftIO (Except.runExceptT (task.runTask))
         case result of
           Either.Left err -> Except.throwE err -- Propagate the error and exit the loop
           Either.Right _ -> loop -- Continue the loop
@@ -390,7 +390,7 @@ finally cleanup task = Task do
   let mainIO = Except.runExceptT (task.runTask)
   let cleanupIO = Except.runExceptT (cleanup.runTask)
   -- Use bracket pattern: run main, then cleanup regardless of outcome
-  result <- Monad.liftIO (Exception.finally mainIO (IO.map (Prelude.const ()) cleanupIO))
+  result <- MonadIOClass.liftIO (Exception.finally mainIO (IO.map (Prelude.const ()) cleanupIO))
   case result of
     Either.Left err -> Except.throwE err
     Either.Right val -> Prelude.pure val

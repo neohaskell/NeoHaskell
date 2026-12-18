@@ -12,7 +12,7 @@ import Uuid qualified
 
 
 data GeneratedPdfEntity = GeneratedPdfEntity
-  { documentId :: Uuid.Uuid,
+  { documentId :: Uuid,
     ownerId :: Text,
     fileRef :: Maybe FileRef,
     requestCount :: Int,
@@ -22,12 +22,12 @@ data GeneratedPdfEntity = GeneratedPdfEntity
 
 data GeneratedPdfEvent
   = GeneratedPdfRequestRecorded
-      { entityId :: Uuid.Uuid,
+      { entityId :: Uuid,
         requestedOwnerId :: Text,
         generationNumber :: Int
       }
   | GeneratedPdfReadyRecorded
-      { entityId :: Uuid.Uuid,
+      { entityId :: Uuid,
         fileRef :: FileRef,
         generationNumber :: Int
       }
@@ -37,7 +37,7 @@ deriveEvent ''GeneratedPdfEvent
 
 
 data GeneratedPdfRequestedPayload = GeneratedPdfRequestedPayload
-  { requestedDocumentId :: Uuid.Uuid,
+  { requestedDocumentId :: Uuid,
     requestedOwnerId :: Text,
     requestedGenerationNumber :: Int
   }
@@ -76,7 +76,7 @@ update eventValue entity = case eventValue of
       }
 
 
-getEventEntityId :: GeneratedPdfEvent -> Uuid.Uuid
+getEventEntityId :: GeneratedPdfEvent -> Uuid
 getEventEntityId eventValue = case eventValue of
   GeneratedPdfRequestRecorded {entityId} -> entityId
   GeneratedPdfReadyRecorded {entityId} -> entityId

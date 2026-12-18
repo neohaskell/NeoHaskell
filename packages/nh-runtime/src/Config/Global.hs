@@ -24,7 +24,7 @@ import Basics
 import Data.Dynamic (Dynamic, dynTypeRep, fromDynamic, toDyn)
 import Data.Typeable (Typeable)
 import Data.Typeable qualified as Typeable
-import IO qualified
+import IO (IO)
 import Maybe (Maybe (..))
 import System.IO.Unsafe (unsafePerformIO)
 import Task qualified
@@ -95,5 +95,5 @@ configDependentGuidance =
 --
 -- This is called by 'Application.run' after loading the config.
 -- It should NOT be called directly by user code.
-setGlobalConfig :: (Typeable config) => config -> IO.IO ()
+setGlobalConfig :: (Typeable config) => config -> IO ()
 setGlobalConfig config = Var.set (Just (toDyn config)) globalConfigRef |> Task.runNoErrors

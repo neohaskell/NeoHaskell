@@ -12,6 +12,7 @@ module Uuid (
 import Basics
 import Bytes qualified
 import Data.Default (Default (..))
+import Data.UUID (UUID)
 import Data.UUID qualified as UUID
 import Data.UUID.V4 qualified as V4
 import Data.UUID.V5 qualified as V5 -- HOOK-ALLOW: this module IS the Core wrapper for UUID; V5 is the sibling of the already-wrapped V4
@@ -23,7 +24,7 @@ import Text (Text)
 import Text qualified
 
 
-newtype Uuid = Uuid (UUID.UUID)
+newtype Uuid = Uuid (UUID)
   deriving (Eq, Ord, Generic)
 
 
@@ -47,11 +48,11 @@ generate = do
   Task.yield (Uuid uuid)
 
 
-toLegacy :: Uuid -> UUID.UUID
+toLegacy :: Uuid -> UUID
 toLegacy (Uuid uuid) = uuid
 
 
-fromLegacy :: UUID.UUID -> Uuid
+fromLegacy :: UUID -> Uuid
 fromLegacy uuid = Uuid uuid
 
 

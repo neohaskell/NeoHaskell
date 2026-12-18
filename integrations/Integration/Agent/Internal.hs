@@ -22,15 +22,17 @@ module Integration.Agent.Internal
 import Array (Array)
 import Array qualified
 import Basics
-import GHC.TypeLits qualified as GhcSymbol
+import GHC.TypeLits qualified as TypeLits
 import Integration qualified
 import Integration.Agent.Types (CommandTool (..), Config (..), Request (..))
 import Integration.Http qualified as Http
 import Integration.Http.Internal ()              -- ToAction (Http.Request command) instance
 import Integration.OpenRouter.Internal (RequestBody (..), buildHeaders)
+import Integration.OpenRouter.Message (Message)
 import Integration.OpenRouter.Message qualified as Message
 import Integration.OpenRouter.Request qualified as OpenRouterRequest
-import Integration.OpenRouter.Response qualified as OpenRouter
+import Integration.OpenRouter.Response (Response)
+import Integration.OpenRouter.Response qualified as OpenRouterResponse
 import Json qualified
 import Maybe (Maybe (..))
 import Redacted qualified
@@ -46,7 +48,7 @@ import Text qualified
 instance
   ( Json.ToJSON command
   , Json.FromJSON command
-  , GhcSymbol.KnownSymbol (NameOf command)
+  , TypeLits.KnownSymbol (NameOf command)
   ) =>
   Integration.ToAction (Request command)
   where
@@ -68,7 +70,7 @@ openRouterChatCompletionsUrl = Text.append openRouterBaseUrl "/chat/completions"
 buildMessages ::
   Config ->
   Text ->
-  Array Message.Message
+  Array Message
 buildMessages config prompt = do
   let userMsg = Message.user prompt
   case config.systemPrompt of
@@ -150,8 +152,8 @@ handleAgentHttpError agentRequest errorText =
 -- | Parse the first tool call from an OpenRouter response.
 -- Returns Err if choices is empty or the first choice has no tool calls.
 parseFirstToolCall ::
-  OpenRouter.Response ->
-  Result Text OpenRouter.ToolCall
+  Response ->
+  Result Text OpenRouterResponse.ToolCall
 parseFirstToolCall response =
   case Array.first response.choices of
     Nothing ->
@@ -169,8 +171,8 @@ parseFirstToolCall response =
 -- Tool name in error messages is truncated to 100 chars.
 validateToolName ::
   Array CommandTool ->
-  OpenRouter.ToolCall ->
-  Result Text OpenRouter.ToolCall
+  OpenRouterResponse.ToolCall ->
+  Result Text OpenRouterResponse.ToolCall
 validateToolName tools toolCall = do
   let name = toolCall.function.name
   let truncatedName = name |> Text.left 100
@@ -186,7 +188,7 @@ validateToolName tools toolCall = do
 decodeArguments ::
   forall command.
   Json.FromJSON command =>
-  OpenRouter.ToolCall ->
+  OpenRouterResponse.ToolCall ->
   Result Text command
 decodeArguments toolCall = do
   let rawArgs = toolCall.function.arguments |> Redacted.unwrap
@@ -204,7 +206,7 @@ executeAgent ::
   forall command.
   ( Json.ToJSON command
   , Json.FromJSON command
-  , GhcSymbol.KnownSymbol (NameOf command)
+  , TypeLits.KnownSymbol (NameOf command)
   ) =>
   Integration.ActionContext ->
   Request command ->

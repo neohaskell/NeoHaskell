@@ -5,7 +5,7 @@ import Core
 import Result qualified
 import Service.Event qualified as Event
 import Service.EventStore (EventStore, collectStreamEvents)
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Stream qualified
 import Task qualified
 import Test

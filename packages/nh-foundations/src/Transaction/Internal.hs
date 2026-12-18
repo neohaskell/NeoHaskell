@@ -6,9 +6,9 @@ module Transaction.Internal (
   Transaction (..),
 ) where
 
-import Control.Concurrent.STM qualified as GhcSTM
+import Control.Concurrent.STM (STM)
 import Prelude qualified
 
 
-newtype Transaction value = Transaction (GhcSTM.STM value)
+newtype Transaction value = Transaction (STM value)
   deriving (Prelude.Functor, Prelude.Applicative, Prelude.Monad)

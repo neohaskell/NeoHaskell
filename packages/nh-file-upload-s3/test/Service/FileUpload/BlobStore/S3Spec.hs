@@ -8,12 +8,13 @@ import AsyncTask qualified
 import Bytes qualified
 import ConcurrentVar qualified
 import Core
-import Http.Client qualified as Http
+import Http.Client qualified as HttpClient
 import Http.Client.Internal qualified as HttpInternal
 import Json qualified
 import Network.Socket qualified as GhcSocket
 import Network.Wai.Handler.Warp qualified as GhcWarp
 import Result qualified
+import Service.Application (Application)
 import Service.Application qualified as Application
 import Service.EventStore.InMemory qualified as InMemory
 import Service.FileUpload.BlobStore (BlobStore (..), BlobStoreError (..))
@@ -25,7 +26,7 @@ import Service.FileUpload.BlobStore.S3.FakeS3 qualified as FakeS3
 import Service.FileUpload.Core (BlobKey (..), FileStateStoreBackend (..), FileUploadConfig (..))
 import Task qualified
 import Test
-import Test.Service.FileUpload.BlobStore qualified as Conformance
+import Test.Service.FileUpload.BlobStore qualified as BlobStoreConformance
 import Text qualified
 import Uuid qualified
 import Transport.Web qualified as Web
@@ -33,7 +34,7 @@ import Transport.Web qualified as Web
 
 spec :: Spec Unit
 spec = do
-  Conformance.spec (\action -> withS3BlobStore (\_ store -> action store))
+  BlobStoreConformance.spec (\action -> withS3BlobStore (\_ store -> action store))
   describe "Service.FileUpload.BlobStore.S3" do
     describe "Application selection" do
       it "uploads and downloads through FileUpload.attach using signed S3 requests" \_ -> do
@@ -345,16 +346,16 @@ assertUploadRoundtrip :: FakeS3 -> Text -> Task Text Unit
 assertUploadRoundtrip fake endpoint = do
   let payload = "application-selected-s3\0binary-content"
   let body = Text.toBytes [fmt|--upload-boundary\r\nContent-Disposition: form-data; name="file"; filename="proof.bin"\r\nContent-Type: application/octet-stream\r\n\r\n#{payload}\r\n--upload-boundary--\r\n|]
-  let request = Http.request
-        |> Http.withUrl [fmt|#{endpoint}/files/upload|]
-        |> Http.addHeader "Content-Type" "multipart/form-data; boundary=upload-boundary"
-  uploaded <- HttpInternal.sendRaw Http.Post request body |> Task.mapError toText
+  let request = HttpClient.request
+        |> HttpClient.withUrl [fmt|#{endpoint}/files/upload|]
+        |> HttpClient.addHeader "Content-Type" "multipart/form-data; boundary=upload-boundary"
+  uploaded <- HttpInternal.sendRaw HttpClient.Post request body |> Task.mapError toText
   uploaded.statusCode |> shouldBe 200
   receipt <- case Json.decodeBytes @UploadedFile uploaded.body of
     Ok value -> Task.yield value
     Err error -> Task.throw [fmt|Invalid upload response: #{error}|]
   let reference = receipt.fileRef
-  downloaded <- HttpInternal.getRaw (Http.request |> Http.withUrl [fmt|#{endpoint}/files/#{reference}|]) |> Task.mapError toText
+  downloaded <- HttpInternal.getRaw (HttpClient.request |> HttpClient.withUrl [fmt|#{endpoint}/files/#{reference}|]) |> Task.mapError toText
   downloaded.statusCode |> shouldBe 200
   downloaded.body |> shouldBe (Text.toBytes payload)
   keys <- FakeS3.objects fake
@@ -364,7 +365,7 @@ assertUploadRoundtrip fake endpoint = do
   seen |> Array.map (\(_, path) -> path) |> shouldBe (Array.append keys keys)
 
 
-withUploadApplication :: Application.Application -> (Text -> Task Text Unit) -> Task Text Unit
+withUploadApplication :: Application -> (Text -> Task Text Unit) -> Task Text Unit
 withUploadApplication app action = do
   eventStore <- InMemory.new |> Task.mapError toText
   identifier <- Uuid.generate
@@ -392,7 +393,7 @@ withUploadApplication app action = do
 
 awaitUploadApplication :: Text -> Int -> Task Text Unit
 awaitUploadApplication healthUrl attempts = do
-  result <- HttpInternal.getRaw (Http.request |> Http.withUrl healthUrl |> Http.withTimeout 1) |> Task.asResult
+  result <- HttpInternal.getRaw (HttpClient.request |> HttpClient.withUrl healthUrl |> HttpClient.withTimeout 1) |> Task.asResult
   case result of
     Ok response -> response.statusCode |> shouldBe 200
     Err error ->

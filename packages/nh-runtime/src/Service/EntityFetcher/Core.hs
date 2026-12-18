@@ -17,9 +17,9 @@ import Service.Event.EventMetadata (EventMetadata (..))
 import Service.Event.StreamId (StreamId)
 import Service.Event.StreamPosition (StreamPosition (..))
 import Service.EventStore.Core (EventStore, Limit (..))
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.SnapshotCache.Core (SnapshotCache)
-import Service.SnapshotCache.Core qualified as SnapshotCache
+import Service.SnapshotCache.Core qualified as SnapshotCacheCore
 import Service.SnapshotCache.Snapshot (Snapshot (..), SnapshotKey (..))
 import Stream qualified
 import Task (Task)
@@ -45,9 +45,9 @@ data EntityFetchResult state
 
 -- | Errors that can occur during entity operations
 data Error
-  = EventStoreError EventStore.Error
+  = EventStoreError EventStoreCore.Error
   | ReductionError Text
-  | CacheError SnapshotCache.Error
+  | CacheError SnapshotCacheCore.Error
   deriving (Eq, Show)
 
 
@@ -99,18 +99,18 @@ new eventStore initialState reduceFunction = do
                     ( \(seenEvents, state, _lastPos) message -> do
                         case message of
                           -- Only process actual events, ignore other message types
-                          EventStore.StreamEvent event -> do
+                          EventStoreCore.StreamEvent event -> do
                             let eventData = event.event
                             let newState = reduceFunction eventData state
                             let newPos = event.metadata.localPosition
                             -- Mark that we've seen at least one event
                             Task.yield (True, newState, newPos)
-                          EventStore.ToxicStreamEvent _ -> Task.throw "Entity reconstruction encountered an unreadable event"
+                          EventStoreCore.ToxicStreamEvent _ -> Task.throw "Entity reconstruction encountered an unreadable event"
                           -- For all other message types, keep state unchanged
                           _ -> Task.yield (seenEvents, state, _lastPos)
                     )
                     (False, initialState, Nothing)
-                  |> Task.mapError (\errorText -> EventStoreError (EventStore.StorageFailure errorText))
+                  |> Task.mapError (\errorText -> EventStoreError (EventStoreCore.StorageFailure errorText))
 
               -- Stream.consumeMaybe returns Maybe, handle it
               case maybeResult of
@@ -194,16 +194,16 @@ newWithCache eventStore snapshotCache initialState reduceFunction = do
             |> Stream.consumeMaybe
               ( \(seenNewEvents, state, lastPos) message -> do
                   case message of
-                    EventStore.StreamEvent event -> do
+                    EventStoreCore.StreamEvent event -> do
                       let eventData = event.event
                       let newState = reduceFunction eventData state
                       let newPos = event.metadata.localPosition
                       Task.yield (True, newState, newPos)
-                    EventStore.ToxicStreamEvent _ -> Task.throw "Entity reconstruction encountered an unreadable event"
+                    EventStoreCore.ToxicStreamEvent _ -> Task.throw "Entity reconstruction encountered an unreadable event"
                     _ -> Task.yield (seenNewEvents, state, lastPos)
               )
               (False, startState, Just startPosition)
-            |> Task.mapError (\errorText -> EventStoreError (EventStore.StorageFailure errorText))
+            |> Task.mapError (\errorText -> EventStoreError (EventStoreCore.StorageFailure errorText))
 
         case maybeResult of
           Just (seenNewEvents, finalState, lastPos) -> do

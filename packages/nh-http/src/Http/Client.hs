@@ -40,8 +40,8 @@ import Bytes (Bytes)
 import Bytes qualified
 import Char (Char)
 import Data.ByteString (ByteString)
-import Data.ByteString.Char8 qualified as GhcBSChar
-import Data.CaseInsensitive qualified as CI
+import Data.ByteString.Char8 qualified as GhcByteStringChar8
+import Data.CaseInsensitive qualified as CaseInsensitive
 import Data.Either qualified as GhcEither
 import Default (Default (..))
 import GHC.Int qualified as GhcInt
@@ -54,14 +54,14 @@ import Maybe (Maybe (..))
 import Maybe qualified
 import Network.Connection qualified as Connection
 import Network.HTTP.Client qualified as HttpClient
-import Network.HTTP.Client.TLS qualified as HttpTls
+import Network.HTTP.Client.TLS qualified as HttpTLS
 import Network.HTTP.Simple (setRequestIgnoreStatus)
 import Network.HTTP.Simple qualified as HttpSimple
 import Network.HTTP.Types (hContentLength)
 import Network.HTTP.Types.Status qualified as HttpStatus
 import Network.TLS qualified as TLS
 import Result (Result (..))
-import System.IO qualified as GhcIO
+import System.IO (IO)
 import System.IO.Unsafe qualified as GhcUnsafe
 import Task (Task)
 import Task qualified
@@ -332,7 +332,7 @@ get options = do
 getIO ::
   (Json.FromJSON response) =>
   Request ->
-  GhcIO.IO (Response response)
+  IO (Response response)
 getIO options = do
   baseReq <- parseRequestUrl options
   let req = applyRequestOptions options baseReq
@@ -350,7 +350,7 @@ secureTlsSupportedVersions = [TLS.TLS13, TLS.TLS12]
 
 
 -- | Build the TLS 1.2+ connection manager shared by every secure request.
-secureTlsManager :: GhcIO.IO HttpClient.Manager
+secureTlsManager :: IO HttpClient.Manager
 secureTlsManager = do
   let tlsSettings =
         Connection.TLSSettingsSimple
@@ -360,7 +360,7 @@ secureTlsManager = do
             Connection.settingClientSupported =
               TLS.defaultSupported {TLS.supportedVersions = secureTlsSupportedVersions}
           }
-  let managerSettings = HttpTls.mkManagerSettings tlsSettings Nothing
+  let managerSettings = HttpTLS.mkManagerSettings tlsSettings Nothing
   HttpClient.newManager (HttpClient.managerSetProxy HttpClient.noProxy managerSettings)
 
 
@@ -437,7 +437,7 @@ sendSecureRaw method options body = Task.withCancellationDeferred \restore -> do
 
 -- | HEAD advertises an unsent body; other methods retain the early header guard.
 readLimitedResponse ::
-  Method -> Request -> HttpClient.Response HttpClient.BodyReader -> GhcIO.IO (Result Error (Response Bytes))
+  Method -> Request -> HttpClient.Response HttpClient.BodyReader -> IO (Result Error (Response Bytes))
 readLimitedResponse method options rawResponse = do
   let declaredLimit = case method of
         Head -> Nothing
@@ -458,19 +458,19 @@ applyMethodAndBody method body req =
 
 
 -- | Stop before retaining a chunk that would exceed the response limit.
-readBodyFully :: Maybe GhcInt.Int -> HttpClient.BodyReader -> GhcIO.IO (Result Error ByteString)
+readBodyFully :: Maybe GhcInt.Int -> HttpClient.BodyReader -> IO (Result Error ByteString)
 readBodyFully limit reader = readBodyChunks limit reader 0 []
 
 
 -- | Check remaining capacity before retaining a chunk; concatenate once at EOF.
 readBodyChunks ::
-  Maybe GhcInt.Int -> HttpClient.BodyReader -> GhcInt.Int -> [ByteString] -> GhcIO.IO (Result Error ByteString)
+  Maybe GhcInt.Int -> HttpClient.BodyReader -> GhcInt.Int -> [ByteString] -> IO (Result Error ByteString)
 readBodyChunks limit reader received chunks = do
   chunk <- HttpClient.brRead reader
-  if GhcBSChar.null chunk
-    then pure (Ok (GhcBSChar.concat (LinkedList.reverse chunks)))
+  if GhcByteStringChar8.null chunk
+    then pure (Ok (GhcByteStringChar8.concat (LinkedList.reverse chunks)))
     else do
-      let chunkBytes = GhcBSChar.length chunk
+      let chunkBytes = GhcByteStringChar8.length chunk
       case limit of
         Just maxBytes | chunkBytes > maxBytes - received -> pure (Err (ResponseTooLarge maxBytes))
         _ -> readBodyChunks limit reader (received + chunkBytes) (chunk : chunks)
@@ -479,7 +479,7 @@ readBodyChunks limit reader received chunks = do
 -- | Reject early when @Content-Length@ already exceeds the limit.
 -- This advertised-size shortcut precedes the delivered/decompressed chunk count;
 -- HEAD bypasses it because its advertised body is not sent.
-checkContentLengthHeaderLimit :: Maybe GhcInt.Int -> [(CI.CI ByteString, ByteString)] -> Maybe GhcInt.Int
+checkContentLengthHeaderLimit :: Maybe GhcInt.Int -> [(CaseInsensitive.CI ByteString, ByteString)] -> Maybe GhcInt.Int
 checkContentLengthHeaderLimit maxResponseLimit responseHeaders =
   case maxResponseLimit of
     Nothing -> Nothing
@@ -499,16 +499,16 @@ checkContentLengthHeaderLimit maxResponseLimit responseHeaders =
 -- | Parse a @Content-Length@ value, if well-formed.
 parseContentLengthHeader :: ByteString -> Maybe GhcInt.Int
 parseContentLengthHeader rawContentLength =
-  case GhcBSChar.readInt rawContentLength of
+  case GhcByteStringChar8.readInt rawContentLength of
     Nothing -> Nothing
     Just (parsedContentLength, remainingBytes) ->
-      if GhcBSChar.null remainingBytes && parsedContentLength >= 0
+      if GhcByteStringChar8.null remainingBytes && parsedContentLength >= 0
         then Just parsedContentLength
         else Nothing
 
 
 -- | First value for a header name, if present.
-findHeaderValue :: CI.CI ByteString -> [(CI.CI ByteString, ByteString)] -> Maybe ByteString
+findHeaderValue :: CaseInsensitive.CI ByteString -> [(CaseInsensitive.CI ByteString, ByteString)] -> Maybe ByteString
 findHeaderValue headerName headers =
   case headers of
     [] -> Nothing
@@ -529,12 +529,12 @@ extractResponseBytesFromOpenResponse rawResponse responseBody =
 
 
 -- | Convert wire headers to @(name, value)@ text pairs.
-extractRawHeaders :: [(CI.CI ByteString, ByteString)] -> Array (Text, Text)
+extractRawHeaders :: [(CaseInsensitive.CI ByteString, ByteString)] -> Array (Text, Text)
 extractRawHeaders rawHeaders =
   rawHeaders
     |> fmap
       ( \(name, value) ->
-          ( name |> CI.original |> Bytes.fromLegacy |> Text.fromBytes,
+          ( name |> CaseInsensitive.original |> Bytes.fromLegacy |> Text.fromBytes,
             value |> Bytes.fromLegacy |> Text.fromBytes
           )
       )
@@ -572,7 +572,7 @@ postIO ::
   (Json.FromJSON response, Json.ToJSON requestBody) =>
   Request ->
   requestBody ->
-  GhcIO.IO (Response response)
+  IO (Response response)
 postIO options body = do
   baseReq <- parseRequestUrl options
   let withBody =
@@ -617,7 +617,7 @@ postFormIO ::
   (Json.FromJSON response) =>
   Request ->
   Array (Text, Text) ->
-  GhcIO.IO (Response response)
+  IO (Response response)
 postFormIO options formParams = do
   baseReq <- parseRequestUrl options
   let formData =
@@ -667,7 +667,7 @@ postRawIO ::
   Request ->
   Text ->
   Text ->
-  GhcIO.IO (Response response)
+  IO (Response response)
 postRawIO options contentType bodyContent = do
   baseReq <- parseRequestUrl options
   let withBody =
@@ -707,7 +707,7 @@ putIO ::
   (Json.FromJSON response, Json.ToJSON requestBody) =>
   Request ->
   requestBody ->
-  GhcIO.IO (Response response)
+  IO (Response response)
 putIO options body = do
   baseReq <- parseRequestUrl options
   let withBody =
@@ -746,7 +746,7 @@ patchIO ::
   (Json.FromJSON response, Json.ToJSON requestBody) =>
   Request ->
   requestBody ->
-  GhcIO.IO (Response response)
+  IO (Response response)
 patchIO options body = do
   baseReq <- parseRequestUrl options
   let withBody =
@@ -783,7 +783,7 @@ delete options = do
 deleteIO ::
   (Json.FromJSON response) =>
   Request ->
-  GhcIO.IO (Response response)
+  IO (Response response)
 deleteIO options = do
   baseReq <- parseRequestUrl options
   let withMethod =
@@ -817,7 +817,7 @@ extractHeaders httpResponse =
   HttpSimple.getResponseHeaders httpResponse
     |> fmap
       ( \(name, value) ->
-          ( name |> CI.original |> Bytes.fromLegacy |> Text.fromBytes,
+          ( name |> CaseInsensitive.original |> Bytes.fromLegacy |> Text.fromBytes,
             value |> Bytes.fromLegacy |> Text.fromBytes
           )
       )
@@ -825,7 +825,7 @@ extractHeaders httpResponse =
 
 
 -- | Parse the URL from request options into an http-client Request.
-parseRequestUrl :: Request -> GhcIO.IO HttpClient.Request
+parseRequestUrl :: Request -> IO HttpClient.Request
 parseRequestUrl options = do
   let url = options.url |> Maybe.withDefault (panic "url is required")
   Text.toLinkedList url |> HttpSimple.parseRequest

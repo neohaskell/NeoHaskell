@@ -18,7 +18,7 @@ import Appendable ((++))
 import Basics -- HOOK-ALLOW: Core reexports these markers, so TH must use the lower-level prelude.
 import Maybe (Maybe (..))
 import Control.Monad.Fail qualified as MonadFail
-import Data.Aeson qualified as Json
+import Data.Aeson qualified as Aeson
 import Data.Aeson.TH qualified as JsonTH
 import LinkedList qualified
 import Language.Haskell.TH.Datatype qualified as Datatype
@@ -74,7 +74,7 @@ emitEmptyInstance className typeName =
 
 
 -- | Emit the four-class boilerplate every concept marker shares:
--- 'Show', 'Generic', 'Json.FromJSON', 'Json.ToJSON'.  Each is emitted
+-- 'Show', 'Generic', 'Aeson.FromJSON', 'Aeson.ToJSON'.  Each is emitted
 -- only when not already in scope.
 --
 -- Use this for event codecs, which use Aeson's Generic defaults.
@@ -82,8 +82,8 @@ emitJsonAndDerivingBoilerplate :: TH.Name -> THLib.DecsQ
 emitJsonAndDerivingBoilerplate typeName = do
   showDecls <- emitStockDeriving ''Show typeName
   genericDecls <- emitStockDeriving ''Generic typeName
-  fromJsonDecls <- emitEmptyInstance ''Json.FromJSON typeName
-  toJsonDecls <- emitEmptyInstance ''Json.ToJSON typeName
+  fromJsonDecls <- emitEmptyInstance ''Aeson.FromJSON typeName
+  toJsonDecls <- emitEmptyInstance ''Aeson.ToJSON typeName
   pure (showDecls ++ genericDecls ++ fromJsonDecls ++ toJsonDecls)
 {-# INLINE emitJsonAndDerivingBoilerplate #-}
 
@@ -109,16 +109,16 @@ emitDirectJsonAndDerivingBoilerplate typeName = do
   showDecls <- emitStockDeriving ''Show typeName
   genericDecls <- emitStockDeriving ''Generic typeName
   fromJsonDecls <-
-    emitMethodInstanceIfMissing ''Json.FromJSON typeName 'Json.parseJSON do
+    emitMethodInstanceIfMissing ''Aeson.FromJSON typeName 'Aeson.parseJSON do
       sourceName <- jsonDatatypeName typeName
       case sourceName of
-        Just name -> JsonTH.mkParseJSON Json.defaultOptions name
+        Just name -> JsonTH.mkParseJSON Aeson.defaultOptions name
         Nothing -> [|\_ -> MonadFail.fail "Attempted to parse empty type"|]
   toJsonDecls <-
-    emitMethodInstanceIfMissing ''Json.ToJSON typeName 'Json.toJSON do
+    emitMethodInstanceIfMissing ''Aeson.ToJSON typeName 'Aeson.toJSON do
       sourceName <- jsonDatatypeName typeName
       case sourceName of
-        Just name -> JsonTH.mkToJSON Json.defaultOptions name
+        Just name -> JsonTH.mkToJSON Aeson.defaultOptions name
         Nothing -> do
           value <- TH.newName "value"
           pure (TH.LamE [TH.VarP value] (TH.CaseE (TH.VarE value) []))

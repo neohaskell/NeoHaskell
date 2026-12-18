@@ -6,15 +6,17 @@ import AtomicVar (AtomicVar)
 import AtomicVar qualified
 import AsyncTask qualified
 import Bytes qualified
+import Control.Concurrent.MVar (MVar)
 import Control.Concurrent.MVar qualified as GhcMVar
 import Core
 import Decider qualified
-import Http.Client qualified as Http
+import Http.Client qualified as Client
 import Http.Client.Internal qualified as HttpInternal
 import Integration qualified
 import Json qualified
 import Maybe qualified
-import Network.HTTP.Types qualified as GhcHttp
+import Network.HTTP.Types qualified as HttpTypes
+import Network.Socket (Socket)
 import Network.Socket qualified as GhcSocket
 import Network.Wai qualified as GhcWai
 import Network.Wai.Handler.Warp qualified as GhcWarp
@@ -48,10 +50,10 @@ type instance NameOf CleanupProbeCommand = "CleanupProbeCommand"
 
 
 data WorkerFixture = WorkerFixture
-  { started :: GhcMVar.MVar Int
-  , release :: GhcMVar.MVar Unit
-  , stopped :: GhcMVar.MVar Unit
-  , barrierPassed :: GhcMVar.MVar Unit
+  { started :: MVar Int
+  , release :: MVar Unit
+  , stopped :: MVar Unit
+  , barrierPassed :: MVar Unit
   }
 
 
@@ -409,7 +411,7 @@ spec = do
         competitorHits <- AtomicVar.containing (0 :: Int)
         let competitor _ respond = do
               Task.runNoErrors (AtomicVar.modify (+ 1) competitorHits)
-              respond (GhcWai.responseLBS GhcHttp.status200 []
+              respond (GhcWai.responseLBS HttpTypes.status200 []
                 (body |> Text.toBytes |> Bytes.toLazyLegacy))
         let exercise = do
               outcome <- Task.fromIO do
@@ -541,7 +543,7 @@ spec = do
         requests <- AtomicVar.containing (0 :: Int)
         let discovery _ respond = do
               Task.runNoErrors (AtomicVar.modify (+ 1) requests)
-              respond (GhcWai.responseLBS GhcHttp.status200 [] "not-json")
+              respond (GhcWai.responseLBS HttpTypes.status200 [] "not-json")
         (appOutcome, count) <- Task.fromIOResult do
           GhcWarp.testWithApplication (pure discovery) \authPort -> Task.runResult do
             -- The owned fixture is live before the invalid application starts.
@@ -625,9 +627,9 @@ probeOwnedInstance hits expectedBody port attemptsLeft =
 probeOwnedInstanceAt :: Text -> AtomicVar Int -> Text -> Int -> Int -> Task Text Bool
 probeOwnedInstanceAt host hits expectedBody port attemptsLeft = do
   result <-
-    Http.request
-      |> Http.withUrl [fmt|http://#{host}:#{port}/queries/bind-probe|]
-      |> Http.withTimeout 2
+    Client.request
+      |> Client.withUrl [fmt|http://#{host}:#{port}/queries/bind-probe|]
+      |> Client.withTimeout 2
       |> HttpInternal.getRaw
       |> Task.asResult
   case result of
@@ -682,7 +684,7 @@ withOwnedBindAt port configured = do
   run |> Task.finally eventStore.close
 
 
-withAcquiredSocket :: (GhcSocket.Socket -> Task Text value) -> Task Text value
+withAcquiredSocket :: (Socket -> Task Text value) -> Task Text value
 withAcquiredSocket useSocket =
   Task.withCancellationDeferred \restore -> do
     sock <-
@@ -854,7 +856,7 @@ getFreePort = do
 
 
 -- | Hold a loopback port open so a later bind on it must fail.
-occupyLoopbackPort :: Task Text (GhcSocket.Socket, Int)
+occupyLoopbackPort :: Task Text (Socket, Int)
 occupyLoopbackPort = do
   let hints = GhcSocket.defaultHints {GhcSocket.addrSocketType = GhcSocket.Stream}
   addrInfos <- GhcSocket.getAddrInfo (Just hints) (Just "127.0.0.1") (Just "0") |> Task.fromIO
@@ -893,9 +895,9 @@ canBindElsewhere address port = canBindAddress address port
 getHealthStatus :: Text -> Int -> Int -> Task Text Int
 getHealthStatus healthPath port attemptsLeft = do
   result <-
-    Http.request
-      |> Http.withUrl [fmt|http://127.0.0.1:#{port}/#{healthPath}|]
-      |> Http.withTimeout 2
+    Client.request
+      |> Client.withUrl [fmt|http://127.0.0.1:#{port}/#{healthPath}|]
+      |> Client.withTimeout 2
       |> HttpInternal.getRaw
       |> Task.asResult
   case result of

@@ -23,12 +23,14 @@ import Auth.Options (AuthOptions (..))
 import Basics
 import Bytes qualified
 import Log qualified
-import Data.ByteString qualified as GhcBS
+import Data.ByteString (ByteString)
 import Json qualified
 import Map qualified
 import Maybe (Maybe (..))
-import Network.HTTP.Types.Header qualified as HTTP
-import Network.HTTP.Types.Status qualified as HTTP
+import Network.HTTP.Types.Header (Header)
+import Network.HTTP.Types.Header qualified as HttpHeader
+import Network.HTTP.Types.Status (Status)
+import Network.HTTP.Types.Status qualified as HttpStatus
 import Network.Wai qualified as Wai
 import Result (Result (..))
 import Task (Task)
@@ -65,7 +67,7 @@ extractToken request = do
   let headers = Wai.requestHeaders request
 
   -- Find Authorization header
-  case findHeader HTTP.hAuthorization headers of
+  case findHeader HttpHeader.hAuthorization headers of
     Nothing -> Nothing
     Just headerValue -> do
       let headerText = headerValue |> Bytes.fromLegacy |> Text.fromBytes |> Text.trim
@@ -92,7 +94,7 @@ extractTokenFromQuery request = do
 
 
 -- | Find a header by name (case-insensitive).
-findHeader :: HTTP.HeaderName -> [HTTP.Header] -> Maybe GhcBS.ByteString
+findHeader :: HttpHeader.HeaderName -> [Header] -> Maybe ByteString
 findHeader name headers =
   case headers of
     [] -> Nothing
@@ -102,7 +104,7 @@ findHeader name headers =
         else findHeader name rest
 
 
-findQueryParam :: GhcBS.ByteString -> [(GhcBS.ByteString, Maybe GhcBS.ByteString)] -> Maybe GhcBS.ByteString
+findQueryParam :: ByteString -> [(ByteString, Maybe ByteString)] -> Maybe ByteString
 findQueryParam name params =
   case params of
     [] -> Nothing
@@ -254,7 +256,7 @@ respondWithAuthError authError respond = do
           |> Text.toBytes
           |> Bytes.toLazyLegacy
   let headers =
-        [ (HTTP.hContentType, "application/json"),
+        [ (HttpHeader.hContentType, "application/json"),
           ("WWW-Authenticate", "Bearer") -- RFC 6750
         ]
   respond (Wai.responseLBS status headers responseBody)
@@ -262,30 +264,30 @@ respondWithAuthError authError respond = do
 
 -- | Map AuthError to HTTP status and generic message.
 -- Internal details are never exposed to prevent information leakage.
-authErrorToResponse :: AuthError -> (HTTP.Status, Text)
+authErrorToResponse :: AuthError -> (Status, Text)
 authErrorToResponse err =
   case err of
     TokenMissing ->
-      (HTTP.status401, "Authentication required")
+      (HttpStatus.status401, "Authentication required")
     TokenMalformed _ ->
-      (HTTP.status401, "Authentication failed")
+      (HttpStatus.status401, "Authentication failed")
     TokenExpired ->
-      (HTTP.status401, "Authentication failed")
+      (HttpStatus.status401, "Authentication failed")
     TokenNotYetValid ->
-      (HTTP.status401, "Authentication failed")
+      (HttpStatus.status401, "Authentication failed")
     SignatureInvalid ->
-      (HTTP.status401, "Authentication failed")
+      (HttpStatus.status401, "Authentication failed")
     AlgorithmNotAllowed _ ->
-      (HTTP.status401, "Authentication failed")
+      (HttpStatus.status401, "Authentication failed")
     UnsupportedCritHeader _ ->
-      (HTTP.status401, "Authentication failed")
+      (HttpStatus.status401, "Authentication failed")
     KeyAlgorithmMismatch ->
-      (HTTP.status401, "Authentication failed")
+      (HttpStatus.status401, "Authentication failed")
     IssuerMismatch _ _ ->
-      (HTTP.status401, "Authentication failed")
+      (HttpStatus.status401, "Authentication failed")
     AudienceMismatch _ _ ->
-      (HTTP.status401, "Authentication failed")
+      (HttpStatus.status401, "Authentication failed")
     KeyNotFound _ ->
-      (HTTP.status401, "Authentication failed")
+      (HttpStatus.status401, "Authentication failed")
     AuthInfraUnavailable _ ->
-      (HTTP.status503, "Service temporarily unavailable")
+      (HttpStatus.status503, "Service temporarily unavailable")

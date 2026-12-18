@@ -6,7 +6,7 @@ import Auth.OAuth2.TransactionStore (
   Transaction (..),
   TransactionStore (..),
  )
-import Auth.OAuth2.TransactionStore qualified as TransactionKey
+import Auth.OAuth2.TransactionStore qualified as TransactionStore
 import Auth.OAuth2.TransactionStore.InMemory qualified as InMemory
 import Auth.OAuth2.Types (mkCodeVerifierUnsafe)
 import Core
@@ -33,7 +33,7 @@ spec = parallel do
       describe "Basic Operations" do
         it "stores and retrieves a transaction" \_ -> do
           store <- InMemory.new
-          let stateKey = TransactionKey.fromText "state-key-123"
+          let stateKey = TransactionStore.fromText "state-key-123"
           let verifier = mkCodeVerifierUnsafe "verifier-43-chars-long-abcdefghijklmnop"
           let expiresAt = 1700000300
           let tx = Transaction {verifier = verifier, userId = "user-123", expiresAt = expiresAt}
@@ -55,7 +55,7 @@ spec = parallel do
 
         it "returns Nothing for non-existent key" \_ -> do
           store <- InMemory.new
-          let nonExistentKey = TransactionKey.fromText "non-existent-key"
+          let nonExistentKey = TransactionStore.fromText "non-existent-key"
           getResult <- store.get nonExistentKey |> Task.asResult
           case getResult of
             Err err -> fail [fmt|Get failed: #{toText err}|]
@@ -63,7 +63,7 @@ spec = parallel do
 
         it "overwrites existing transaction with same key" \_ -> do
           store <- InMemory.new
-          let stateKey = TransactionKey.fromText "state-key-123"
+          let stateKey = TransactionStore.fromText "state-key-123"
           let verifier1 = mkCodeVerifierUnsafe "verifier1-43-chars-long-abcdefghijklmno"
           let verifier2 = mkCodeVerifierUnsafe "verifier2-43-chars-long-abcdefghijklmno"
           let tx1 = Transaction {verifier = verifier1, userId = "user-123", expiresAt = 1700000300}
@@ -89,7 +89,7 @@ spec = parallel do
       describe "Atomic Consume" do
         it "consume returns value and deletes atomically" \_ -> do
           store <- InMemory.new
-          let stateKey = TransactionKey.fromText "state-key-123"
+          let stateKey = TransactionStore.fromText "state-key-123"
           let verifier = mkCodeVerifierUnsafe "verifier-43-chars-long-abcdefghijklmnop"
           let tx = Transaction {verifier = verifier, userId = "user-123", expiresAt = 1700000300}
 
@@ -111,7 +111,7 @@ spec = parallel do
 
         it "consume returns Nothing for non-existent key" \_ -> do
           store <- InMemory.new
-          let nonExistentKey = TransactionKey.fromText "non-existent"
+          let nonExistentKey = TransactionStore.fromText "non-existent"
           consumeResult <- store.consume nonExistentKey |> Task.asResult
           case consumeResult of
             Err err -> fail [fmt|Consume failed: #{toText err}|]
@@ -122,7 +122,7 @@ spec = parallel do
           -- Multiple concurrent attempts to consume the same state
           -- should result in exactly one success
           store <- InMemory.new
-          let stateKey = TransactionKey.fromText "state-key-123"
+          let stateKey = TransactionStore.fromText "state-key-123"
           let verifier = mkCodeVerifierUnsafe "verifier-43-chars-long-abcdefghijklmnop"
           let tx = Transaction {verifier = verifier, userId = "user-123", expiresAt = 1700000300}
 
@@ -151,7 +151,7 @@ spec = parallel do
       describe "Delete Operation" do
         it "delete removes a transaction" \_ -> do
           store <- InMemory.new
-          let stateKey = TransactionKey.fromText "state-key-123"
+          let stateKey = TransactionStore.fromText "state-key-123"
           let verifier = mkCodeVerifierUnsafe "verifier-43-chars-long-abcdefghijklmnop"
           let tx = Transaction {verifier = verifier, userId = "user-123", expiresAt = 1700000300}
 
@@ -170,7 +170,7 @@ spec = parallel do
 
         it "delete on non-existent key is a no-op" \_ -> do
           store <- InMemory.new
-          let nonExistentKey = TransactionKey.fromText "non-existent"
+          let nonExistentKey = TransactionStore.fromText "non-existent"
           deleteResult <- store.delete nonExistentKey |> Task.asResult
           -- Should not fail
           deleteResult |> shouldSatisfy Result.isOk
@@ -183,7 +183,7 @@ spec = parallel do
           -- The store just stores data; expiry checking is done by the caller
           -- This keeps the store simple and testable
           store <- InMemory.new
-          let stateKey = TransactionKey.fromText "state-key-123"
+          let stateKey = TransactionStore.fromText "state-key-123"
           let verifier = mkCodeVerifierUnsafe "verifier-43-chars-long-abcdefghijklmnop"
           -- Already expired
           let tx = Transaction {verifier = verifier, userId = "user-123", expiresAt = 1}
@@ -203,7 +203,7 @@ spec = parallel do
         it "different stores are independent" \_ -> do
           store1 <- InMemory.new
           store2 <- InMemory.new
-          let stateKey = TransactionKey.fromText "state-key-123"
+          let stateKey = TransactionStore.fromText "state-key-123"
           let verifier = mkCodeVerifierUnsafe "verifier-43-chars-long-abcdefghijklmnop"
           let tx = Transaction {verifier = verifier, userId = "user-123", expiresAt = 1700000300}
 

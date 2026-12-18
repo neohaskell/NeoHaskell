@@ -14,7 +14,7 @@ module Service.CommandExecutor.TH.AlreadyDerivedCommandFixture (
 import Core
 import Decider qualified
 import Json qualified
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as Syntax
 import Service.Auth (RequestContext)
 import Service.CommandExecutor.TH (command)
 import Uuid qualified
@@ -76,7 +76,7 @@ command ''AlreadyDerivedCommand
 -- TH probe: Show is still present after the marker call --------------------
 
 $(do
-    is <- TH.reifyInstances ''Show [TH.ConT ''AlreadyDerivedCommand]
+    is <- Syntax.reifyInstances ''Show [Syntax.ConT ''AlreadyDerivedCommand]
     case is of
       [] -> [d| hasAlreadyDerivedCommandShow :: Bool; hasAlreadyDerivedCommandShow = False |]
       _ : _ -> [d| hasAlreadyDerivedCommandShow :: Bool; hasAlreadyDerivedCommandShow = True |])

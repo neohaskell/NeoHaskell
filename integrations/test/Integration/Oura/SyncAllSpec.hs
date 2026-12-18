@@ -3,7 +3,7 @@ module Integration.Oura.SyncAllSpec (spec) where
 import Basics
 import Bytes qualified
 import IO (IO)
-import Network.HTTP.Types qualified as GhcHTTP
+import Network.HTTP.Types qualified as HttpTypes
 import Network.Wai qualified as GhcWai
 import Network.Wai.Handler.Warp qualified as GhcWarp
 import Data.Maybe qualified as GhcMaybe
@@ -209,7 +209,7 @@ withLocalTokenFailure runExample = do
 localTokenFailure :: ConcurrentVar Int -> ConcurrentVar Bool -> GhcWai.Application
 localTokenFailure refreshCount malformed request respond = do
   body <- GhcWai.strictRequestBody request
-  let form = body |> Bytes.fromLazyLegacy |> Bytes.unwrap |> GhcHTTP.parseQuery
+  let form = body |> Bytes.fromLazyLegacy |> Bytes.unwrap |> HttpTypes.parseQuery
   let expectedForm =
         [ ("grant_type", Just "refresh_token")
         , ("refresh_token", Just "mock-refresh-token")
@@ -221,8 +221,8 @@ localTokenFailure refreshCount malformed request respond = do
         && LinkedList.sort form == LinkedList.sort expectedForm
   Task.runOrPanic (ConcurrentVar.modify (+ 1) refreshCount :: Task Text ())
   Task.runOrPanic (ConcurrentVar.modify (\bad -> bad || not validRequest) malformed :: Task Text ())
-  let status = if validRequest then GhcHTTP.status400 else GhcHTTP.status404
-  respond (GhcWai.responseLBS status [(GhcHTTP.hContentType, "application/json")]
+  let status = if validRequest then HttpTypes.status400 else HttpTypes.status404
+  respond (GhcWai.responseLBS status [(HttpTypes.hContentType, "application/json")]
     "{\"error\":\"invalid_grant\",\"error_description\":\"owned fixture rejected refresh token\"}")
 
 

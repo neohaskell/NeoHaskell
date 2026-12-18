@@ -22,7 +22,7 @@ import Array qualified
 import Basics
 import Data.Kind (Constraint)
 import GHC.TypeLits (ErrorMessage (..), TypeError)
-import GHC.TypeLits qualified as GHC
+import GHC.TypeLits qualified as TypeLits
 import Json qualified
 import Log qualified
 import Map (Map)
@@ -42,19 +42,19 @@ import Service.Command.Core (InferredTransport, TransportsOf, NamesOf, AppendSym
 import Service.CommandExecutor.CommandExecutionFailure qualified as CommandExecutionFailure
 import Service.CommandExecutor qualified as CommandExecutor
 import Service.Response qualified as Response
-import Service.EntityFetcher.Core qualified as EntityFetcher
+import Service.EntityFetcher.Core qualified as EntityFetcherCore
 import Service.Event.EntityName (EntityName (..))
 import Service.Event.EventMetadata (EventMetadata (..))
 import Service.Event.StreamId qualified as StreamId
 import Service.EventStore.Core (EventStore)
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.SnapshotCache.Core (SnapshotCache)
 import Task (Task)
 import Task qualified
 import Text (Text)
 import Text qualified
 import ToText (toText)
-import Unsafe.Coerce qualified as GHC
+import Unsafe.Coerce qualified as UnsafeCoerce
 import Uuid qualified
 
 
@@ -87,7 +87,7 @@ type family ValidateAndGetEventType (expectedEvent :: Type) (cmds :: Record.Row 
 -- | Helper type family that checks if two event types match.
 -- If they match, continue validating the rest of the commands.
 -- If they don't match, generate a helpful compile-time error.
-type family CheckEventMatch (expectedEvent :: Type) (actualEvent :: Type) (cmdLabel :: GHC.Symbol) (rest :: Record.Row Type) :: Type where
+type family CheckEventMatch (expectedEvent :: Type) (actualEvent :: Type) (cmdLabel :: TypeLits.Symbol) (rest :: Record.Row Type) :: Type where
   -- Events match: continue validating the rest
   CheckEventMatch event event label rest = ValidateAndGetEventType event rest
   -- Events don't match: generate a compile-time error
@@ -125,9 +125,9 @@ data TransportValue
     TransportValue transport
 
 
-getSymbolText :: forall name. (GHC.KnownSymbol name) => Record.Proxy name -> Text
+getSymbolText :: forall name. (TypeLits.KnownSymbol name) => Record.Proxy name -> Text
 getSymbolText _ =
-  GHC.symbolVal (Record.Proxy @name)
+  TypeLits.symbolVal (Record.Proxy @name)
     |> Text.fromLinkedList
 
 
@@ -274,7 +274,7 @@ buildDispatchHandler ::
   DispatchHandler
 buildDispatchHandler _ handler sourceEventMetadata requestContext body respond = do
   let commandName =
-        GHC.symbolVal (Record.Proxy @name)
+        TypeLits.symbolVal (Record.Proxy @name)
           |> Text.fromLinkedList
   let commandValue = body |> Json.decodeBytes @command
   case commandValue of
@@ -349,14 +349,14 @@ buildCommandResponseHandler ::
 buildCommandResponseHandler eventStore maybeCache sourceEventMetadata requestContext cmdInstance = do
   fetcher <- case maybeCache of
     Just cache ->
-      EntityFetcher.newWithCache
+      EntityFetcherCore.newWithCache
         eventStore
         cache
         (initialStateImpl @entity)
         (updateImpl @entity)
         |> Task.mapError toText
     Nothing ->
-      EntityFetcher.new
+      EntityFetcherCore.new
         eventStore
         (initialStateImpl @entity)
         (updateImpl @entity)
@@ -573,7 +573,7 @@ toServiceRunner ::
     Json.ToJSON event,
     Json.FromJSON entity,
     Json.ToJSON entity,
-    GHC.KnownSymbol (NameOf entity)
+    TypeLits.KnownSymbol (NameOf entity)
   ) =>
   Service cmds commandTransportNames ->
   ServiceRunner
@@ -626,7 +626,7 @@ instance
   commandRunner = toServiceRunner (command @command new)
   runRuleCommand rawEventStore commandValue = do
     requestContext <- Auth.trustedContext
-    let eventStore = rawEventStore |> EventStore.castEventStore @(EventOf (EntityOf command))
+    let eventStore = rawEventStore |> EventStoreCore.castEventStore @(EventOf (EntityOf command))
     buildCommandResponseHandler
       @command
       @(EntityOf command)
@@ -653,14 +653,14 @@ buildEndpointsByTransport ::
     Json.ToJSON event,
     Json.FromJSON entity,
     Json.ToJSON entity,
-    GHC.KnownSymbol (NameOf entity)
+    TypeLits.KnownSymbol (NameOf entity)
   ) =>
   EventStore Json.Value ->
   Record.ContextRecord Record.I cmds ->
   Map Text TransportValue ->
   Task Text (Map Text (Map Text EndpointHandler), Map Text (Map Text Service.Transport.EndpointSchema), Map Text DispatchHandler)
 buildEndpointsByTransport rawEventStore commandDefinitions transportsMap = do
-  let eventStore = rawEventStore |> EventStore.castEventStore @event
+  let eventStore = rawEventStore |> EventStoreCore.castEventStore @event
   let maybeCache = Nothing :: Maybe (SnapshotCache entity)
   -- Entity name for OpenAPI tag grouping (shared by all commands in this service)
   let entityNameText = getSymbolText (Record.Proxy @(NameOf entity))
@@ -674,8 +674,8 @@ buildEndpointsByTransport rawEventStore commandDefinitions transportsMap = do
         Record.K (Task Text (Array (Text, Text, EndpointHandler, Schema))) cmdDef
       mapper (Record.I x) = Record.K do
         adapters <- resolveAdapters transportsMap (commandName x) (commandRouting x)
-        let typedEventStore = GHC.unsafeCoerce eventStore :: EventStore (CmdEvent cmdDef)
-        let typedCache = GHC.unsafeCoerce maybeCache :: Maybe (SnapshotCache (CmdEntity cmdDef))
+        let typedEventStore = UnsafeCoerce.unsafeCoerce eventStore :: EventStore (CmdEvent cmdDef)
+        let typedCache = UnsafeCoerce.unsafeCoerce maybeCache :: Maybe (SnapshotCache (CmdEntity cmdDef))
         let handlerPairs = createHandlers x typedEventStore typedCache adapters (Record.Proxy @cmd)
         Task.yield
           ( handlerPairs
@@ -692,8 +692,8 @@ buildEndpointsByTransport rawEventStore commandDefinitions transportsMap = do
       dispatchMapper (Record.I x) = do
         if includeInDispatchMap x
           then do
-            let typedEventStore = GHC.unsafeCoerce eventStore :: EventStore (CmdEvent cmdDef)
-            let typedCache = GHC.unsafeCoerce maybeCache :: Maybe (SnapshotCache (CmdEntity cmdDef))
+            let typedEventStore = UnsafeCoerce.unsafeCoerce eventStore :: EventStore (CmdEvent cmdDef)
+            let typedCache = UnsafeCoerce.unsafeCoerce maybeCache :: Maybe (SnapshotCache (CmdEntity cmdDef))
             let dispatchHandler = createDispatchHandler x typedEventStore typedCache (Record.Proxy @cmd)
             Record.K (Just (commandName x, dispatchHandler))
           else Record.K Nothing

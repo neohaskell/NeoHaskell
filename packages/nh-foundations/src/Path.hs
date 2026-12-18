@@ -15,11 +15,11 @@ import Array (Array)
 import Array qualified
 import Basics
 import Char (Char)
-import Control.Monad.Fail qualified as Monad
+import Control.Monad.Fail qualified as GhcFail
 import Json qualified
 import Language.Haskell.TH.Quote qualified as Quote
 import Language.Haskell.TH.Syntax (Lift)
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as THSyntax
 import LinkedList (LinkedList)
 import Maybe (Maybe (..))
 import Maybe qualified
@@ -63,8 +63,8 @@ path =
   Quote.QuasiQuoter
     { Quote.quoteExp = \text -> do
         case fromText (Text.fromLinkedList text) of
-          Just p -> TH.lift p
-          Nothing -> Monad.fail "Invalid path",
+          Just p -> THSyntax.lift p
+          Nothing -> GhcFail.fail "Invalid path",
       Quote.quotePat = panic "path constructor can only be used in expressions",
       Quote.quoteType = panic "path constructor can only be used in expressions",
       Quote.quoteDec = panic "path constructor can only be used in expressions"

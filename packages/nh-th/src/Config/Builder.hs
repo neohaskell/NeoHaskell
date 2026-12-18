@@ -33,8 +33,9 @@ import Config.Core (FieldDef (..), FieldModifier (..))
 -- ModNested is used in the nested function
 import Char (Char)
 import Text (Text)
+import Data.Typeable (Typeable)
 import Data.Typeable qualified as Typeable
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as THSyntax
 import LinkedList qualified
 
 
@@ -48,7 +49,7 @@ import LinkedList qualified
 -- Config.field \@(Secret Text) "apiKey"
 -- Config.field \@(Maybe Int) "optionalPort"
 -- @
-field :: forall fieldType. (Typeable.Typeable fieldType) => Text -> FieldDef
+field :: forall fieldType. (Typeable fieldType) => Text -> FieldDef
 field name = do
   let typeRep = Typeable.typeRep (Typeable.Proxy @fieldType)
   let thType = typeRepToTHType typeRep
@@ -66,26 +67,26 @@ field name = do
 -- - Applied types: Maybe Int, Array Text, Either String Int
 -- - Nested applications: Maybe (Array Text)
 -- - External package types with proper qualification
-typeRepToTHType :: Typeable.TypeRep -> TH.Type
+typeRepToTHType :: Typeable.TypeRep -> THSyntax.Type
 typeRepToTHType typeRep = do
   let tyCon = Typeable.typeRepTyCon typeRep
   let args = Typeable.typeRepArgs typeRep
   let baseName = tyConToTHName tyCon
-  let baseType = TH.ConT baseName
+  let baseType = THSyntax.ConT baseName
   -- Fold arguments with AppT: Maybe Int -> AppT (ConT Maybe) (ConT Int)
   let argTypes = LinkedList.map typeRepToTHType args
-  LinkedList.foldl (\arg acc -> TH.AppT acc arg) baseType argTypes
+  LinkedList.foldl (\arg acc -> THSyntax.AppT acc arg) baseType argTypes
 
 
 -- | Convert a TyCon to a fully-qualified TH Name using mkNameG_tc.
 --
 -- This ensures proper name resolution across package boundaries.
-tyConToTHName :: Typeable.TyCon -> TH.Name
+tyConToTHName :: Typeable.TyCon -> THSyntax.Name
 tyConToTHName tyCon = do
   let pkg = Typeable.tyConPackage tyCon
   let modName = Typeable.tyConModule tyCon
   let tyName = Typeable.tyConName tyCon
-  TH.mkNameG_tc pkg modName tyName
+  THSyntax.mkNameG_tc pkg modName tyName
 
 
 -- | Define an enum configuration field.
@@ -102,7 +103,7 @@ tyConToTHName tyCon = do
 --   |> Config.doc "Minimum log level"
 --   |> Config.defaultsTo Info
 -- @
-enum :: forall enumType. (Typeable.Typeable enumType) => Text -> FieldDef
+enum :: forall enumType. (Typeable enumType) => Text -> FieldDef
 enum = field @enumType
 
 
@@ -135,7 +136,7 @@ enum = field @enumType
 --
 -- * @DB_HOST@ (defaults to "localhost")
 -- * @DB_PORT@ (defaults to 5432)
-nested :: forall nestedType. (Typeable.Typeable nestedType) => Text -> FieldDef
+nested :: forall nestedType. (Typeable nestedType) => Text -> FieldDef
 nested name = do
   let typeRep = Typeable.typeRep (Typeable.Proxy @nestedType)
   let thType = typeRepToTHType typeRep
@@ -184,9 +185,9 @@ envVar varName fd =
 -- Config.field \@Int "port"
 --   |> Config.defaultsTo 8080
 -- @
-defaultsTo :: forall value. (TH.Lift value) => value -> FieldDef -> FieldDef
+defaultsTo :: forall value. (THSyntax.Lift value) => value -> FieldDef -> FieldDef
 defaultsTo val fd =
-  fd {fieldModifiers = ModDefault (TH.lift val) : fd.fieldModifiers}
+  fd {fieldModifiers = ModDefault (THSyntax.lift val) : fd.fieldModifiers}
 
 
 -- | Mark a field as required.

@@ -5,8 +5,8 @@ import Basics
 import Bytes qualified
 import ConcurrentVar qualified
 import Core
-import Data.ByteString qualified as GhcBS
-import Http.Client qualified as Http
+import Data.ByteString (ByteString)
+import Http.Client qualified as Client
 import Http.Client.Internal qualified as HttpInternal
 import Json qualified
 import Maybe qualified
@@ -16,8 +16,8 @@ import Text qualified
 
 -- WAI/Warp for mock server
 import qualified Control.Concurrent as GhcConcurrent
-import qualified Data.ByteString.Lazy as GhcLBS
-import qualified Network.HTTP.Types as GhcHTTP
+import qualified Data.ByteString.Lazy as ByteStringLazy
+import qualified Network.HTTP.Types as HttpTypes
 import qualified Network.Socket as GhcSocket
 import qualified Network.Wai as GhcWai
 import qualified Network.Wai.Handler.Warp as GhcWarp
@@ -32,8 +32,8 @@ spec = do
       GhcConcurrent.threadDelay 50000 |> Task.fromIO
       let runTest = do
             response <-
-              Http.request
-                |> Http.withUrl [fmt|http://localhost:#{testPort}/test|]
+              Client.request
+                |> Client.withUrl [fmt|http://localhost:#{testPort}/test|]
                 |> HttpInternal.getRaw
                 |> Task.asResult
             case response of
@@ -50,8 +50,8 @@ spec = do
       GhcConcurrent.threadDelay 50000 |> Task.fromIO
       let runTest = do
             response <-
-              Http.request
-                |> Http.withUrl [fmt|http://localhost:#{testPort}/test|]
+              Client.request
+                |> Client.withUrl [fmt|http://localhost:#{testPort}/test|]
                 |> HttpInternal.getRaw
                 |> Task.asResult
             case response of
@@ -71,8 +71,8 @@ spec = do
       GhcConcurrent.threadDelay 50000 |> Task.fromIO
       let runTest = do
             response <-
-              Http.request
-                |> Http.withUrl [fmt|http://localhost:#{testPort}/test|]
+              Client.request
+                |> Client.withUrl [fmt|http://localhost:#{testPort}/test|]
                 |> HttpInternal.getRaw
                 |> Task.asResult
             case response of
@@ -89,8 +89,8 @@ spec = do
       GhcConcurrent.threadDelay 50000 |> Task.fromIO
       let runTest = do
             response <-
-              Http.request
-                |> Http.withUrl [fmt|http://localhost:#{testPort}/test|]
+              Client.request
+                |> Client.withUrl [fmt|http://localhost:#{testPort}/test|]
                 |> HttpInternal.getRaw
                 |> Task.asResult
             case response of
@@ -106,15 +106,15 @@ spec = do
     it "returns Err on network error" \_ -> do
       -- Use a high port unlikely to be in use for network error test
       response <-
-        Http.request
-          |> Http.withUrl "http://localhost:59999/test"
-          |> Http.withTimeout 1
+        Client.request
+          |> Client.withUrl "http://localhost:59999/test"
+          |> Client.withTimeout 1
           |> HttpInternal.getRaw
           |> Task.asResult
       case response of
-        Err (Http.Error _msg) -> Task.yield ()
-        Err (Http.InvalidUrl _) -> fail "Unexpected InvalidUrl from Internal.getRaw"
-        Err (Http.ResponseTooLarge _) -> fail "Unexpected ResponseTooLarge from Internal.getRaw"
+        Err (Client.Error _msg) -> Task.yield ()
+        Err (Client.InvalidUrl _) -> fail "Unexpected InvalidUrl from Internal.getRaw"
+        Err (Client.ResponseTooLarge _) -> fail "Unexpected ResponseTooLarge from Internal.getRaw"
         Ok _ -> fail "Expected error for unreachable host"
 
   describe "Http.Client.Internal.sendRaw" do
@@ -125,28 +125,28 @@ spec = do
       let streamingApp request respond =
             if GhcWai.rawPathInfo request == "/control"
               then mock200App request respond
-              else respond (GhcWai.responseStream GhcHTTP.status200 [] \write flush -> do
+              else respond (GhcWai.responseStream HttpTypes.status200 [] \write flush -> do
                 write "12345"
                 flush
                 GhcConcurrent.putMVar sourceFlushed ()
                 GhcConcurrent.takeMVar sourceRelease)
       withMockServer streamingApp \testPort -> do
         control <-
-          Http.request
-            |> Http.withUrl [fmt|http://127.0.0.1:#{testPort}/control|]
-            |> Http.withTimeout 10
+          Client.request
+            |> Client.withUrl [fmt|http://127.0.0.1:#{testPort}/control|]
+            |> Client.withTimeout 10
             |> HttpInternal.getRaw
             |> Task.asResult
         case control of
           Ok response -> response.statusCode |> shouldBe 200
           Err err -> fail [fmt|Fixture positive control failed: #{show err}|]
-        let requestTask :: Task Text (Result Http.Error (Http.Response Bytes))
+        let requestTask :: Task Text (Result Client.Error (Client.Response Bytes))
             requestTask =
-              Http.request
-                |> Http.withUrl [fmt|http://127.0.0.1:#{testPort}/paced|]
-                |> Http.withMaxResponseSize 4
-                |> Http.withTimeout 10
-                |> (\req -> HttpInternal.sendRaw Http.Get req Bytes.empty)
+              Client.request
+                |> Client.withUrl [fmt|http://127.0.0.1:#{testPort}/paced|]
+                |> Client.withMaxResponseSize 4
+                |> Client.withTimeout 10
+                |> (\req -> HttpInternal.sendRaw Client.Get req Bytes.empty)
                 |> Task.asResult
         clientThread <- GhcConcurrent.forkIO (do
           result <- Task.runOrPanic requestTask
@@ -160,7 +160,7 @@ spec = do
               GhcConcurrent.threadDelay 2000000 |> Task.fromIO
               observed <- GhcConcurrent.tryTakeMVar clientResult |> Task.fromIO
               case observed of
-                Just (Err (Http.ResponseTooLarge limit)) -> limit |> shouldBe 4
+                Just (Err (Client.ResponseTooLarge limit)) -> limit |> shouldBe 4
                 Just other -> fail [fmt|Expected ResponseTooLarge before EOF, got: #{show other}|]
                 Nothing -> fail "REGRESSION_ASSERT:sendRaw-awaits-source-EOF"
         let cleanup = do
@@ -171,10 +171,10 @@ spec = do
     it "sendRaw PUT delivers method, raw body and custom header" \_ -> do
       withMockServer mockEchoApp \testPort -> do
         response <-
-          Http.request
-            |> Http.withUrl [fmt|http://localhost:#{testPort}/bucket/key|]
-            |> Http.addHeader "X-Probe" "sigv4"
-            |> (\req -> HttpInternal.sendRaw Http.Put req (Text.toBytes "payload-bytes"))
+          Client.request
+            |> Client.withUrl [fmt|http://localhost:#{testPort}/bucket/key|]
+            |> Client.addHeader "X-Probe" "sigv4"
+            |> (\req -> HttpInternal.sendRaw Client.Put req (Text.toBytes "payload-bytes"))
             |> Task.asResult
         case response of
           Ok resp -> do
@@ -187,9 +187,9 @@ spec = do
     it "sendRaw HEAD returns headers and an empty body without throwing" \_ -> do
       withMockServer mockEchoApp \testPort -> do
         response <-
-          Http.request
-            |> Http.withUrl [fmt|http://localhost:#{testPort}/bucket/key|]
-            |> (\req -> HttpInternal.sendRaw Http.Head req Bytes.empty)
+          Client.request
+            |> Client.withUrl [fmt|http://localhost:#{testPort}/bucket/key|]
+            |> (\req -> HttpInternal.sendRaw Client.Head req Bytes.empty)
             |> Task.asResult
         case response of
           Ok resp -> do
@@ -199,22 +199,22 @@ spec = do
           Err err -> fail [fmt|Expected Ok, got Err: #{show err}|]
 
     it "sendRaw DELETE surfaces a 404 as a status code, not an error" \_ -> do
-      withMockServer (mockStatusApp GhcHTTP.status404) \testPort -> do
+      withMockServer (mockStatusApp HttpTypes.status404) \testPort -> do
         response <-
-          Http.request
-            |> Http.withUrl [fmt|http://localhost:#{testPort}/bucket/missing|]
-            |> (\req -> HttpInternal.sendRaw Http.Delete req Bytes.empty)
+          Client.request
+            |> Client.withUrl [fmt|http://localhost:#{testPort}/bucket/missing|]
+            |> (\req -> HttpInternal.sendRaw Client.Delete req Bytes.empty)
             |> Task.asResult
         case response of
           Ok resp -> resp.statusCode |> shouldBe 404
           Err err -> fail [fmt|Expected Ok, got Err: #{show err}|]
 
     it "sendRaw PUT surfaces a 403 as a status code, not an error" \_ -> do
-      withMockServer (mockStatusApp GhcHTTP.status403) \testPort -> do
+      withMockServer (mockStatusApp HttpTypes.status403) \testPort -> do
         response <-
-          Http.request
-            |> Http.withUrl [fmt|http://localhost:#{testPort}/bucket/key|]
-            |> (\req -> HttpInternal.sendRaw Http.Put req (Text.toBytes "x"))
+          Client.request
+            |> Client.withUrl [fmt|http://localhost:#{testPort}/bucket/key|]
+            |> (\req -> HttpInternal.sendRaw Client.Put req (Text.toBytes "x"))
             |> Task.asResult
         case response of
           Ok resp -> resp.statusCode |> shouldBe 403
@@ -223,20 +223,20 @@ spec = do
     it "sendRaw enforces maxResponseBytes on the response body" \_ -> do
       withMockServer mockEchoApp \testPort -> do
         response <-
-          Http.request
-            |> Http.withUrl [fmt|http://localhost:#{testPort}/bucket/key|]
-            |> Http.withMaxResponseSize 4
-            |> (\req -> HttpInternal.sendRaw Http.Put req (Text.toBytes "more-than-four"))
+          Client.request
+            |> Client.withUrl [fmt|http://localhost:#{testPort}/bucket/key|]
+            |> Client.withMaxResponseSize 4
+            |> (\req -> HttpInternal.sendRaw Client.Put req (Text.toBytes "more-than-four"))
             |> Task.asResult
         case response of
-          Err (Http.ResponseTooLarge limit) -> limit |> shouldBe 4
+          Err (Client.ResponseTooLarge limit) -> limit |> shouldBe 4
           Err err -> fail [fmt|Expected ResponseTooLarge, got: #{show err}|]
           Ok _ -> fail "Expected ResponseTooLarge, got Ok"
 
   describe "Http.Client.Internal.postFormRaw" do
     it "postFormRaw returns a non-2xx status with its exact body bytes" \_ -> do
       let rejection = Bytes.pack [0xff, 0xfe, 0x00, 0x7b]
-      let respondTo _ = GhcWai.responseLBS GhcHTTP.status400 [("X-Fixture", "rejected")] (Bytes.toLazyLegacy rejection)
+      let respondTo _ = GhcWai.responseLBS HttpTypes.status400 [("X-Fixture", "rejected")] (Bytes.toLazyLegacy rejection)
       withFormEndpoint respondTo \testPort _ -> do
         response <-
           HttpInternal.postFormRaw (formRequest testPort "/form") [("grant_type", "refresh_token")]
@@ -249,7 +249,7 @@ spec = do
           Err err -> fail [fmt|Expected Ok, got Err: #{show err}|]
 
     it "postFormRaw returns a 2xx body without decoding it" \_ -> do
-      let respondTo _ = GhcWai.responseLBS GhcHTTP.status200 [(GhcHTTP.hContentType, "application/json")] "not-json"
+      let respondTo _ = GhcWai.responseLBS HttpTypes.status200 [(HttpTypes.hContentType, "application/json")] "not-json"
       withFormEndpoint respondTo \testPort _ -> do
         response <-
           HttpInternal.postFormRaw (formRequest testPort "/form") [("grant_type", "refresh_token")]
@@ -281,7 +281,7 @@ spec = do
     it "postFormRaw sends the same method, content type and body as Http.postForm" \_ -> do
       withFormEndpoint emptyJsonResponse \testPort requests -> do
         _ <-
-          Http.postForm @Json.Value (formRequest testPort "/form") specialFormFields
+          Client.postForm @Json.Value (formRequest testPort "/form") specialFormFields
             |> Task.mapError toText
         _ <-
           HttpInternal.postFormRaw (formRequest testPort "/form") specialFormFields
@@ -294,7 +294,7 @@ spec = do
 
     it "postFormRaw sends caller headers and no Accept header of its own" \_ -> do
       withFormEndpoint emptyJsonResponse \testPort requests -> do
-        let request = formRequest testPort "/form" |> Http.addHeader "X-Probe" "caller-header"
+        let request = formRequest testPort "/form" |> Client.addHeader "X-Probe" "caller-header"
         _ <-
           HttpInternal.postFormRaw request [("grant_type", "refresh_token")]
             |> Task.mapError toText
@@ -315,7 +315,7 @@ spec = do
 
     it "postFormRaw follows a redirect only when the request allows one" \_ -> do
       withFormEndpoint redirectToTarget \testPort requests -> do
-        let request = formRequest testPort "/form" |> Http.withRedirects 1
+        let request = formRequest testPort "/form" |> Client.withRedirects 1
         response <-
           HttpInternal.postFormRaw request [("grant_type", "refresh_token")]
             |> Task.asResult
@@ -328,28 +328,28 @@ spec = do
         seen |> Array.map (\observed -> observed.path) |> shouldBe ["/form", "/target"]
 
     it "postFormRaw enforces maxResponseBytes on the response body" \_ -> do
-      let respondTo _ = GhcWai.responseLBS GhcHTTP.status200 [] "more-than-four"
+      let respondTo _ = GhcWai.responseLBS HttpTypes.status200 [] "more-than-four"
       withFormEndpoint respondTo \testPort _ -> do
-        let request = formRequest testPort "/form" |> Http.withMaxResponseSize 4
+        let request = formRequest testPort "/form" |> Client.withMaxResponseSize 4
         response <-
           HttpInternal.postFormRaw request [("grant_type", "refresh_token")]
             |> Task.asResult
         case response of
-          Err (Http.ResponseTooLarge limit) -> limit |> shouldBe 4
+          Err (Client.ResponseTooLarge limit) -> limit |> shouldBe 4
           Err err -> fail [fmt|Expected ResponseTooLarge, got: #{show err}|]
           Ok _ -> fail "Expected ResponseTooLarge, got Ok"
 
     it "postFormRaw stops at the response timeout with a sanitized error" \_ -> do
       let slowApp _request respond = do
             GhcConcurrent.threadDelay 3000000
-            respond (GhcWai.responseLBS GhcHTTP.status200 [] "late")
+            respond (GhcWai.responseLBS HttpTypes.status200 [] "late")
       withLoopbackServer slowApp \testPort -> do
-        let request = formRequest testPort "/form?token=query-secret" |> Http.withTimeout 1
+        let request = formRequest testPort "/form?token=query-secret" |> Client.withTimeout 1
         response <-
           HttpInternal.postFormRaw request [("client_secret", "super-secret-value")]
             |> Task.asResult
         case response of
-          Err (Http.Error message) -> do
+          Err (Client.Error message) -> do
             message |> shouldBeSanitized
             Text.contains "response timeout" message |> shouldBe True
           Err err -> fail [fmt|Expected a sanitized Error, got: #{show err}|]
@@ -363,19 +363,19 @@ spec = do
             [("client_secret", "super-secret-value")]
             |> Task.asResult
         case response of
-          Err (Http.Error message) -> do
+          Err (Client.Error message) -> do
             message |> shouldBeSanitized
             Text.contains "connection failed" message |> shouldBe True
           Err err -> fail [fmt|Expected a sanitized Error, got: #{show err}|]
           Ok _ -> fail "Expected an error for a refused connection"
 
     it "postFormRaw reports an invalid URL without its path or query" \_ -> do
-      let request = Http.request |> Http.withUrl "://missing-scheme/form?token=query-secret"
+      let request = Client.request |> Client.withUrl "://missing-scheme/form?token=query-secret"
       response <-
         HttpInternal.postFormRaw request [("client_secret", "super-secret-value")]
           |> Task.asResult
       case response of
-        Err (Http.Error message) -> do
+        Err (Client.Error message) -> do
           Text.contains "super-secret-value" message |> shouldBe False
           Text.contains "query-secret" message |> shouldBe False
           Text.contains "/form" message |> shouldBe False
@@ -385,18 +385,18 @@ spec = do
   describe "Http.Client.sendSecure" do
     it "sendSecure rejects a plain http:// URL with InvalidUrl" \_ -> do
       response <-
-        Http.request
-          |> Http.withUrl "http://localhost:59999/bucket/key?token=secret"
-          |> (\req -> Http.sendSecure Http.Put req Bytes.empty)
+        Client.request
+          |> Client.withUrl "http://localhost:59999/bucket/key?token=secret"
+          |> (\req -> Client.sendSecure Client.Put req Bytes.empty)
           |> Task.asResult
       case response of
-        Err (Http.InvalidUrl sanitized) -> Text.contains "secret" sanitized |> shouldBe False
+        Err (Client.InvalidUrl sanitized) -> Text.contains "secret" sanitized |> shouldBe False
         Err err -> fail [fmt|Expected InvalidUrl, got: #{show err}|]
         Ok _ -> fail "Expected InvalidUrl, got Ok"
 
     it "methodName spells every wire token" \_ -> do
-      [Http.Get, Http.Head, Http.Post, Http.Put, Http.Patch, Http.Delete]
-        |> Array.map Http.methodName
+      [Client.Get, Client.Head, Client.Post, Client.Put, Client.Patch, Client.Delete]
+        |> Array.map Client.methodName
         |> shouldBe ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
 
 
@@ -415,7 +415,7 @@ withMockServer app runTest = do
 
 
 -- | Look up a response header case-insensitively.
-headerValue :: Text -> Http.Response Bytes -> Maybe Text
+headerValue :: Text -> Client.Response Bytes -> Maybe Text
 headerValue name response =
   response.headers
     |> Array.find (\(headerName, _) -> Text.toLower headerName == Text.toLower name)
@@ -480,8 +480,8 @@ withFormEndpoint respondTo runTest = do
               ObservedRequest
                 { method = GhcWai.requestMethod request |> utf8Text,
                   path = GhcWai.rawPathInfo request |> utf8Text,
-                  contentType = requestHeader GhcHTTP.hContentType request,
-                  accept = requestHeader GhcHTTP.hAccept request,
+                  contentType = requestHeader HttpTypes.hContentType request,
+                  accept = requestHeader HttpTypes.hAccept request,
                   probe = requestHeader "X-Probe" request,
                   body = requestBody |> Bytes.fromLazyLegacy
                 }
@@ -491,8 +491,8 @@ withFormEndpoint respondTo runTest = do
 
 
 -- | A request for a path on the loopback form endpoint.
-formRequest :: Int -> Text -> Http.Request
-formRequest testPort path = Http.request |> Http.withUrl [fmt|http://127.0.0.1:#{testPort}#{path}|]
+formRequest :: Int -> Text -> Client.Request
+formRequest testPort path = Client.request |> Client.withUrl [fmt|http://127.0.0.1:#{testPort}#{path}|]
 
 
 -- | Fields whose values need url-encoding: a space, reserved characters, non-ASCII text and an empty value.
@@ -510,16 +510,16 @@ formFields :: ObservedRequest -> Array (Text, Maybe Text)
 formFields observed =
   observed.body
     |> Bytes.unwrap
-    |> GhcHTTP.parseQuery
+    |> HttpTypes.parseQuery
     |> Array.fromLinkedList
     |> Array.map (\(name, value) -> (utf8Text name, Maybe.map utf8Text value))
 
 
-utf8Text :: GhcBS.ByteString -> Text
+utf8Text :: ByteString -> Text
 utf8Text bytes = bytes |> Bytes.fromLegacy |> Text.fromBytes
 
 
-requestHeader :: GhcHTTP.HeaderName -> GhcWai.Request -> Maybe Text
+requestHeader :: HttpTypes.HeaderName -> GhcWai.Request -> Maybe Text
 requestHeader name request =
   GhcWai.requestHeaders request
     |> Array.fromLinkedList
@@ -528,15 +528,15 @@ requestHeader name request =
 
 
 emptyJsonResponse :: ObservedRequest -> GhcWai.Response
-emptyJsonResponse _ = GhcWai.responseLBS GhcHTTP.status200 [(GhcHTTP.hContentType, "application/json")] "{}"
+emptyJsonResponse _ = GhcWai.responseLBS HttpTypes.status200 [(HttpTypes.hContentType, "application/json")] "{}"
 
 
 -- | Redirect @/form@ to @/target@, which answers 200.
 redirectToTarget :: ObservedRequest -> GhcWai.Response
 redirectToTarget observed =
   if observed.path == "/form"
-    then GhcWai.responseLBS GhcHTTP.status302 [(GhcHTTP.hLocation, "/target")] GhcLBS.empty
-    else GhcWai.responseLBS GhcHTTP.status200 [] "redirect-target"
+    then GhcWai.responseLBS HttpTypes.status302 [(HttpTypes.hLocation, "/target")] ByteStringLazy.empty
+    else GhcWai.responseLBS HttpTypes.status200 [] "redirect-target"
 
 
 -- | A transport error names the host but never the form fields or the URL path and query.
@@ -576,11 +576,11 @@ getFreePort = do
 -- | Mock app that returns 401 Unauthorized
 mock401App :: GhcWai.Application
 mock401App _request respond = do
-  let responseBody = GhcLBS.fromStrict "{\"error\":\"unauthorized\"}"
+  let responseBody = ByteStringLazy.fromStrict "{\"error\":\"unauthorized\"}"
   respond
     ( GhcWai.responseLBS
-        GhcHTTP.status401
-        [(GhcHTTP.hContentType, "application/json")]
+        HttpTypes.status401
+        [(HttpTypes.hContentType, "application/json")]
         responseBody
     )
 
@@ -588,11 +588,11 @@ mock401App _request respond = do
 -- | Mock app that returns 429 Too Many Requests with Retry-After header
 mock429App :: GhcWai.Application
 mock429App _request respond = do
-  let responseBody = GhcLBS.fromStrict "{\"error\":\"rate_limited\"}"
+  let responseBody = ByteStringLazy.fromStrict "{\"error\":\"rate_limited\"}"
   respond
     ( GhcWai.responseLBS
-        GhcHTTP.status429
-        [ (GhcHTTP.hContentType, "application/json"),
+        HttpTypes.status429
+        [ (HttpTypes.hContentType, "application/json"),
           ("Retry-After", "60")
         ]
         responseBody
@@ -602,11 +602,11 @@ mock429App _request respond = do
 -- | Mock app that returns 200 OK
 mock200App :: GhcWai.Application
 mock200App _request respond = do
-  let responseBody = GhcLBS.fromStrict "{\"status\":\"ok\"}"
+  let responseBody = ByteStringLazy.fromStrict "{\"status\":\"ok\"}"
   respond
     ( GhcWai.responseLBS
-        GhcHTTP.status200
-        [(GhcHTTP.hContentType, "application/json")]
+        HttpTypes.status200
+        [(HttpTypes.hContentType, "application/json")]
         responseBody
     )
 
@@ -624,8 +624,8 @@ mockEchoApp request respond = do
         Just (_, value) -> value
   respond
     ( GhcWai.responseLBS
-        GhcHTTP.status200
-        [ (GhcHTTP.hContentType, "application/octet-stream"),
+        HttpTypes.status200
+        [ (HttpTypes.hContentType, "application/octet-stream"),
           ("X-Echo-Method", GhcWai.requestMethod request),
           ("X-Echo-Probe", probe)
         ]
@@ -634,19 +634,19 @@ mockEchoApp request respond = do
 
 
 -- | Mock app that answers every request with the given status and an empty body.
-mockStatusApp :: GhcHTTP.Status -> GhcWai.Application
+mockStatusApp :: HttpTypes.Status -> GhcWai.Application
 mockStatusApp status _request respond =
-  respond (GhcWai.responseLBS status [] GhcLBS.empty)
+  respond (GhcWai.responseLBS status [] ByteStringLazy.empty)
 
 
 -- | Mock app that returns valid JSON
 mockJsonApp :: GhcWai.Application
 mockJsonApp _request respond = do
-  let responseBody = GhcLBS.fromStrict "{\"message\":\"success\",\"code\":200}"
+  let responseBody = ByteStringLazy.fromStrict "{\"message\":\"success\",\"code\":200}"
   respond
     ( GhcWai.responseLBS
-        GhcHTTP.status200
-        [(GhcHTTP.hContentType, "application/json")]
+        HttpTypes.status200
+        [(HttpTypes.hContentType, "application/json")]
         responseBody
     )
 

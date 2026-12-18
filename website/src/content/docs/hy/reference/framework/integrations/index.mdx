@@ -50,11 +50,11 @@ HTTP կարգավորման `onSuccess` հետադարձ կանչը նշանակ
 [`Service.Integration.Adapter`](https://github.com/neohaskell/NeoHaskell/blob/main/packages/nh-contracts/src/Service/Integration/Adapter.hs)-ը մեկ այլ ուղի է սահմանում։ Ներմուծեք այն որակավորված անունով, որպեսզի դրա `Integration` դասը տարբեր լինի ֆասադի մոդուլից՝
 
 ```haskell
-import Service.Integration qualified as Adapter
-import Service.Integration.Adapter qualified as RequestAdapter
+import Service.Integration qualified as Integration
+import Service.Integration.Adapter qualified as Adapter
 ```
 
-`RequestAdapter.Integration request` օրինակը ընտրում է `RequestAdapter.Response request`-ը և իրականացնում հետևյալ մեթոդները՝
+`Adapter.Integration request` օրինակը ընտրում է `Adapter.Response request`-ը և իրականացնում հետևյալ մեթոդները՝
 
 ```haskell
 runReal :: request -> Task IntegrationError (Response request)
@@ -67,7 +67,7 @@ runFake :: request -> Task IntegrationError (Response request)
 
 ```haskell
 Application.new
-  |> Adapter.attach @ShippingRequest
+  |> Integration.attach @ShippingRequest
 ```
 
 `ShippingRequest`-ը ներկայացնում է ձեր ադապտերի հարցման տիպը։ Գրանցման համար պահանջվում են ադապտերի օրինակը, հարցման և պատասխանի գործարկման միջավայրի տիպի մասին տեղեկությունները, ինչպես նաև `TypeName.Inspectable request`-ը։ Հավելվածի մեկնարկին այն դիսպետչերի գրանցամատյանում գրառում է ավելացնում։ Այն չի գրանցում իրադարձության մշակիչ, պատվերը չի համապատասխանեցնում այդ հարցմանը և ստացող հրաման չի սահմանում։

@@ -103,9 +103,9 @@ import Array (Array)
 import Array qualified
 import Basics
 import Bytes.Internal (Bytes)
-import Bytes.Internal qualified as Bytes
+import Bytes.Internal qualified as BytesInternal
 import Char (Char)
-import Control.Monad.Fail qualified as GHC
+import Control.Monad.Fail qualified as GhcFail
 import Data.FileEmbed qualified as FileEmbed
 import Data.Text qualified
 import Data.Text.Encoding qualified
@@ -624,11 +624,11 @@ toBytes :: Text -> Bytes
 toBytes text =
   text
     |> Data.Text.Encoding.encodeUtf8
-    |> Bytes.INTERNAL_CORE_BYTES_CONSTRUCTOR
+    |> BytesInternal.INTERNAL_CORE_BYTES_CONSTRUCTOR
 
 
 fromBytes :: Bytes -> Text
-fromBytes (Bytes.INTERNAL_CORE_BYTES_CONSTRUCTOR bytes) =
+fromBytes (BytesInternal.INTERNAL_CORE_BYTES_CONSTRUCTOR bytes) =
   bytes
     |> Data.Text.Encoding.decodeUtf8
 
@@ -636,7 +636,7 @@ fromBytes (Bytes.INTERNAL_CORE_BYTES_CONSTRUCTOR bytes) =
 -- | Decode UTF-8 bytes when the byte sequence is valid.
 -- Returns 'Nothing' for invalid UTF-8.
 fromBytesIfValid :: Bytes -> Maybe Text
-fromBytesIfValid (Bytes.INTERNAL_CORE_BYTES_CONSTRUCTOR bytes) =
+fromBytesIfValid (BytesInternal.INTERNAL_CORE_BYTES_CONSTRUCTOR bytes) =
   Data.Text.Encoding.decodeUtf8' bytes
     |> Result.fromEither
     |> Result.toMaybe
@@ -731,7 +731,7 @@ fromStaticFile =
   Quote.QuasiQuoter
     { Quote.quoteExp = \filePath -> do
         [|Data.Text.Encoding.decodeUtf8 $(FileEmbed.embedFile filePath)|],
-      Quote.quotePat = \_ -> GHC.fail "Text.fromStaticFile cannot be used in patterns",
-      Quote.quoteType = \_ -> GHC.fail "Text.fromStaticFile cannot be used in types",
-      Quote.quoteDec = \_ -> GHC.fail "Text.fromStaticFile cannot be used in declarations"
+      Quote.quotePat = \_ -> GhcFail.fail "Text.fromStaticFile cannot be used in patterns",
+      Quote.quoteType = \_ -> GhcFail.fail "Text.fromStaticFile cannot be used in types",
+      Quote.quoteDec = \_ -> GhcFail.fail "Text.fromStaticFile cannot be used in declarations"
     }

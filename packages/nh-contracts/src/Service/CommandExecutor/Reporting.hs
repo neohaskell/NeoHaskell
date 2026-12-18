@@ -29,9 +29,10 @@ import Service.CommandExecutor.CommandResultLabel qualified as CommandResultLabe
 import Service.CommandExecutor.ExecutionResult (ExecutionResult)
 import Service.CommandExecutor.Source (CommandSource)
 import Service.CommandExecutor.Source qualified as Source
-import Service.CommandResultReceipt.Internal qualified as CommandResultReceipt
+import Service.CommandResultReceipt.Internal qualified as CommandResultReceiptInternal
 import Service.Event.EventMetadata (EventMetadata)
 import Service.Event.EventMetadata qualified as EventMetadata
+import Service.Event.StreamId (StreamId)
 import Service.Event.StreamId qualified as StreamId
 import Task (Task)
 import Task qualified
@@ -153,7 +154,7 @@ publishResult scope source summary = do
   let report = emitCommandResult scope source summary :: Task Text Unit
   let requestId = (Source.sourceContext source).requestId
   let deliver = do
-        maybeReported <- CommandResultReceipt.reportIfRegistered requestId report
+        maybeReported <- CommandResultReceiptInternal.reportIfRegistered requestId report
         case maybeReported of
           Nothing -> report
           Just _ -> Task.yield unit
@@ -164,7 +165,7 @@ publishResult scope source summary = do
 reportAppendedEvents ::
   ReportingScope ->
   CommandSource ->
-  StreamId.StreamId ->
+  StreamId ->
   Array EventMetadata ->
   Task err Unit
 reportAppendedEvents scope source streamId metadata = do

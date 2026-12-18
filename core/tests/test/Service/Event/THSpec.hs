@@ -26,7 +26,7 @@ module Service.Event.THSpec where
 
 import Core hiding (event)
 import Json qualified
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as Syntax
 import Service.Event.TH (event)
 import Test
 import Text qualified
@@ -44,28 +44,28 @@ event ''FreshEvent
 
 
 $(do
-    is <- TH.reifyInstances ''Show [TH.ConT ''FreshEvent]
+    is <- Syntax.reifyInstances ''Show [Syntax.ConT ''FreshEvent]
     case is of
       [] -> [d| hasFreshEventShow :: Bool; hasFreshEventShow = False |]
       _ : _ -> [d| hasFreshEventShow :: Bool; hasFreshEventShow = True |])
 
 
 $(do
-    is <- TH.reifyInstances ''Generic [TH.ConT ''FreshEvent]
+    is <- Syntax.reifyInstances ''Generic [Syntax.ConT ''FreshEvent]
     case is of
       [] -> [d| hasFreshEventGeneric :: Bool; hasFreshEventGeneric = False |]
       _ : _ -> [d| hasFreshEventGeneric :: Bool; hasFreshEventGeneric = True |])
 
 
 $(do
-    is <- TH.reifyInstances ''Json.ToJSON [TH.ConT ''FreshEvent]
+    is <- Syntax.reifyInstances ''Json.ToJSON [Syntax.ConT ''FreshEvent]
     case is of
       [] -> [d| hasFreshEventToJSON :: Bool; hasFreshEventToJSON = False |]
       _ : _ -> [d| hasFreshEventToJSON :: Bool; hasFreshEventToJSON = True |])
 
 
 $(do
-    is <- TH.reifyInstances ''Json.FromJSON [TH.ConT ''FreshEvent]
+    is <- Syntax.reifyInstances ''Json.FromJSON [Syntax.ConT ''FreshEvent]
     case is of
       [] -> [d| hasFreshEventFromJSON :: Bool; hasFreshEventFromJSON = False |]
       _ : _ -> [d| hasFreshEventFromJSON :: Bool; hasFreshEventFromJSON = True |])
@@ -86,7 +86,7 @@ event ''ComplexEvent
 
 
 $(do
-    is <- TH.reifyInstances ''Json.ToJSON [TH.ConT ''ComplexEvent]
+    is <- Syntax.reifyInstances ''Json.ToJSON [Syntax.ConT ''ComplexEvent]
     case is of
       [] -> [d| hasComplexEventToJSON :: Bool; hasComplexEventToJSON = False |]
       _ : _ -> [d| hasComplexEventToJSON :: Bool; hasComplexEventToJSON = True |])
@@ -120,14 +120,14 @@ event ''PartialEvent
 
 
 $(do
-    is <- TH.reifyInstances ''Json.ToJSON [TH.ConT ''PartialEvent]
+    is <- Syntax.reifyInstances ''Json.ToJSON [Syntax.ConT ''PartialEvent]
     case is of
       [] -> [d| hasPartialEventToJSON :: Bool; hasPartialEventToJSON = False |]
       _ : _ -> [d| hasPartialEventToJSON :: Bool; hasPartialEventToJSON = True |])
 
 
 $(do
-    is <- TH.reifyInstances ''Show [TH.ConT ''PartialEvent]
+    is <- Syntax.reifyInstances ''Show [Syntax.ConT ''PartialEvent]
     case is of
       [] -> [d| hasPartialEventShow :: Bool; hasPartialEventShow = False |]
       _ : _ -> [d| hasPartialEventShow :: Bool; hasPartialEventShow = True |])
@@ -135,7 +135,7 @@ $(do
 
 -- Generic was pre-existing and must still be present after the marker.
 $(do
-    is <- TH.reifyInstances ''Generic [TH.ConT ''PartialEvent]
+    is <- Syntax.reifyInstances ''Generic [Syntax.ConT ''PartialEvent]
     case is of
       [] -> [d| hasPartialEventGeneric :: Bool; hasPartialEventGeneric = False |]
       _ : _ -> [d| hasPartialEventGeneric :: Bool; hasPartialEventGeneric = True |])
@@ -152,7 +152,7 @@ event ''EmptyEvent
 
 
 $(do
-    is <- TH.reifyInstances ''Show [TH.ConT ''EmptyEvent]
+    is <- Syntax.reifyInstances ''Show [Syntax.ConT ''EmptyEvent]
     case is of
       [] -> [d| hasEmptyEventShow :: Bool; hasEmptyEventShow = False |]
       _ : _ -> [d| hasEmptyEventShow :: Bool; hasEmptyEventShow = True |])

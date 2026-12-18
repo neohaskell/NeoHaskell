@@ -12,7 +12,7 @@ import Maybe (Maybe (..))
 import GHC.Base (String)
 import Language.Haskell.TH.Lib qualified as THLib
 import Language.Haskell.TH.Ppr qualified as THPpr
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as THSyntax
 import Service.CommandExecutor.TH (deriveKnownHash)
 
 
@@ -43,31 +43,31 @@ import Service.CommandExecutor.TH (deriveKnownHash)
 --   to the payload type
 -- * @type instance NameOf HandlerType = "HandlerType"@
 -- * @instance KnownHash "HandlerType"@
-deriveOutboundIntegration :: TH.Name -> THLib.DecsQ
+deriveOutboundIntegration :: THSyntax.Name -> THLib.DecsQ
 deriveOutboundIntegration handlerName = outboundIntegration handlerName
 {-# INLINE deriveOutboundIntegration #-}
 
 
 -- | Compatibility name for 'deriveOutboundIntegration'.
-outboundIntegration :: TH.Name -> THLib.DecsQ
+outboundIntegration :: THSyntax.Name -> THLib.DecsQ
 outboundIntegration handlerName = deriveHandler PayloadOnly handlerName
 
 
 -- | Keep an existing full-event handler explicit while it is migrated.
 -- The handler receives every constructor through the identity event mapping.
-outboundIntegrationFullEvent :: TH.Name -> THLib.DecsQ
+outboundIntegrationFullEvent :: THSyntax.Name -> THLib.DecsQ
 outboundIntegrationFullEvent handlerName = deriveHandler FullEvent handlerName
 
 
 data HandlerMode = PayloadOnly | FullEvent
 
 
-deriveHandler :: HandlerMode -> TH.Name -> THLib.DecsQ
+deriveHandler :: HandlerMode -> THSyntax.Name -> THLib.DecsQ
 deriveHandler mode handlerName = do
-  let handlerNameStr = TH.nameBase handlerName
+  let handlerNameStr = THSyntax.nameBase handlerName
 
   entityTypeFamilyName <- lookupOrFail "EntityOf"
-  entityTypeInstances <- TH.reifyInstances entityTypeFamilyName [TH.ConT handlerName]
+  entityTypeInstances <- THSyntax.reifyInstances entityTypeFamilyName [THSyntax.ConT handlerName]
 
   entityType <-
     case entityTypeInstances of
@@ -78,17 +78,17 @@ ERROR: Missing EntityOf type instance for handler '#{handlerNameStr}'.
 
 Please add: `type instance EntityOf #{handlerNameStr} = YourEntityType`
 |]
-      (TH.TySynInstD (TH.TySynEqn _ _ (TH.ConT name)) : _) -> pure name
+      (THSyntax.TySynInstD (THSyntax.TySynEqn _ _ (THSyntax.ConT name)) : _) -> pure name
       _ ->
         MonadFail.fail
           [fmt|
 ERROR: EntityOf type instance for '#{handlerNameStr}' must be a concrete type.
 |]
 
-  let entityTypeStr = TH.nameBase entityType
+  let entityTypeStr = THSyntax.nameBase entityType
 
   eventTypeFamilyName <- lookupOrFail "EventOf"
-  eventTypeInstances <- TH.reifyInstances eventTypeFamilyName [TH.ConT entityType]
+  eventTypeInstances <- THSyntax.reifyInstances eventTypeFamilyName [THSyntax.ConT entityType]
 
   eventType <-
     case eventTypeInstances of
@@ -99,7 +99,7 @@ ERROR: Could not resolve EventOf for entity '#{entityTypeStr}'.
 
 Ensure your entity has: `type instance EventOf #{entityTypeStr} = YourEventType`
 |]
-      (TH.TySynInstD (TH.TySynEqn _ _ (TH.ConT name)) : _) -> pure name
+      (THSyntax.TySynInstD (THSyntax.TySynEqn _ _ (THSyntax.ConT name)) : _) -> pure name
       _ ->
         MonadFail.fail
           [fmt|
@@ -107,7 +107,7 @@ ERROR: EventOf type instance for entity '#{entityTypeStr}' must be a concrete ty
 |]
 
   handleEventName <-
-    TH.lookupValueName "handleEvent"
+    THSyntax.lookupValueName "handleEvent"
       >>= orError
         [fmt|
 ERROR: Missing 'handleEvent' function for handler '#{handlerNameStr}'.
@@ -115,9 +115,9 @@ ERROR: Missing 'handleEvent' function for handler '#{handlerNameStr}'.
 Please add: `handleEvent :: #{entityTypeStr} -> YourPayload -> Integration.Outbound`
 |]
 
-  handleEventInfo <- TH.reify handleEventName
+  handleEventInfo <- THSyntax.reify handleEventName
   payloadType <- case handleEventInfo of
-    TH.VarI _ functionType _ -> do
+    THSyntax.VarI _ functionType _ -> do
       let prettyType = THPpr.pprint functionType
       case extractFunctionArgs functionType of
         Just (arg1, arg2) -> do
@@ -144,29 +144,29 @@ Current:  #{prettyType}
   nameOfTypeFamilyName <- lookupOrFail "NameOf"
 
   let outboundInstance =
-        TH.InstanceD
+        THSyntax.InstanceD
           Nothing
           []
-          (TH.ConT outboundIntegrationClassName `TH.AppT` TH.ConT handlerName)
-          [ TH.TySynInstD
-              ( TH.TySynEqn
+          (THSyntax.ConT outboundIntegrationClassName `THSyntax.AppT` THSyntax.ConT handlerName)
+          [ THSyntax.TySynInstD
+              ( THSyntax.TySynEqn
                   Nothing
-                  (TH.ConT (TH.mkName "HandledEvent") `TH.AppT` TH.ConT handlerName)
+                  (THSyntax.ConT (THSyntax.mkName "HandledEvent") `THSyntax.AppT` THSyntax.ConT handlerName)
                   payloadType
               )
-          , TH.ValD
-              (TH.VarP (TH.mkName "handleEventImpl"))
-              (TH.NormalB (TH.VarE handleEventName))
+          , THSyntax.ValD
+              (THSyntax.VarP (THSyntax.mkName "handleEventImpl"))
+              (THSyntax.NormalB (THSyntax.VarE handleEventName))
               []
-          , TH.PragmaD (TH.InlineP (TH.mkName "handleEventImpl") TH.Inline TH.FunLike TH.AllPhases)
+          , THSyntax.PragmaD (THSyntax.InlineP (THSyntax.mkName "handleEventImpl") THSyntax.Inline THSyntax.FunLike THSyntax.AllPhases)
           ]
 
   let nameOfInstance =
-        TH.TySynInstD
-          ( TH.TySynEqn
+        THSyntax.TySynInstD
+          ( THSyntax.TySynEqn
               Nothing
-              (TH.ConT nameOfTypeFamilyName `TH.AppT` TH.ConT handlerName)
-              (TH.LitT (TH.StrTyLit handlerNameStr))
+              (THSyntax.ConT nameOfTypeFamilyName `THSyntax.AppT` THSyntax.ConT handlerName)
+              (THSyntax.LitT (THSyntax.StrTyLit handlerNameStr))
           )
 
   knownHashInstances <- deriveKnownHash handlerNameStr
@@ -174,9 +174,9 @@ Current:  #{prettyType}
   pure ([nameOfInstance, outboundInstance] ++ knownHashInstances)
 
 
-validatePayload :: HandlerMode -> TH.Name -> TH.Type -> TH.Q ()
+validatePayload :: HandlerMode -> THSyntax.Name -> THSyntax.Type -> THSyntax.Q ()
 validatePayload mode eventType payloadType = do
-  let eventTypeStr = TH.nameBase eventType
+  let eventTypeStr = THSyntax.nameBase eventType
   let payloadTypeStr = THPpr.pprint payloadType
   case mode of
     FullEvent ->
@@ -187,16 +187,16 @@ validatePayload mode eventType payloadType = do
       if extractConName payloadType == Just eventType
         then MonadFail.fail [fmt|ERROR: outboundIntegration requires one concrete event payload, but handleEvent takes the full #{eventTypeStr} event sum. Use outboundIntegrationFullEvent explicitly during migration.|]
         else pure ()
-      mappings <- TH.reifyInstances ''EventVariantOf [TH.ConT eventType, payloadType]
+      mappings <- THSyntax.reifyInstances ''EventVariantOf [THSyntax.ConT eventType, payloadType]
       case mappings of
         [] -> MonadFail.fail [fmt|ERROR: No EventVariantOf #{eventTypeStr} #{payloadTypeStr} mapping exists. Generate it with deriveEntityEvents or define both fromVariant and toVariant before outboundIntegration.|]
         _ -> pure ()
 
 
 -- | Look up a type name or fail with a helpful error.
-lookupOrFail :: String -> TH.Q TH.Name
+lookupOrFail :: String -> THSyntax.Q THSyntax.Name
 lookupOrFail name = do
-  result <- TH.lookupTypeName name
+  result <- THSyntax.lookupTypeName name
   case result of
     Just n -> pure n
     Nothing ->
@@ -205,7 +205,7 @@ lookupOrFail name = do
 
 
 -- | Extract a value from Maybe or fail with an error message.
-orError :: String -> Maybe value -> TH.Q value
+orError :: String -> Maybe value -> THSyntax.Q value
 orError errMsg mVal =
   case mVal of
     Just x -> pure x
@@ -218,26 +218,26 @@ orError errMsg mVal =
 -- @AppT (AppT ArrowT A) (AppT (AppT ArrowT B) C)@
 --
 -- Returns @Just (A, B)@ for a two-or-more argument function, @Nothing@ otherwise.
-extractFunctionArgs :: TH.Type -> Maybe (TH.Type, TH.Type)
+extractFunctionArgs :: THSyntax.Type -> Maybe (THSyntax.Type, THSyntax.Type)
 extractFunctionArgs ty =
   case ty of
-    TH.ForallT _ _ inner -> extractFunctionArgs inner
-    TH.AppT (TH.AppT TH.ArrowT arg1) rest ->
+    THSyntax.ForallT _ _ inner -> extractFunctionArgs inner
+    THSyntax.AppT (THSyntax.AppT THSyntax.ArrowT arg1) rest ->
       case rest of
-        TH.AppT (TH.AppT TH.ArrowT arg2) _ -> Just (arg1, arg2)
+        THSyntax.AppT (THSyntax.AppT THSyntax.ArrowT arg2) _ -> Just (arg1, arg2)
         _ -> Nothing
     _ -> Nothing
 
 
--- | Extract the 'TH.Name' from a plain constructor type application.
+-- | Extract the 'THSyntax.Name' from a plain constructor type application.
 --
 -- Handles both bare @ConT name@ and applied types like @ConT name \`AppT\` ...@
 -- by stripping any type applications and returning the outermost constructor name.
-extractConName :: TH.Type -> Maybe TH.Name
+extractConName :: THSyntax.Type -> Maybe THSyntax.Name
 extractConName ty =
   case ty of
-    TH.ConT name -> Just name
-    TH.AppT inner _ -> extractConName inner
-    TH.SigT inner _ -> extractConName inner
-    TH.ParensT inner -> extractConName inner
+    THSyntax.ConT name -> Just name
+    THSyntax.AppT inner _ -> extractConName inner
+    THSyntax.SigT inner _ -> extractConName inner
+    THSyntax.ParensT inner -> extractConName inner
     _ -> Nothing

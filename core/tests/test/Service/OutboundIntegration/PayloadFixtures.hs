@@ -4,7 +4,7 @@ module Service.OutboundIntegration.PayloadFixtures where
 
 import Core
 import Json qualified
-import Service.Entity.Core qualified as Entity
+import Service.Entity.Core qualified as EntityCore
 
 
 data PayloadEntity = PayloadEntity {total :: Int}
@@ -51,11 +51,11 @@ instance Entity PayloadEntity where
     PayloadEventPayloadRemoved _ -> entity
 
 
-instance Entity.Event PayloadAdded where
+instance EntityCore.Event PayloadAdded where
   getEventEntityIdImpl payload = payload.addedId
 
 
-instance Entity.Event PayloadRemoved where
+instance EntityCore.Event PayloadRemoved where
   getEventEntityIdImpl payload = payload.removedId
 
 

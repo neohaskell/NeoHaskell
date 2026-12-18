@@ -19,11 +19,11 @@ import ConcurrentMap qualified
 import ConcurrentVar (ConcurrentVar)
 import ConcurrentVar qualified
 import Crypto qualified
-import Data.ByteString.Lazy qualified as GhcLBS
-import Data.CaseInsensitive qualified as GhcCI
+import Data.ByteString.Lazy qualified as GhcByteStringLazy
+import Data.CaseInsensitive qualified as CaseInsensitive
 import Maybe (Maybe (..))
 import Maybe qualified
-import Network.HTTP.Types qualified as GhcHTTP
+import Network.HTTP.Types qualified as HttpTypes
 import Network.Socket qualified as GhcSocket
 import Network.Wai qualified as GhcWai
 import Network.Wai.Handler.Warp qualified as GhcWarp
@@ -110,8 +110,8 @@ application fake request respond = do
   respond response
 
 
-headerNameText :: GhcHTTP.HeaderName -> Text
-headerNameText name = GhcCI.original name |> Bytes.fromLegacy |> Text.fromBytes |> Text.toLower
+headerNameText :: HttpTypes.HeaderName -> Text
+headerNameText name = CaseInsensitive.original name |> Bytes.fromLegacy |> Text.fromBytes |> Text.toLower
 
 
 handle :: FakeS3 -> Text -> Text -> Array (Text, Text) -> Bytes -> Task Text GhcWai.Response
@@ -122,7 +122,7 @@ handle fake method path headers body = do
   let bucketPrefix = [fmt|/#{bucket}/|] :: Text
   let authorized = verifyRequest fake.accessKeyId fake.expectedSecret method path headers body
   if not authorized || mode == Forbid
-    then Task.yield (xmlError GhcHTTP.status403 "AccessDenied")
+    then Task.yield (xmlError HttpTypes.status403 "AccessDenied")
     else serveBucket fake bucketPrefix method path body
 
 
@@ -130,7 +130,7 @@ serveBucket :: FakeS3 -> Text -> Text -> Text -> Bytes -> Task Text GhcWai.Respo
 serveBucket fake bucketPrefix method path body =
   if Text.startsWith bucketPrefix path
     then dispatch fake method path body
-    else Task.yield (xmlError GhcHTTP.status404 "NoSuchBucket")
+    else Task.yield (xmlError HttpTypes.status404 "NoSuchBucket")
 
 
 -- | Verify an incoming SigV4 request independently of 'Service.FileUpload.BlobStore.S3.SigV4'.
@@ -190,21 +190,21 @@ dispatch fake method path body =
   case method of
     "PUT" -> do
       ConcurrentMap.set path body fake.store
-      Task.yield (plain GhcHTTP.status200 [("ETag", etagOf body)] Bytes.empty)
+      Task.yield (plain HttpTypes.status200 [("ETag", etagOf body)] Bytes.empty)
     "GET" -> do
       stored <- ConcurrentMap.get path fake.store
       case stored of
-        Nothing -> Task.yield (xmlError GhcHTTP.status404 "NoSuchKey")
-        Just bytes -> Task.yield (plain GhcHTTP.status200 [("ETag", etagOf bytes)] bytes)
+        Nothing -> Task.yield (xmlError HttpTypes.status404 "NoSuchKey")
+        Just bytes -> Task.yield (plain HttpTypes.status200 [("ETag", etagOf bytes)] bytes)
     "HEAD" -> do
       stored <- ConcurrentMap.get path fake.store
       case stored of
-        Nothing -> Task.yield (plain GhcHTTP.status404 [] Bytes.empty)
-        Just bytes -> Task.yield (plain GhcHTTP.status200 [("ETag", etagOf bytes)] Bytes.empty)
+        Nothing -> Task.yield (plain HttpTypes.status404 [] Bytes.empty)
+        Just bytes -> Task.yield (plain HttpTypes.status200 [("ETag", etagOf bytes)] Bytes.empty)
     "DELETE" -> do
       ConcurrentMap.remove path fake.store
-      Task.yield (plain GhcHTTP.status204 [] Bytes.empty)
-    _ -> Task.yield (xmlError GhcHTTP.status405 "MethodNotAllowed")
+      Task.yield (plain HttpTypes.status204 [] Bytes.empty)
+    _ -> Task.yield (xmlError HttpTypes.status405 "MethodNotAllowed")
 
 
 etagOf :: Bytes -> Text
@@ -214,17 +214,17 @@ etagOf bytes = do
   [fmt|"#{tag}-#{size}"|]
 
 
-plain :: GhcHTTP.Status -> Array (Text, Text) -> Bytes -> GhcWai.Response
+plain :: HttpTypes.Status -> Array (Text, Text) -> Bytes -> GhcWai.Response
 plain status headers body =
   GhcWai.responseLBS
     status
-    (headers |> Array.map (\(name, value) -> (name |> Text.toBytes |> Bytes.unwrap |> GhcCI.mk, value |> Text.toBytes |> Bytes.unwrap)) |> Array.toLinkedList)
+    (headers |> Array.map (\(name, value) -> (name |> Text.toBytes |> Bytes.unwrap |> CaseInsensitive.mk, value |> Text.toBytes |> Bytes.unwrap)) |> Array.toLinkedList)
     (Bytes.toLazyLegacy body)
 
 
-xmlError :: GhcHTTP.Status -> Text -> GhcWai.Response
+xmlError :: HttpTypes.Status -> Text -> GhcWai.Response
 xmlError status code =
   GhcWai.responseLBS
     status
-    [(GhcHTTP.hContentType, "application/xml")]
-    (GhcLBS.fromStrict ([fmt|<Error><Code>#{code}</Code></Error>|] |> Text.toBytes |> Bytes.unwrap))
+    [(HttpTypes.hContentType, "application/xml")]
+    (GhcByteStringLazy.fromStrict ([fmt|<Error><Code>#{code}</Code></Error>|] |> Text.toBytes |> Bytes.unwrap))

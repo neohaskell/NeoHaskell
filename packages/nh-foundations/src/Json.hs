@@ -44,7 +44,7 @@ import Data.Aeson.KeyMap qualified as AesonKeyMap
 import Data.Aeson.Text qualified as AesonText
 import Data.Aeson.Types qualified as AesonTypes
 import Data.Either qualified as Either
-import Data.Text.Lazy qualified as Data.Text
+import Data.Text.Lazy qualified as GhcTextLazy
 import Default (Default (..))
 import Maybe (Maybe)
 import Result (Result)
@@ -72,7 +72,7 @@ decodeBytes bytes = do
 encodeText :: (Aeson.ToJSON value) => value -> Text
 encodeText value =
   AesonText.encodeToLazyText value
-    |> Data.Text.toStrict
+    |> GhcTextLazy.toStrict
 
 
 -- | Encode using the value's JSON byte encoder.

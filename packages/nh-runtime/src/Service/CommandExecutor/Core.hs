@@ -16,7 +16,7 @@ import Decider (CommandResult (..), Decision, DecisionContext (..))
 import Decider qualified
 import Erasable.Internal (NewKey)
 import Float qualified
-import GHC.TypeLits qualified as GHC
+import GHC.TypeLits qualified as TypeLits
 import Int qualified
 import Log qualified
 import Maybe (Maybe (..))
@@ -39,10 +39,10 @@ import Service.CommandExecutor.Reporting qualified as Reporting
 import Service.CommandExecutor.Source (CommandSource (..))
 import Service.CommandExecutor.Source qualified as Source
 import Service.Event.EventMetadata qualified as EventMetadata
-import Service.Event.StreamId (ToStreamId (..))
+import Service.Event.StreamId (StreamId, ToStreamId (..))
 import Service.Event.StreamId qualified as StreamId
 import Service.EventStore.Core (EventStore)
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Task (Task)
 import Task qualified
 import Text (Text)
@@ -74,7 +74,7 @@ data AuthorizedCommand entityId entity event
 data AttemptState entity = AttemptState
   { attemptRetries :: Int,
     attemptFetched :: Maybe (FetchedEntity entity),
-    attemptStream :: Maybe StreamId.StreamId
+    attemptStream :: Maybe StreamId
   }
 
 
@@ -109,7 +109,7 @@ authorizedEntityId authorized = case authorized of
   TenantAuthority _ entityId _ -> entityId
 
 
-scopeStream :: AuthorizedCommand entityId entity event -> StreamId.StreamId -> StreamId.StreamId
+scopeStream :: AuthorizedCommand entityId entity event -> StreamId -> StreamId
 scopeStream authorized streamId = case authorized of
   DirectAuthority _ _ -> streamId
   TenantAuthority tenantUuid _ _ -> StreamId.withTenant tenantUuid streamId
@@ -215,7 +215,7 @@ execute ::
     Eq (EntityIdType commandEntity),
     Show (EntityIdType commandEntity),
     Show commandEvent,
-    GHC.KnownSymbol (NameOf command),
+    TypeLits.KnownSymbol (NameOf command),
     KnownMultiTenant (IsMultiTenant command)
   ) =>
   ExecutionDependencies commandEntity commandEvent ->
@@ -223,7 +223,7 @@ execute ::
   command ->
   Task CommandExecutionFailure ExecutionResult
 execute dependencies source command = do
-  let commandNameText = GHC.symbolVal (Record.Proxy @(NameOf command)) |> Text.fromLinkedList
+  let commandNameText = TypeLits.symbolVal (Record.Proxy @(NameOf command)) |> Text.fromLinkedList
   let entityNameText = EntityName.toText dependencies.entityName
   let reporting = Reporting.ReportingConfig {commandName = commandNameText, entityName = entityNameText, source}
   let context = ExecutionContext {services = dependencies, source, commandName = commandNameText}
@@ -243,7 +243,7 @@ executeNormalized ::
     Eq (EntityIdType commandEntity),
     Show (EntityIdType commandEntity),
     Show commandEvent,
-    GHC.KnownSymbol (NameOf command),
+    TypeLits.KnownSymbol (NameOf command),
     KnownMultiTenant (IsMultiTenant command)
   ) =>
   ExecutionContext commandEntity commandEvent ->
@@ -275,7 +275,7 @@ executeInner context authorized = do
 
 fetchAt ::
   ExecutionContext entity event ->
-  StreamId.StreamId ->
+  StreamId ->
   Task CommandExecutionFailure (Maybe (FetchedEntity entity))
 fetchAt context streamId = do
   let dependencies = context.services
@@ -376,7 +376,7 @@ appendEventsToStore ::
   AuthorizedCommand (EntityIdType entity) entity event ->
   AttemptState entity ->
   AcceptedDecision event ->
-  StreamId.StreamId ->
+  StreamId ->
   Task CommandExecutionFailure CommandOutcome
 appendEventsToStore context authorized state (AcceptedDecision insertionType events newKeys) finalStreamId = do
   let dependencies = context.services
@@ -394,7 +394,7 @@ appendEventsToStore context authorized state (AcceptedDecision insertionType eve
     Ok _ -> do
       let metadata = positionedInsertions |> Array.map (\insertion -> insertion.metadata)
       Task.yield (Accepted finalStreamId state.attemptRetries metadata)
-    Err (EventStore.InsertionError Event.ConsistencyCheckFailed) ->
+    Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed) ->
       handleConflict context authorized state finalStreamId
     Err eventStoreError -> Task.yield (AppendFailed finalStreamId state.attemptRetries eventStoreError)
 
@@ -410,7 +410,7 @@ chooseStream ::
   AuthorizedCommand (EntityIdType entity) entity event ->
   AttemptState entity ->
   Array event ->
-  Task CommandExecutionFailure StreamId.StreamId
+  Task CommandExecutionFailure StreamId
 chooseStream authorized state events = case state.attemptStream of
   Just streamId -> Task.yield streamId
   Nothing -> do
@@ -439,7 +439,7 @@ handleConflict ::
   ExecutionContext entity event ->
   AuthorizedCommand (EntityIdType entity) entity event ->
   AttemptState entity ->
-  StreamId.StreamId ->
+  StreamId ->
   Task CommandExecutionFailure CommandOutcome
 handleConflict context authorized state streamId = do
   let maxRetries = 10

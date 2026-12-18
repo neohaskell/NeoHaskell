@@ -10,13 +10,14 @@ import Service.Event qualified as Event
 import Service.Event.EventMetadata (EventMetadata (..))
 import Service.Event.EventMetadata qualified as EventMetadata
 import Service.EventStore (EventStore)
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.Event.StreamId qualified as StreamId
 import Stream qualified
 import Task qualified
 import Test
 import Test.Service.EventStore.Core (CartEvent (..))
 import Test.Service.EventStore.Regression qualified as Regression
+import Test.Service.EventStore.OptimisticConcurrency.Context (Context)
 import Test.Service.EventStore.OptimisticConcurrency.Context qualified as Context
 import Uuid qualified
 
@@ -123,13 +124,13 @@ spec backend newStore = do
 
         barrier <- Regression.newInsertBarrier
         let blockedStore = Regression.barrierBeforeInsert barrier context.store
-        let event1Task :: Task Text (Result EventStore.Error Unit)
+        let event1Task :: Task Text (Result EventStoreCore.Error Unit)
             event1Task =
               controlledEvent1Payload
                 |> blockedStore.insert
                 |> discard
                 |> Task.asResult
-        let event2Task :: Task Text (Result EventStore.Error Unit)
+        let event2Task :: Task Text (Result EventStoreCore.Error Unit)
             event2Task =
               controlledEvent2Payload
                 |> blockedStore.insert
@@ -150,11 +151,11 @@ spec backend newStore = do
 
         -- Read back all events to verify
         streamMessages <-
-          context.store.readStreamForwardFrom entityName context.streamId (Event.StreamPosition 0) (EventStore.Limit (10))
+          context.store.readStreamForwardFrom entityName context.streamId (Event.StreamPosition 0) (EventStoreCore.Limit (10))
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
 
-        let events = EventStore.collectStreamEvents streamMessages
+        let events = EventStoreCore.collectStreamEvents streamMessages
 
         let durableIds = events |> Array.map (\event -> event.metadata.eventId)
         let durableEvents = events |> Array.map (\event -> event.event)
@@ -207,9 +208,9 @@ spec backend newStore = do
 
         barrier <- Regression.newInsertBarrier
         let blockedStore = Regression.barrierBeforeInsert barrier context.store
-        let firstTask :: Task Text (Result EventStore.Error Event.InsertionSuccess)
+        let firstTask :: Task Text (Result EventStoreCore.Error Event.InsertionSuccess)
             firstTask = controlledFirst |> blockedStore.insert |> Task.asResult
-        let secondTask :: Task Text (Result EventStore.Error Event.InsertionSuccess)
+        let secondTask :: Task Text (Result EventStoreCore.Error Event.InsertionSuccess)
             secondTask = controlledSecond |> blockedStore.insert |> Task.asResult
         firstAsync <- AsyncTask.run firstTask
         secondAsync <- AsyncTask.run secondTask
@@ -226,7 +227,7 @@ spec backend newStore = do
           context.store.readAllStreamEvents entityName context.streamId
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-        let durableEvents = EventStore.collectStreamEvents streamMessages
+        let durableEvents = EventStoreCore.collectStreamEvents streamMessages
               |> Array.map (\event -> event.event)
         Regression.assertBehavior
           "stream-creation-race"
@@ -258,9 +259,9 @@ spec backend newStore = do
                 else secondPayload
         barrier <- Regression.newInsertBarrier
         let blockedStore = Regression.barrierBeforeInsert barrier context.store
-        let firstTask :: Task Text (Result EventStore.Error Event.InsertionSuccess)
+        let firstTask :: Task Text (Result EventStoreCore.Error Event.InsertionSuccess)
             firstTask = firstPayload |> blockedStore.insert |> Task.asResult
-        let secondTask :: Task Text (Result EventStore.Error Event.InsertionSuccess)
+        let secondTask :: Task Text (Result EventStoreCore.Error Event.InsertionSuccess)
             secondTask = controlledSecond |> blockedStore.insert |> Task.asResult
         firstAsync <- AsyncTask.run firstTask
         secondAsync <- AsyncTask.run secondTask
@@ -279,7 +280,7 @@ spec backend newStore = do
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
         let durableEvents = streamMessages
-              |> EventStore.collectStreamEvents
+              |> EventStoreCore.collectStreamEvents
               |> Array.map (\event -> event.event)
         let firstOrder =
               [ CartCreated {entityId = def},
@@ -408,11 +409,11 @@ spec backend newStore = do
 
         -- Verify final stream state has 6 events
         finalStreamMessages <-
-          context.store.readStreamForwardFrom entityName context.streamId (Event.StreamPosition 0) (EventStore.Limit 10)
+          context.store.readStreamForwardFrom entityName context.streamId (Event.StreamPosition 0) (EventStoreCore.Limit 10)
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
 
-        let finalEvents = EventStore.collectStreamEvents finalStreamMessages
+        let finalEvents = EventStoreCore.collectStreamEvents finalStreamMessages
 
         finalEvents
           |> Array.length
@@ -471,10 +472,10 @@ spec backend newStore = do
 
         -- Read the stream - should have exactly 10 events (not 20)
         finalMessages <-
-          context.store.readStreamForwardFrom entityName context.streamId (Event.StreamPosition 0) (EventStore.Limit 20)
+          context.store.readStreamForwardFrom entityName context.streamId (Event.StreamPosition 0) (EventStoreCore.Limit 20)
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-        let finalEvents = EventStore.collectStreamEvents finalMessages
+        let finalEvents = EventStoreCore.collectStreamEvents finalMessages
 
         -- Should have exactly 10 events (idempotency - no duplicates)
         finalEvents
@@ -580,10 +581,10 @@ spec backend newStore = do
         -- Now check the global stream for gaps
         -- Read all global events starting from position 0
         allGlobalEvents <-
-          context.store.readAllEventsForwardFrom (Event.StreamPosition 0) (EventStore.Limit 100)
+          context.store.readAllEventsForwardFrom (Event.StreamPosition 0) (EventStoreCore.Limit 100)
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-            |> Task.map EventStore.collectAllEvents
+            |> Task.map EventStoreCore.collectAllEvents
 
         -- Filter to only events from this test (matching our entity name)
         let ourEvents =
@@ -598,10 +599,10 @@ spec backend newStore = do
 
         -- Verify that the events in the global stream match what's in the individual stream
         streamMessages <-
-          context.store.readStreamForwardFrom entityName context.streamId (Event.StreamPosition 0) (EventStore.Limit 10)
+          context.store.readStreamForwardFrom entityName context.streamId (Event.StreamPosition 0) (EventStoreCore.Limit 10)
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-        let streamEvents = EventStore.collectStreamEvents streamMessages
+        let streamEvents = EventStoreCore.collectStreamEvents streamMessages
 
         -- The individual stream should only have the events that passed the consistency check
         streamEvents
@@ -629,7 +630,7 @@ spec backend newStore = do
 
   describe "Insertion preconditions" do
     beforeAll (Context.initialize newStore) do
-      let conflict = Err (EventStore.InsertionError Event.ConsistencyCheckFailed)
+      let conflict = Err (EventStoreCore.InsertionError Event.ConsistencyCheckFailed)
 
       it "rejects InsertAfter beyond the stream tail without leaving a gap" \context -> do
         (entityName, streamId) <- seededStream context
@@ -674,7 +675,7 @@ emptyStream = do
   Task.yield (entityName, streamId)
 
 
-seededStream :: Context.Context -> Task Text (Event.EntityName, Event.StreamId)
+seededStream :: Context -> Task Text (Event.EntityName, Event.StreamId)
 seededStream context = do
   (entityName, streamId) <- emptyStream
   Regression.seedStream context.store entityName streamId [CartCreated {entityId = def}]
@@ -684,12 +685,12 @@ seededStream context = do
 -- | Append one event stamped with the local position a correct writer would
 -- send, so a rejection comes from the insertion type and not the stamp.
 appendAt ::
-  Context.Context ->
+  Context ->
   Event.EntityName ->
   Event.StreamId ->
   Event.InsertionType ->
   Int64 ->
-  Task Text (Result EventStore.Error Event.InsertionSuccess)
+  Task Text (Result EventStoreCore.Error Event.InsertionSuccess)
 appendAt context entityName streamId insertionType stampedPosition = do
   eventId <- Uuid.generate
   metadata <- EventMetadata.new
@@ -708,9 +709,9 @@ appendAt context entityName streamId insertionType stampedPosition = do
     |> Task.asResult
 
 
-storedPositions :: Context.Context -> Event.EntityName -> Event.StreamId -> Task Text (Array (Maybe Event.StreamPosition))
+storedPositions :: Context -> Event.EntityName -> Event.StreamId -> Task Text (Array (Maybe Event.StreamPosition))
 storedPositions context entityName streamId =
   context.store.readAllStreamEvents entityName streamId
     |> Task.mapError toText
     |> Task.andThen Stream.toArray
-    |> Task.map (EventStore.collectStreamEvents .> Array.map (\event -> event.metadata.localPosition))
+    |> Task.map (EventStoreCore.collectStreamEvents .> Array.map (\event -> event.metadata.localPosition))

@@ -26,14 +26,14 @@ import Service.CommandExecutor.CommandFailureStage qualified as CommandFailureSt
 import Service.CommandExecutor.CommandOutcome (CommandOutcome (..))
 import Service.CommandExecutor.CommandResultLabel (CommandResultLabel (..))
 import Service.Event.StreamId (StreamId)
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 
 
 data CommandLogSummary
   = AcceptedSummary StreamId Int
   | RejectedSummary (Maybe StreamId)
   | UnauthorizedSummary AccessError
-  | AppendFailedSummary StreamId EventStore.Error
+  | AppendFailedSummary StreamId EventStoreCore.Error
   | RetriesExhaustedSummary StreamId
   | ExecutionFailedSummary CommandExecutionFailure
   | InterruptedSummary

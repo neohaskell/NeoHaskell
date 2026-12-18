@@ -12,14 +12,14 @@ import Data.Functor (Functor)
 import Data.Monoid (Monoid (..))
 import Data.Semigroup (Semigroup (..))
 import Maybe (Maybe (..))
-import Prettyprinter qualified as GhcPretty
+import Prettyprinter qualified as Prettyprinter
 import Result (Result (..))
 import Text (Text)
 import Text qualified
 
 
 newtype Blueprint annotation
-  = Blueprint (GhcPretty.Doc annotation)
+  = Blueprint (Prettyprinter.Doc annotation)
   deriving (Functor)
 
 
@@ -41,12 +41,12 @@ class ToBlueprint value where
   toBlueprint :: forall annotation. value -> Blueprint annotation
 
 
-wrap :: GhcPretty.Doc annotation -> Blueprint annotation
+wrap :: Prettyprinter.Doc annotation -> Blueprint annotation
 wrap = Blueprint
 {-# INLINE wrap #-}
 
 
-unwrap :: Blueprint annotation -> GhcPretty.Doc annotation
+unwrap :: Blueprint annotation -> Prettyprinter.Doc annotation
 unwrap (Blueprint doc) = doc
 {-# INLINE unwrap #-}
 
@@ -56,40 +56,40 @@ instance Semigroup (Blueprint annotation) where
 
 
 instance Monoid (Blueprint annotation) where
-  mempty = wrap GhcPretty.emptyDoc
+  mempty = wrap Prettyprinter.emptyDoc
 
 
 instance IsString (Blueprint annotation) where
-  fromString s = wrap (GhcPretty.pretty (Text.fromLinkedList s))
+  fromString s = wrap (Prettyprinter.pretty (Text.fromLinkedList s))
 
 
 instance ToBlueprint Text where
-  toBlueprint textValue = wrap (GhcPretty.pretty textValue)
+  toBlueprint textValue = wrap (Prettyprinter.pretty textValue)
 
 
 instance ToBlueprint Int where
-  toBlueprint intValue = wrap (GhcPretty.pretty intValue)
+  toBlueprint intValue = wrap (Prettyprinter.pretty intValue)
 
 
 instance ToBlueprint Float where
-  toBlueprint floatValue = wrap (GhcPretty.pretty floatValue)
+  toBlueprint floatValue = wrap (Prettyprinter.pretty floatValue)
 
 
 instance ToBlueprint Bool where
   toBlueprint boolValue =
     if boolValue
-      then wrap (GhcPretty.pretty ("True" :: Text))
-      else wrap (GhcPretty.pretty ("False" :: Text))
+      then wrap (Prettyprinter.pretty ("True" :: Text))
+      else wrap (Prettyprinter.pretty ("False" :: Text))
 
 
 instance (ToBlueprint value) => ToBlueprint (Maybe value) where
   toBlueprint maybeValue =
     case maybeValue of
-      Nothing -> wrap (GhcPretty.pretty ("Nothing" :: Text))
+      Nothing -> wrap (Prettyprinter.pretty ("Nothing" :: Text))
       Just v ->
         wrap
-          ( GhcPretty.pretty ("Just " :: Text)
-              GhcPretty.<> unwrap (toBlueprint v)
+          ( Prettyprinter.pretty ("Just " :: Text)
+              Prettyprinter.<> unwrap (toBlueprint v)
           )
 
 
@@ -98,11 +98,11 @@ instance (ToBlueprint error, ToBlueprint value) => ToBlueprint (Result error val
     case resultValue of
       Err e ->
         wrap
-          ( GhcPretty.pretty ("Err " :: Text)
-              GhcPretty.<> unwrap (toBlueprint e)
+          ( Prettyprinter.pretty ("Err " :: Text)
+              Prettyprinter.<> unwrap (toBlueprint e)
           )
       Ok v ->
         wrap
-          ( GhcPretty.pretty ("Ok " :: Text)
-              GhcPretty.<> unwrap (toBlueprint v)
+          ( Prettyprinter.pretty ("Ok " :: Text)
+              Prettyprinter.<> unwrap (toBlueprint v)
           )

@@ -1,7 +1,7 @@
 -- | Verify the generated configuration JSON preserves field names and secret redaction.
 module Parity.Config (spec) where
 
-import Config.Builder qualified as Config
+import Config.Builder qualified as ConfigBuilder
 import Config.TH (defineConfig)
 import GHC.Generics (Generic)
 import Json qualified
@@ -18,8 +18,8 @@ data LegacyConfig = LegacyConfig {workerCount :: Int, apiKey :: Text}
 
 defineConfig
   "WorkerConfig"
-  [ Config.defaultsTo (3 :: Int) (Config.doc "Parallel workers" (Config.field @Int "workerCount"))
-  , Config.secret (Config.required (Config.doc "Worker API key" (Config.field @Text "apiKey")))
+  [ ConfigBuilder.defaultsTo (3 :: Int) (ConfigBuilder.doc "Parallel workers" (ConfigBuilder.field @Int "workerCount"))
+  , ConfigBuilder.secret (ConfigBuilder.required (ConfigBuilder.doc "Worker API key" (ConfigBuilder.field @Text "apiKey")))
   ]
 
 

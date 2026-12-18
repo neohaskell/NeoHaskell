@@ -18,10 +18,10 @@ import ConcurrentVar (ConcurrentVar)
 import ConcurrentVar qualified
 import Service.Infra.Postgres.StoreConfig (PostgresEventStore (..))
 import Erasable.Internal (NewKey (..))
-import Erasable.Internal qualified as Erasable
+import Erasable.Internal qualified as ErasableInternal
 import Erasable.Cipher qualified as Cipher
-import Hasql.Connection qualified as Hasql
-import Hasql.Connection.Setting qualified as Hasql
+import Hasql.Connection qualified as HasqlConnection
+import Hasql.Connection.Setting (Setting)
 import Hasql.Pool qualified as HasqlPool
 import Json qualified
 import Log qualified
@@ -62,7 +62,7 @@ instance EventStoreConfig PostgresEventStore where
   createEventStore = new defaultOps
 
 
-toConnectionSettings :: PostgresEventStore -> Result Text (LinkedList Hasql.Setting)
+toConnectionSettings :: PostgresEventStore -> Result Text (LinkedList Setting)
 toConnectionSettings cfg =
   ConnectionConfig.toConnectionParams
     ConnectionConfig.ConnectionParams
@@ -79,7 +79,7 @@ toConnectionSettings cfg =
 -- | Resolve connection settings inside a Task, surfacing a port-validation
 -- error (see 'ConnectionConfig.validatePort') as a Text failure. Used by the
 -- LISTEN/NOTIFY paths that acquire one-off connections directly.
-connectionSettingsOrThrow :: PostgresEventStore -> Task Text (LinkedList Hasql.Setting)
+connectionSettingsOrThrow :: PostgresEventStore -> Task Text (LinkedList Setting)
 connectionSettingsOrThrow cfg =
   case toConnectionSettings cfg of
     Ok settings -> Task.yield settings
@@ -122,9 +122,9 @@ defaultOps = do
 
   let initializeSubscriptions _pool subscriptionStore cfg = do
         listenSettings <- connectionSettingsOrThrow cfg
-        initialListenConnection <- Hasql.acquire listenSettings |> Task.fromIOEither |> Task.mapError toText
+        initialListenConnection <- HasqlConnection.acquire listenSettings |> Task.fromIOEither |> Task.mapError toText
         Task.finally
-          (Hasql.release initialListenConnection |> Task.fromIO)
+          (HasqlConnection.release initialListenConnection |> Task.fromIO)
           do
             Sessions.createEventNotificationTriggerFunctionSession
               |> Sessions.runConnection initialListenConnection
@@ -134,12 +134,12 @@ defaultOps = do
               |> Task.mapError toText
             let connectionFactory = do
                   factorySettings <- connectionSettingsOrThrow cfg
-                  listenConnection <- Hasql.acquire factorySettings |> Task.fromIOEither |> Task.mapError toText
-                  queryResult <- Hasql.acquire factorySettings |> Task.fromIOEither |> Task.mapError toText |> Task.asResult
+                  listenConnection <- HasqlConnection.acquire factorySettings |> Task.fromIOEither |> Task.mapError toText
+                  queryResult <- HasqlConnection.acquire factorySettings |> Task.fromIOEither |> Task.mapError toText |> Task.asResult
                   case queryResult of
                     Ok queryConnection -> Task.yield (listenConnection, queryConnection)
                     Err err -> do
-                      Hasql.release listenConnection |> Task.fromIO
+                      HasqlConnection.release listenConnection |> Task.fromIO
                       Task.throw err
             subscriptionStore |> Notifications.connectTo connectionFactory
 
@@ -215,7 +215,7 @@ new ops cfg = do
                   Ok success -> Task.yield success
                   Err err -> Task.throw err,
               renderProtectedJson = \value ->
-                Erasable.renderWith
+                ErasableInternal.renderWith
                   (readKeyState pool)
                   value
                   |> Task.mapError StorageFailure,
@@ -323,21 +323,21 @@ payloadReferences payload =
     |> Array.foldl
       (\insertion accumulated -> do
         before <- accumulated
-        next <- Erasable.references insertion.event
+        next <- ErasableInternal.references insertion.event
         Ok (before |> Array.append next))
       (Ok Array.empty)
 
 
-readKeyState :: Sessions.Connection -> Text -> Task Text Erasable.KeyState
+readKeyState :: Sessions.Connection -> Text -> Task Text ErasableInternal.KeyState
 readKeyState connection reference = do
   stored <- ErasableKeys.readKeyBytes reference |> Sessions.run connection |> Task.mapError toText
   case stored of
-    Nothing -> Task.yield Erasable.Missing
-    Just Nothing -> Task.yield Erasable.Erased
+    Nothing -> Task.yield ErasableInternal.Missing
+    Just Nothing -> Task.yield ErasableInternal.Erased
     Just (Just bytes) ->
       case Cipher.keyFromBytes (Bytes.fromLegacy bytes) of
         Err error -> Task.throw error
-        Ok key -> Task.yield (Erasable.Active key)
+        Ok key -> Task.yield (ErasableInternal.Active key)
 
 
 insertGo ::
@@ -387,7 +387,7 @@ insertGo ops cfg keys payload =
           |> Sessions.run conn
           |> Task.mapError SessionError
       existingEvents |> Task.mapArray (\event -> do
-        case Erasable.references event of
+        case ErasableInternal.references event of
           Err _ -> Task.throw (CoreInsertionError (InsertionFailed "Malformed stored erasable envelope"))
           Ok refs -> Task.when (not (Array.isEmpty refs)) do
             Task.throw (CoreInsertionError ConsistencyCheckFailed))
@@ -422,10 +422,10 @@ insertGo ops cfg keys payload =
       else do
         resealedInsertions <- insertions |> Task.mapArray (\(insertion :: Insertion Json.Value) -> do
           let insertionId = insertion.metadata.eventId
-          event <- Erasable.resealWith
+          event <- ErasableInternal.resealWith
             (\reference ->
               case Array.find (\key -> key.reference == reference) keys of
-                Just key -> Task.yield (Erasable.Active key.key)
+                Just key -> Task.yield (ErasableInternal.Active key.key)
                 Nothing -> do
                   readKeyState conn reference)
             [fmt|event:#{Uuid.toText insertionId}|]
@@ -676,7 +676,7 @@ performReadAllStreamEvents
         records |> Task.forEach \record -> do
           let recordId = record.eventId
           let evt :: Result Text (ReadAllMessage Json.Value) = do
-                Erasable.validateStorageContext [fmt|event:#{Uuid.toText recordId}|] record.eventData
+                ErasableInternal.validateStorageContext [fmt|event:#{Uuid.toText recordId}|] record.eventData
                 m <- Json.decode record.metadata
                 -- Use fromTextUnsafe: reading from trusted database where values were validated on insert
                 let streamId = record.inlinedStreamId |> StreamId.fromTextUnsafe
@@ -924,7 +924,7 @@ consumePostgresReplayPage
   :: Maybe StreamPosition
   -> (Event Json.Value -> Task Text Unit)
   -> PostgresReplayCoordinator
-  -> Stream.Stream (ReadAllMessage Json.Value)
+  -> Stream (ReadAllMessage Json.Value)
   -> Task Error (Maybe StreamPosition, Int)
 consumePostgresReplayPage replayEnd callback coordinator eventStream =
   eventStream
@@ -1178,7 +1178,7 @@ subscribeToStreamEventsImpl ops cfg store entityName streamId callback =
       connectionSettingsOrThrow cfg
         |> Task.mapError (\err -> SubscriptionError (SubscriptionId "stream") err)
     connection <-
-      Hasql.acquire streamSettings
+      HasqlConnection.acquire streamSettings
         |> Task.fromIOEither
         |> Task.mapError (\err -> SubscriptionError (SubscriptionId "stream") (err |> toText))
     Notifications.subscribeToStream connection streamId
@@ -1192,7 +1192,7 @@ subscribeToStreamEventsImpl ops cfg store entityName streamId callback =
     -- Release the dedicated per-stream connection when this subscription is
     -- removed. Owned by the SubscriptionId, run best-effort on unsubscribe
     -- (ADR-0063 §3).
-    let releaseConnection = Hasql.release connection |> Task.fromIO
+    let releaseConnection = HasqlConnection.release connection |> Task.fromIO
 
     subscriptionId <-
       store
@@ -1308,7 +1308,7 @@ performReadStreamEvents
         records |> Task.forEach \record -> do
           let recordId = record.eventId
           let evt :: Result Text (ReadStreamMessage Json.Value) = do
-                Erasable.validateStorageContext [fmt|event:#{Uuid.toText recordId}|] record.eventData
+                ErasableInternal.validateStorageContext [fmt|event:#{Uuid.toText recordId}|] record.eventData
                 m <- Json.decode record.metadata
                 let metadata =
                       m

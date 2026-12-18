@@ -18,13 +18,14 @@ import Integration (ActionContext (..), CommandPayload (..))
 import Integration (FileAccessContext (..))
 import Integration qualified
 import Integration.Video.ExtractAudio (Config (..), ExtractionResult (..), Request (..))
-import Integration.Video.ExtractAudio qualified as VideoAudio
+import Integration.Video.ExtractAudio qualified as ExtractAudio
 import Integration.Video.ExtractAudio.Internal (Runner (..), executeExtraction)
-import Integration.Video.ExtractAudio.Internal qualified as Real
+import Integration.Video.ExtractAudio.Internal qualified as ExtractAudioInternal
 import Json qualified
 import Lock (Lock)
 import Map qualified
 import Maybe (Maybe (..))
+import Path (Path)
 import Path qualified
 import Result (Result (..))
 import Service.Command.Core (NameOf)
@@ -52,7 +53,7 @@ spec :: Spec
 spec = do
   describe "Integration.Video.ExtractAudio.defaultConfig" do
     it "defaults to 180 s, 16000 Hz, mono, 25 MB and the build default ffmpeg" do
-      VideoAudio.defaultConfig `shouldBe` Config
+      ExtractAudio.defaultConfig `shouldBe` Config
         { timeoutSeconds = 180
         , sampleRateHz = 16000
         , channels = 1
@@ -62,7 +63,7 @@ spec = do
 
   describe "Integration.Video.ExtractAudio.executeExtraction" do
     it "fails with an install hint when ffmpeg is missing" do
-      (outcome, calls) <- Task.runOrPanic (runScenario missingFfmpeg VideoAudio.defaultConfig)
+      (outcome, calls) <- Task.runOrPanic (runScenario missingFfmpeg ExtractAudio.defaultConfig)
       case outcome of
         Err (Integration.ValidationError message) -> do
           Text.contains "ffmpeg" message `shouldBe` True
@@ -74,7 +75,7 @@ spec = do
       Array.length calls `shouldBe` 0
 
     it "reports the ffmpeg failure to onError and removes the temp files on a non-zero exit" do
-      (outcome, calls) <- Task.runOrPanic (runScenario (failingFfmpeg "Invalid data found") VideoAudio.defaultConfig)
+      (outcome, calls) <- Task.runOrPanic (runScenario (failingFfmpeg "Invalid data found") ExtractAudio.defaultConfig)
       case outcome of
         Ok (Just payload) -> do
           let encoded = Json.encodeText payload.commandData
@@ -86,7 +87,7 @@ spec = do
       Task.runOrPanic (anyTempFileLeft calls) `shouldReturn` False
 
     it "returns the WAV bytes and audio/wav on success and removes the temp files" do
-      (outcome, calls) <- Task.runOrPanic (runScenario succeedingFfmpeg VideoAudio.defaultConfig)
+      (outcome, calls) <- Task.runOrPanic (runScenario succeedingFfmpeg ExtractAudio.defaultConfig)
       case outcome of
         Ok (Just payload) -> do
           let encoded = Json.encodeText payload.commandData
@@ -99,7 +100,7 @@ spec = do
       Task.runOrPanic (anyTempFileLeft calls) `shouldReturn` False
 
     it "writes the video to the input file before running ffmpeg" do
-      (_, calls) <- Task.runOrPanic (runScenario succeedingFfmpeg VideoAudio.defaultConfig)
+      (_, calls) <- Task.runOrPanic (runScenario succeedingFfmpeg ExtractAudio.defaultConfig)
       let inputPresent = calls |> Array.map (\call -> call.callInputPresent)
       inputPresent `shouldBe` Array.wrap True
       let inputBytes = calls |> Array.map (\call -> call.callInputBytes)
@@ -111,7 +112,7 @@ spec = do
       Bytes.length fakeWavBytes `shouldBe` 268
 
     it "passes -vn -ac 1 -ar 16000 -fs 25000000 and the default 180 s timeout" do
-      (_, calls) <- Task.runOrPanic (runScenario succeedingFfmpeg VideoAudio.defaultConfig)
+      (_, calls) <- Task.runOrPanic (runScenario succeedingFfmpeg ExtractAudio.defaultConfig)
       case Array.get 0 calls of
         Nothing -> expectationFailure "expected one ffmpeg call"
         Just call -> do
@@ -119,13 +120,13 @@ spec = do
           Text.contains "-vn -ac 1 -ar 16000 -fs 25000000" joined `shouldBe` True
           Text.contains "-nostdin" joined `shouldBe` True
           call.callTimeout `shouldBe` 180
-          let expected = if Text.startsWith "/" Real.defaultFfmpeg
-                then Real.defaultFfmpeg
-                else [fmt|/usr/bin/#{Real.defaultFfmpeg}|]
+          let expected = if Text.startsWith "/" ExtractAudioInternal.defaultFfmpeg
+                then ExtractAudioInternal.defaultFfmpeg
+                else [fmt|/usr/bin/#{ExtractAudioInternal.defaultFfmpeg}|]
           call.callExecutable `shouldBe` expected
 
     it "passes the configured timeout, sample rate, channels and size cap" do
-      let custom = VideoAudio.defaultConfig
+      let custom = ExtractAudio.defaultConfig
             { timeoutSeconds = 42
             , sampleRateHz = 8000
             , channels = 2
@@ -140,7 +141,7 @@ spec = do
           call.callTimeout `shouldBe` 42
 
     it "looks up and runs the configured ffmpegPath" do
-      let custom = VideoAudio.defaultConfig {ffmpegPath = Just "/opt/ffmpeg/bin/ffmpeg"}
+      let custom = ExtractAudio.defaultConfig {ffmpegPath = Just "/opt/ffmpeg/bin/ffmpeg"}
       (_, calls) <- Task.runOrPanic (runScenario succeedingFfmpeg custom)
       case Array.get 0 calls of
         Nothing -> expectationFailure "expected one ffmpeg call"
@@ -151,7 +152,7 @@ spec = do
       callsVar <- Task.runOrPanic (textTask (Var.new Array.empty))
       let runner = fakeRunner callsVar succeedingFfmpeg
       ctx <- Task.runOrPanic (makeContext Nothing)
-      outcome <- Task.runOrPanic (textTask (executeExtraction runner ctx (makeRequest VideoAudio.defaultConfig) |> Task.asResult))
+      outcome <- Task.runOrPanic (textTask (executeExtraction runner ctx (makeRequest ExtractAudio.defaultConfig) |> Task.asResult))
       case outcome of
         Err (Integration.ValidationError message) ->
           Text.contains "File uploads not enabled" message `shouldBe` True
@@ -167,7 +168,7 @@ spec = do
             , createFile = \_ -> Task.throw InvalidFileMetadata
             }
       ctx <- Task.runOrPanic (makeContext (Just missingFile))
-      outcome <- Task.runOrPanic (textTask (executeExtraction runner ctx (makeRequest VideoAudio.defaultConfig) |> Task.asResult))
+      outcome <- Task.runOrPanic (textTask (executeExtraction runner ctx (makeRequest ExtractAudio.defaultConfig) |> Task.asResult))
       case outcome of
         Ok (Just payload) -> do
           let encoded = Json.encodeText payload.commandData
@@ -259,7 +260,7 @@ spec = do
       Bytes.length audio `shouldSatisfy` (\size -> size > 44)
 
     it "real MP4 video with AAC audio returns a usable portion within the configured cap" do
-      let config = VideoAudio.defaultConfig {maxOutputBytes = 32044}
+      let config = ExtractAudio.defaultConfig {maxOutputBytes = 32044}
       (complete, capped) <- Task.runOrPanic (withRealMedia "mp4" \workspace -> do
         complete <- requireRealAudio workspace
         capped <- requireConfiguredAudio config workspace
@@ -268,12 +269,12 @@ spec = do
       Bytes.length capped `shouldSatisfy` (\size -> size < Bytes.length complete)
 
     it "tagged real MP4 returns exactly one usable PCM frame at the minimum cap" do
-      let config = VideoAudio.defaultConfig {maxOutputBytes = 46}
+      let config = ExtractAudio.defaultConfig {maxOutputBytes = 46}
       audio <- Task.runOrPanic (withRealMedia "tagged-mp4" (requireConfiguredAudio config))
       Bytes.length audio `shouldBe` 46
 
     it "tagged real MP4 returns usable PCM frames within a 2000-byte cap" do
-      let config = VideoAudio.defaultConfig {maxOutputBytes = 2000}
+      let config = ExtractAudio.defaultConfig {maxOutputBytes = 2000}
       audio <- Task.runOrPanic (withRealMedia "tagged-mp4" (requireConfiguredAudio config))
       Bytes.length audio `shouldSatisfy` (\size -> size > 44 && size <= 2000)
 
@@ -301,22 +302,22 @@ spec = do
 
     it "preserves the first complete source frames in capped real audio" do
       matched <- Task.runOrPanic (withRealMedia "ramp" \workspace -> do
-        _ <- requireConfiguredAudio VideoAudio.defaultConfig workspace
+        _ <- requireConfiguredAudio ExtractAudio.defaultConfig workspace
         mediaControl ["prefix", workspace])
       matched `shouldBe` "source-prefix matches"
 
     it "enforces a configured exact cap on usable real audio" do
-      let config = VideoAudio.defaultConfig {maxOutputBytes = 32044}
+      let config = ExtractAudio.defaultConfig {maxOutputBytes = 32044}
       audio <- Task.runOrPanic (withRealMedia "ramp" (requireConfiguredAudio config))
       Bytes.length audio `shouldSatisfy` (\size -> size <= 32044)
 
     it "returns a usable first frame when the cap permits only one PCM frame" do
-      let config = VideoAudio.defaultConfig {maxOutputBytes = 46}
+      let config = ExtractAudio.defaultConfig {maxOutputBytes = 46}
       audio <- Task.runOrPanic (withRealMedia "short" (requireConfiguredAudio config))
       Bytes.length audio `shouldBe` 46
 
     it "rejects a cap smaller than a WAV header and one complete PCM frame" do
-      let config = VideoAudio.defaultConfig {maxOutputBytes = 45}
+      let config = ExtractAudio.defaultConfig {maxOutputBytes = 45}
       outcome <- Task.runOrPanic (withRealMedia "short" (runConfiguredMedia config))
       case outcome of
         Err _ -> Task.runOrPanic (textTask (Task.yield ()))
@@ -340,7 +341,7 @@ spec = do
                   |> Task.mapError (\_ -> Subprocess.ProcessError "malformed fixture write failed")
               Task.yield completion}
         ctx <- makeContext (Just videoAccess)
-        textTask (executeExtraction runner ctx (makeRequest VideoAudio.defaultConfig) |> Task.asResult)
+        textTask (executeExtraction runner ctx (makeRequest ExtractAudio.defaultConfig) |> Task.asResult)
       case outcome of
         Ok (Just payload) -> do
           Text.contains "ExtractionFailed" (Json.encodeText payload.commandData) `shouldBe` True
@@ -358,7 +359,7 @@ spec = do
                   |> Task.mapError (\_ -> Subprocess.ProcessError "malformed fixture write failed")
               Task.yield completion}
         ctx <- makeContext (Just videoAccess)
-        textTask (executeExtraction runner ctx (makeRequest VideoAudio.defaultConfig) |> Task.asResult)
+        textTask (executeExtraction runner ctx (makeRequest ExtractAudio.defaultConfig) |> Task.asResult)
       case outcome of
         Ok (Just payload) -> do
           let encoded = Json.encodeText payload.commandData
@@ -367,7 +368,7 @@ spec = do
 
 
 -- | Inspect actual OS permissions while the runner still owns the workspace.
-inspectWorkspace :: Path.Path -> Array Text -> Task Text Text
+inspectWorkspace :: Path -> Array Text -> Task Text Text
 inspectWorkspace directory arguments = do
   input <- case Array.get 4 arguments of
     Nothing -> Task.throw "Missing extraction input argument"
@@ -389,7 +390,7 @@ verifyWorkspaceExit scenario = do
         Var.set workspace observed
         original.run timeout executable arguments directory}
   ctx <- makeContext (Just videoAccess)
-  outcome <- executeExtraction runner ctx (makeRequest VideoAudio.defaultConfig) |> Task.asResult
+  outcome <- executeExtraction runner ctx (makeRequest ExtractAudio.defaultConfig) |> Task.asResult
   workspace <- Var.get observed
   _ <- mediaControl ["workspace-gone", workspace]
   case outcome of
@@ -415,7 +416,7 @@ verifyCancelledWorkspace = do
         ConcurrentVar.set workspace started
         ConcurrentVar.get blocked}
   ctx <- makeContext (Just videoAccess)
-  let extraction = executeExtraction runner ctx (makeRequest VideoAudio.defaultConfig)
+  let extraction = executeExtraction runner ctx (makeRequest ExtractAudio.defaultConfig)
         |> Task.mapError (\_ -> "Cancellation fixture extraction failed")
   AsyncTask.process extraction \worker -> do
     observed <- AsyncTask.race (ConcurrentVar.get started) do
@@ -438,7 +439,7 @@ testSharedSibling sibling = do
   manifest <- mediaControl ["sibling-manifest", sibling]
   let access = videoAccess {retrieveFile = \_ -> Task.yield (Text.toBytes manifest)}
   ctx <- makeContext (Just access)
-  outcome <- executeExtraction Real.realRunner ctx (makeRequest VideoAudio.defaultConfig)
+  outcome <- executeExtraction ExtractAudioInternal.realRunner ctx (makeRequest ExtractAudio.defaultConfig)
     |> Task.asResult
   _ <- mediaControl ["sibling-intact", sibling]
   Task.yield outcome
@@ -453,7 +454,7 @@ runDiagnosticCase injected = do
         Nothing -> original.run timeout executable arguments directory
         Just err -> Task.throw err}
   ctx <- makeContext (Just videoAccess)
-  executeExtraction runner ctx (makeRequest VideoAudio.defaultConfig) |> Task.asResult
+  executeExtraction runner ctx (makeRequest ExtractAudio.defaultConfig) |> Task.asResult
 
 
 assertSanitizedDiagnostic :: Text -> Result Integration.IntegrationError (Maybe CommandPayload) -> Task Text Unit
@@ -588,14 +589,14 @@ readInputBytes arguments = case Array.get 4 arguments |> andThenPath of
       |> Task.recover (\_ -> Task.yield Nothing)
 
 
-andThenPath :: Maybe Text -> Maybe Path.Path
+andThenPath :: Maybe Text -> Maybe Path
 andThenPath maybeText = case maybeText of
   Nothing -> Nothing
   Just text -> Path.fromText text
 
 
 -- | The input and output temp paths ffmpeg was given.
-tempPathsOf :: Call -> Array Path.Path
+tempPathsOf :: Call -> Array Path
 tempPathsOf call = do
   let inputPath = Array.get 4 call.callArguments |> andThenPath
   let outputPath = Array.last call.callArguments |> andThenPath
@@ -745,7 +746,7 @@ extractionOutboundRunner :: Runner -> Dispatcher.OutboundRunner
 extractionOutboundRunner runner = Dispatcher.OutboundRunner
   { entityTypeName = "Lecture"
   , processEvent = \ctx _eventStore _event -> do
-      emitted <- executeExtraction runner ctx (makeRequest VideoAudio.defaultConfig)
+      emitted <- executeExtraction runner ctx (makeRequest ExtractAudio.defaultConfig)
         |> Task.mapError (\err -> [fmt|#{err}|])
       case emitted of
         Just payload -> Task.yield (Array.wrap payload)
@@ -812,14 +813,14 @@ withRealMedia mode test = do
   test workspace |> Task.finally (mediaControl ["cleanup", workspace] |> Task.map (\_ -> ()))
 
 
-mediaPath :: Text -> Text -> Task Text Path.Path
+mediaPath :: Text -> Text -> Task Text Path
 mediaPath workspace name = case Path.fromText [fmt|#{workspace}/#{name}|] of
   Just path -> Task.yield path
   Nothing -> Task.throw "Invalid synthetic media path"
 
 
 runRealMedia :: Text -> Task Text (Result Text Bytes)
-runRealMedia = runConfiguredMedia VideoAudio.defaultConfig
+runRealMedia = runConfiguredMedia ExtractAudio.defaultConfig
 
 
 runConfiguredMedia :: Config -> Text -> Task Text (Result Text Bytes)
@@ -836,7 +837,7 @@ runConfiguredMedia config workspace = do
 
 
 requireRealAudio :: Text -> Task Text Bytes
-requireRealAudio = requireConfiguredAudio VideoAudio.defaultConfig
+requireRealAudio = requireConfiguredAudio ExtractAudio.defaultConfig
 
 
 requireConfiguredAudio :: Config -> Text -> Task Text Bytes
@@ -860,7 +861,7 @@ mediaPython = "python3"
 mediaControl :: Array Text -> Task Text Text
 mediaControl arguments = do
   completion <- Subprocess.runWithTimeout 30 mediaPython
-    (["-c", mediaFixture, Real.defaultFfmpeg] |> Array.append arguments) "."
+    (["-c", mediaFixture, ExtractAudioInternal.defaultFfmpeg] |> Array.append arguments) "."
     |> Task.mapError (\err -> [fmt|#{err}|])
   Task.unless (completion.exitCode == 0) do
     let message = completion.stderr

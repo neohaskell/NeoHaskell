@@ -12,7 +12,7 @@ import Basics
 import Service.AccessControl (AccessError (..))
 import Service.CommandExecutor.CommandExecutionFailure (CommandExecutionFailure (..))
 import Service.Event qualified as Event
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Text (Text)
 
 
@@ -66,16 +66,16 @@ fromInsertionFailure insertionFailure = case insertionFailure of
   Event.EmptyPayload -> EmptyPayloadClass
 
 
-fromEventStoreError :: EventStore.Error -> CommandErrorClass
+fromEventStoreError :: EventStoreCore.Error -> CommandErrorClass
 fromEventStoreError eventStoreError = case eventStoreError of
-  EventStore.StreamNotFound _ _ -> StreamNotFoundClass
-  EventStore.EventNotFound _ _ -> EventNotFoundClass
-  EventStore.StorageFailure _ -> StorageFailureClass
-  EventStore.SubscriptionNotFound _ -> SubscriptionNotFoundClass
-  EventStore.SubscriptionError _ _ -> SubscriptionErrorClass
-  EventStore.TruncationError _ _ _ _ -> TruncationErrorClass
-  EventStore.InsertionError insertionFailure -> fromInsertionFailure insertionFailure
-  EventStore.ReadingAllError _ -> ReadingAllErrorClass
+  EventStoreCore.StreamNotFound _ _ -> StreamNotFoundClass
+  EventStoreCore.EventNotFound _ _ -> EventNotFoundClass
+  EventStoreCore.StorageFailure _ -> StorageFailureClass
+  EventStoreCore.SubscriptionNotFound _ -> SubscriptionNotFoundClass
+  EventStoreCore.SubscriptionError _ _ -> SubscriptionErrorClass
+  EventStoreCore.TruncationError _ _ _ _ -> TruncationErrorClass
+  EventStoreCore.InsertionError insertionFailure -> fromInsertionFailure insertionFailure
+  EventStoreCore.ReadingAllError _ -> ReadingAllErrorClass
 
 
 text :: CommandErrorClass -> Text

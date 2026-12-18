@@ -28,15 +28,15 @@ import Auth.Config (AuthConfig (..))
 import Auth.Error (AuthError (..))
 import Basics
 import Control.Lens qualified as Lens
-import Crypto.JOSE qualified as Jose
+import Crypto.JOSE qualified as JOSE
 import Crypto.JWT qualified as JWT
 import Data.Aeson qualified as Aeson
-import Data.ByteString.Base64.URL qualified as GhcBase64
-import Data.ByteString.Lazy qualified as GhcLBS
+import Data.ByteString.Base64.URL qualified as GhcBase64URL
+import Data.ByteString.Lazy qualified as GhcByteStringLazy
 import Data.Foldable qualified as GhcFoldable
 import Data.Aeson.Key qualified as GhcAesonKey
 import Data.Aeson.KeyMap qualified as GhcKeyMap
-import Data.Map.Strict qualified as GhcMap
+import Data.Map.Strict qualified as GhcStrictMap
 import Data.Text qualified as GhcText
 import Data.Text.Encoding qualified as GhcTextEncoding
 import Network.URI qualified as GhcURI
@@ -81,7 +81,7 @@ parseHeader token = do
     [headerB64, _, _] -> do
       -- Use strict decoding (not lenient) per RFC 8725 - reject malformed base64
       let headerB64Bytes = headerB64 |> GhcTextEncoding.encodeUtf8
-      case GhcBase64.decode headerB64Bytes of
+      case GhcBase64URL.decode headerB64Bytes of
         Prelude.Left _decodeErr -> Err (TokenMalformed "Invalid base64url encoding in header")
         Prelude.Right headerBytes ->
           -- OPTIMIZED: Parse directly to Aeson.Object (KeyMap) - avoids intermediate Map
@@ -145,7 +145,7 @@ parseHeader token = do
 validateToken ::
   forall err.
   AuthConfig ->
-  Array Jose.JWK ->
+  Array JOSE.JWK ->
   Text ->
   Task err (Result AuthError UserClaims)
 validateToken config keys token = do
@@ -177,8 +177,8 @@ validateToken config keys token = do
                       Task.yield (Err err)
                     Ok () -> do
                       -- Step 6: Decode and verify with jose library
-                      let tokenBytes = token |> GhcTextEncoding.encodeUtf8 |> GhcLBS.fromStrict
-                      decodeResult <- Task.fromIO (Jose.runJOSE @Jose.Error (Jose.decodeCompact tokenBytes))
+                      let tokenBytes = token |> GhcTextEncoding.encodeUtf8 |> GhcByteStringLazy.fromStrict
+                      decodeResult <- Task.fromIO (JOSE.runJOSE @JOSE.Error (JOSE.decodeCompact tokenBytes))
                       case decodeResult of
                         Prelude.Left _err -> do
                           Log.debug "Token validation failed: invalid JWT format" |> Task.ignoreError
@@ -192,7 +192,7 @@ validateToken config keys token = do
 validateTokenWithJwkSet ::
   forall err.
   AuthConfig ->
-  Jose.JWKSet ->
+  JOSE.JWKSet ->
   Text ->
   Task err (Result AuthError UserClaims)
 validateTokenWithJwkSet config jwkSet token = do
@@ -224,8 +224,8 @@ validateTokenWithJwkSet config jwkSet token = do
                       Task.yield (Err err)
                     Ok () -> do
                       -- Step 6: Decode and verify with jose library
-                      let tokenBytes = token |> GhcTextEncoding.encodeUtf8 |> GhcLBS.fromStrict
-                      decodeResult <- Task.fromIO (Jose.runJOSE @Jose.Error (Jose.decodeCompact tokenBytes))
+                      let tokenBytes = token |> GhcTextEncoding.encodeUtf8 |> GhcByteStringLazy.fromStrict
+                      decodeResult <- Task.fromIO (JOSE.runJOSE @JOSE.Error (JOSE.decodeCompact tokenBytes))
                       case decodeResult of
                         Prelude.Left _err -> do
                           Log.debug "Token validation failed: invalid JWT format" |> Task.ignoreError
@@ -241,7 +241,7 @@ validateTokenWithJwkSet config jwkSet token = do
 validateTokenWithParsedHeader ::
   forall err.
   AuthConfig ->
-  Jose.JWKSet ->
+  JOSE.JWKSet ->
   ParsedHeader ->
   Text ->
   Task err (Result AuthError UserClaims)
@@ -264,8 +264,8 @@ validateTokenWithParsedHeader config jwkSet header token = do
               Task.yield (Err err)
             Ok () -> do
               -- Step 4: Decode and verify with jose library
-              let tokenBytes = token |> GhcTextEncoding.encodeUtf8 |> GhcLBS.fromStrict
-              decodeResult <- Task.fromIO (Jose.runJOSE @Jose.Error (Jose.decodeCompact tokenBytes))
+              let tokenBytes = token |> GhcTextEncoding.encodeUtf8 |> GhcByteStringLazy.fromStrict
+              decodeResult <- Task.fromIO (JOSE.runJOSE @JOSE.Error (JOSE.decodeCompact tokenBytes))
               case decodeResult of
                 Prelude.Left _err -> do
                   Log.debug "Token validation failed: invalid JWT format" |> Task.ignoreError
@@ -369,13 +369,13 @@ isAlgorithmAllowed allowedSet alg = allowedSet |> Set.contains alg
 verifyAndExtract ::
   forall err.
   AuthConfig ->
-  Array Jose.JWK ->
+  Array JOSE.JWK ->
   JWT.SignedJWT ->
   Task err (Result AuthError UserClaims)
 verifyAndExtract config keys jwt = do
   result <- Task.fromIO do
     -- Create JWK set from keys
-    let jwkSet = Jose.JWKSet (Array.toLinkedList keys)
+    let jwkSet = JOSE.JWKSet (Array.toLinkedList keys)
 
     -- Build validation settings
     -- Use proper StringOrURI comparison (avoids show/unpack mismatches)
@@ -414,7 +414,7 @@ verifyAndExtract config keys jwt = do
 verifyAndExtractWithJwkSet ::
   forall err.
   AuthConfig ->
-  Jose.JWKSet ->
+  JOSE.JWKSet ->
   JWT.SignedJWT ->
   Task err (Result AuthError UserClaims)
 verifyAndExtractWithJwkSet config jwkSet jwt = do
@@ -459,10 +459,10 @@ mapJoseError config err =
   case err of
     JWT.JWSError jwsErr ->
       case jwsErr of
-        Jose.AlgorithmNotImplemented -> SignatureInvalid
-        Jose.AlgorithmMismatch _ -> KeyAlgorithmMismatch
-        Jose.KeyMismatch _ -> SignatureInvalid
-        Jose.KeySizeTooSmall -> SignatureInvalid
+        JOSE.AlgorithmNotImplemented -> SignatureInvalid
+        JOSE.AlgorithmMismatch _ -> KeyAlgorithmMismatch
+        JOSE.KeyMismatch _ -> SignatureInvalid
+        JOSE.KeySizeTooSmall -> SignatureInvalid
         _ -> SignatureInvalid
     JWT.JWTExpired -> TokenExpired
     JWT.JWTNotYetValid -> TokenNotYetValid
@@ -538,17 +538,17 @@ stringOrUriMatchesText sou expected = do
 
 
 -- | Look up a text claim from unregistered claims
-lookupTextClaim :: Text -> GhcMap.Map GhcText.Text Aeson.Value -> Maybe Text
+lookupTextClaim :: Text -> GhcStrictMap.Map GhcText.Text Aeson.Value -> Maybe Text
 lookupTextClaim key claims = do
-  case GhcMap.lookup key claims of
+  case GhcStrictMap.lookup key claims of
     Just (Aeson.String txt) -> Just txt
     _ -> Nothing
 
 
 -- | Look up an array claim from unregistered claims
-lookupArrayClaim :: Text -> GhcMap.Map GhcText.Text Aeson.Value -> Array Text
+lookupArrayClaim :: Text -> GhcStrictMap.Map GhcText.Text Aeson.Value -> Array Text
 lookupArrayClaim key claims = do
-  case GhcMap.lookup key claims of
+  case GhcStrictMap.lookup key claims of
     Just (Aeson.Array arr) ->
       arr
         |> GhcFoldable.toList
@@ -559,10 +559,10 @@ lookupArrayClaim key claims = do
 
 
 -- | Convert unregistered claims to our Map type
-convertUnregisteredClaims :: GhcMap.Map GhcText.Text Aeson.Value -> Map Text Aeson.Value
+convertUnregisteredClaims :: GhcStrictMap.Map GhcText.Text Aeson.Value -> Map Text Aeson.Value
 convertUnregisteredClaims claims =
   claims
-    |> GhcMap.toList
+    |> GhcStrictMap.toList
     |> Array.fromLinkedList
     |> Map.fromArray
 

@@ -27,6 +27,7 @@ import Service.Event.EventMetadata qualified as EventMetadata
 import Task (Task)
 import Task qualified
 import Text (Text)
+import Uuid (Uuid)
 import Uuid qualified
 
 
@@ -47,7 +48,7 @@ sourceMetadata source = case source of
   FromEvent _ metadata -> Just metadata
 
 
-tenantFromRequest :: CommandSource -> Result AccessError Uuid.Uuid
+tenantFromRequest :: CommandSource -> Result AccessError Uuid
 tenantFromRequest source =
   case (sourceContext source).user of
     Nothing -> Err Unauthenticated

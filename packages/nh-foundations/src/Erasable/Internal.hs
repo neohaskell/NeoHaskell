@@ -23,7 +23,7 @@ import Task (Task)
 import Task qualified
 import Text (Text)
 import Text qualified
-import Bytes qualified
+import Bytes (Bytes)
 
 
 data ProtectedValue = ProtectedValue
@@ -208,7 +208,7 @@ arrayPath :: Text -> Int -> Text
 arrayPath path index = [fmt|#{path}/a:#{index}|]
 
 
-contextBytes :: Text -> Text -> Bytes.Bytes
+contextBytes :: Text -> Text -> Bytes
 contextBytes reference context = Text.toBytes [fmt|#{reference}:#{context}|]
 
 

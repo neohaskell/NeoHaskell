@@ -8,7 +8,7 @@ import Task qualified
 import Test
 import Test.Service.Command.Core (CartEntity (..), applyCartEvent)
 import Test.Service.EventStore.Core (CartEvent (..))
-import Test.Service.CommandHandler.Execute.Spec qualified as Execute
+import Test.Service.CommandHandler.Execute.Spec qualified as ExecuteSpec
 
 
 spec :: Text -> Task Text (EventStore CartEvent) -> Spec Unit
@@ -25,4 +25,4 @@ spec backend newStore = do
           fetcher <- EntityFetcher.new store initialState applyCartEvent |> Task.mapError toText
           pure (store, fetcher)
 
-    Execute.spec backend newCartStoreAndFetcher
+    ExecuteSpec.spec backend newCartStoreAndFetcher

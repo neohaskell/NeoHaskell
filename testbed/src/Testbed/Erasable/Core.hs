@@ -11,7 +11,7 @@ module Testbed.Erasable.Core (
 import Erasable (Erasable)
 import Json qualified
 import Schema qualified
-import Service.Entity.Core qualified as Entity
+import Service.Entity.Core qualified as EntityCore
 import Uuid qualified
 
 
@@ -77,5 +77,5 @@ instance Entity ProtectedEntity where
         }
 
 
-instance Entity.Event ProtectedCreated where
+instance EntityCore.Event ProtectedCreated where
   getEventEntityIdImpl created = created.createdId

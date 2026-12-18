@@ -6,6 +6,7 @@ import Directory qualified
 import Prelude
 import System.Posix.Temp (mkdtemp)
 import System.Process (callProcess)
+import Task (Task)
 import Task qualified
 import Text (Text, fromLinkedList)
 
@@ -21,7 +22,7 @@ withPostgres run = Task.runNoErrors do
     Task.finally removeFolder (restore (runWithCluster folder run))
 
 
-runWithCluster :: FilePath -> (Text -> IO ()) -> Task.Task err ()
+runWithCluster :: FilePath -> (Text -> IO ()) -> Task err ()
 runWithCluster folder run = do
   let cluster = folder ++ "/data"
       password = folder ++ "/password"

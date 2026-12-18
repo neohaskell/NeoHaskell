@@ -1,7 +1,7 @@
 module Auth.OAuth2.ClientSpec where
 
 import Array qualified
-import Auth.OAuth2.Client qualified as OAuth2
+import Auth.OAuth2.Client qualified as OAuth2Client
 import Auth.OAuth2.Types (
   ClientId (..),
   CodeChallengeMethod (..),
@@ -22,11 +22,11 @@ import Auth.OAuth2.Types (
 import Bytes qualified
 import ConcurrentVar qualified
 import Core
-import Data.ByteString qualified as GhcBS
-import Data.ByteString.Lazy qualified as GhcLBS
+import Data.ByteString (ByteString)
+import Data.ByteString.Lazy qualified as ByteStringLazy
 import LinkedList qualified
 import Maybe qualified
-import Network.HTTP.Types qualified as GhcHTTP
+import Network.HTTP.Types qualified as HttpTypes
 import Network.Socket qualified as GhcSocket
 import Network.Wai qualified as GhcWai
 import Network.Wai.Handler.Warp qualified as GhcWarp
@@ -60,7 +60,7 @@ spec = parallel do
                   , tokenEndpoint = "http://example.com/token" -- HTTP, not HTTPS
                   }
           result <-
-            OAuth2.exchangeCode
+            OAuth2Client.exchangeCode
               provider
               (ClientId "client-id")
               (mkClientSecret "client-secret")
@@ -82,7 +82,7 @@ spec = parallel do
                   , tokenEndpoint = "https://10.0.0.1/token" -- Private network (non-localhost)
                   }
           result <-
-            OAuth2.exchangeCode
+            OAuth2Client.exchangeCode
               provider
               (ClientId "client-id")
               (mkClientSecret "client-secret")
@@ -102,7 +102,7 @@ spec = parallel do
                   , tokenEndpoint = "https://192.168.1.1/token" -- Private IP
                   }
           result <-
-            OAuth2.exchangeCode
+            OAuth2Client.exchangeCode
               provider
               (ClientId "client-id")
               (mkClientSecret "client-secret")
@@ -123,7 +123,7 @@ spec = parallel do
                   , tokenEndpoint = "http://example.com/token"
                   }
           result <-
-            OAuth2.refreshToken
+            OAuth2Client.refreshToken
               provider
               (ClientId "client-id")
               (mkClientSecret "client-secret")
@@ -143,7 +143,7 @@ spec = parallel do
                 , tokenEndpoint = "https://auth.example.com/token"
                 }
         let url =
-              OAuth2.authorizeUrl
+              OAuth2Client.authorizeUrl
                 provider
                 (ClientId "my-client-id")
                 (testRedirectUri "https://myapp.com/callback")
@@ -166,7 +166,7 @@ spec = parallel do
                 , tokenEndpoint = "https://auth.example.com/token"
                 }
         let url =
-              OAuth2.authorizeUrl
+              OAuth2Client.authorizeUrl
                 provider
                 (ClientId "client-id")
                 (testRedirectUri "https://myapp.com/callback?extra=param")
@@ -184,10 +184,10 @@ spec = parallel do
                 , authorizeEndpoint = "https://auth.example.com/authorize"
                 , tokenEndpoint = "https://auth.example.com/token"
                 }
-        verifier <- OAuth2.generateCodeVerifier
-        let challenge = OAuth2.deriveCodeChallenge verifier
+        verifier <- OAuth2Client.generateCodeVerifier
+        let challenge = OAuth2Client.deriveCodeChallenge verifier
         let url =
-              OAuth2.authorizeUrlWithPkce
+              OAuth2Client.authorizeUrlWithPkce
                 provider
                 (ClientId "client-id")
                 (testRedirectUri "https://myapp.com/callback")
@@ -201,16 +201,16 @@ spec = parallel do
 
     describe "PKCE" do
       it "generateCodeVerifier produces valid verifier" \_ -> do
-        verifier <- OAuth2.generateCodeVerifier
+        verifier <- OAuth2Client.generateCodeVerifier
         -- Verifier should exist (opaque type, can't inspect value)
         -- but deriveCodeChallenge should work
-        let _ = OAuth2.deriveCodeChallenge verifier
+        let _ = OAuth2Client.deriveCodeChallenge verifier
         Task.yield ()
 
       it "deriveCodeChallenge produces consistent results" \_ -> do
-        verifier <- OAuth2.generateCodeVerifier
-        let challenge1 = OAuth2.deriveCodeChallenge verifier
-        let challenge2 = OAuth2.deriveCodeChallenge verifier
+        verifier <- OAuth2Client.generateCodeVerifier
+        let challenge1 = OAuth2Client.deriveCodeChallenge verifier
+        let challenge2 = OAuth2Client.deriveCodeChallenge verifier
         -- Same verifier should produce same challenge
         challenge1 |> shouldBe challenge2
 
@@ -229,7 +229,7 @@ spec = parallel do
                   , authorizeEndpoint = "http://example.com/authorize" -- HTTP, not HTTPS
                   , tokenEndpoint = "https://example.com/token"
                   }
-          result <- OAuth2.validateProvider provider |> Task.asResult
+          result <- OAuth2Client.validateProvider provider |> Task.asResult
           case result of
             Err (EndpointValidationFailed msg) -> do
               -- Should mention HTTPS requirement
@@ -244,7 +244,7 @@ spec = parallel do
                   , authorizeEndpoint = "https://example.com/authorize"
                   , tokenEndpoint = "http://example.com/token" -- HTTP, not HTTPS
                   }
-          result <- OAuth2.validateProvider provider |> Task.asResult
+          result <- OAuth2Client.validateProvider provider |> Task.asResult
           case result of
             Err (EndpointValidationFailed msg) -> do
               msg |> shouldSatisfy (\m -> Text.contains "HTTPS" m || Text.contains "https" m)
@@ -258,7 +258,7 @@ spec = parallel do
                   , authorizeEndpoint = "https://192.168.1.1/authorize" -- Private IP
                   , tokenEndpoint = "https://example.com/token"
                   }
-          result <- OAuth2.validateProvider provider |> Task.asResult
+          result <- OAuth2Client.validateProvider provider |> Task.asResult
           case result of
             Err (EndpointValidationFailed _) -> Task.yield ()
             Err other -> fail [fmt|Expected EndpointValidationFailed, got: #{toText other}|]
@@ -273,7 +273,7 @@ spec = parallel do
                   , authorizeEndpoint = "https://example.com/authorize"
                   , tokenEndpoint = "https://10.0.0.1/token" -- Private network (non-localhost)
                   }
-          result <- OAuth2.validateProvider provider |> Task.asResult
+          result <- OAuth2Client.validateProvider provider |> Task.asResult
           case result of
             Err (EndpointValidationFailed _) -> Task.yield ()
             Err other -> fail [fmt|Expected EndpointValidationFailed, got: #{toText other}|]
@@ -288,7 +288,7 @@ spec = parallel do
                   , authorizeEndpoint = "https://172.16.0.1/authorize" -- Private network (non-localhost)
                   , tokenEndpoint = "https://example.com/token"
                   }
-          result <- OAuth2.validateProvider provider |> Task.asResult
+          result <- OAuth2Client.validateProvider provider |> Task.asResult
           case result of
             Err (EndpointValidationFailed _) -> Task.yield ()
             Err other -> fail [fmt|Expected EndpointValidationFailed, got: #{toText other}|]
@@ -301,7 +301,7 @@ spec = parallel do
                   , authorizeEndpoint = "not-a-valid-url"
                   , tokenEndpoint = "https://example.com/token"
                   }
-          result <- OAuth2.validateProvider provider |> Task.asResult
+          result <- OAuth2Client.validateProvider provider |> Task.asResult
           case result of
             Err (EndpointValidationFailed _) -> Task.yield ()
             Err other -> fail [fmt|Expected EndpointValidationFailed, got: #{toText other}|]
@@ -316,34 +316,34 @@ spec = parallel do
 
       describe "status-first decoding" do
         it "returns ScopeDenied for an invalid_scope response" \_ -> do
-          let reply = jsonReply GhcHTTP.status400 "{\"error\":\"invalid_scope\",\"error_description\":\"scope not granted\"}"
+          let reply = jsonReply HttpTypes.status400 "{\"error\":\"invalid_scope\",\"error_description\":\"scope not granted\"}"
           expectTokenResult exchangeCodeWithPkceValidatedEntrypoint reply (shouldBe (Err (ScopeDenied "scope not granted")))
 
         it "returns TokenRequestFailed with the provider description for other OAuth error codes" \_ -> do
-          let reply = jsonReply GhcHTTP.status400 "{\"error\":\"unsupported_grant_type\",\"error_description\":\"grant type not enabled\"}"
+          let reply = jsonReply HttpTypes.status400 "{\"error\":\"unsupported_grant_type\",\"error_description\":\"grant type not enabled\"}"
           expectTokenResult exchangeCodeWithPkceValidatedEntrypoint reply (shouldBe (Err (TokenRequestFailed "grant type not enabled")))
 
         it "uses the error code when the provider sends no description" \_ -> do
-          let reply = jsonReply GhcHTTP.status400 "{\"error\":\"invalid_grant\"}"
+          let reply = jsonReply HttpTypes.status400 "{\"error\":\"invalid_grant\"}"
           expectTokenResult exchangeCodeWithPkceValidatedEntrypoint reply (shouldBe (Err (InvalidGrant "invalid_grant")))
 
         it "returns TokenRequestFailed for an error status whose JSON is not an OAuth error" \_ -> do
-          let reply = jsonReply GhcHTTP.status500 "{\"message\":\"owned-error-secret-sentinel\"}"
+          let reply = jsonReply HttpTypes.status500 "{\"message\":\"owned-error-secret-sentinel\"}"
           expectTokenResult exchangeCodeWithPkceValidatedEntrypoint reply (expectGenericStatusFailure "500")
 
         it "does not accept tokens from an error status" \_ -> do
-          let reply = jsonReply GhcHTTP.status500 "{\"access_token\":\"secret-sentinel-token\",\"token_type\":\"Bearer\"}"
+          let reply = jsonReply HttpTypes.status500 "{\"access_token\":\"secret-sentinel-token\",\"token_type\":\"Bearer\"}"
           expectTokenResult exchangeCodeWithPkceValidatedEntrypoint reply (expectGenericStatusFailure "500")
 
         it "accepts tokens from any 2xx status" \_ -> do
-          let reply = jsonReply GhcHTTP.status201 validTokenResponse
+          let reply = jsonReply HttpTypes.status201 validTokenResponse
           expectTokenResult exchangeCodeWithPkceValidatedEntrypoint reply \result -> do
             case result of
               Ok tokens -> unwrapAccessToken tokens.accessToken |> shouldBe "fresh-token"
               Err err -> fail [fmt|Expected tokens, got #{toText err}|]
 
         it "returns a redirect status without following it" \_ -> do
-          let reply = GhcWai.responseLBS GhcHTTP.status302 [(GhcHTTP.hLocation, "/oauth/elsewhere")] GhcLBS.empty
+          let reply = GhcWai.responseLBS HttpTypes.status302 [(HttpTypes.hLocation, "/oauth/elsewhere")] ByteStringLazy.empty
           expectTokenResult exchangeCodeWithPkceValidatedEntrypoint reply (expectGenericStatusFailure "302")
 
         it "returns a sanitized NetworkError when the endpoint refuses the connection" \_ -> do
@@ -384,7 +384,7 @@ tokenResponseSpec :: Text -> TokenEntrypoint -> Spec Unit
 tokenResponseSpec name entrypoint = do
   describe name do
     it "returns the tokens of a 200 response with their optional fields" \_ -> do
-      expectTokenResult entrypoint (jsonReply GhcHTTP.status200 validTokenResponse) \result -> do
+      expectTokenResult entrypoint (jsonReply HttpTypes.status200 validTokenResponse) \result -> do
         case result of
           Ok tokens -> do
             unwrapAccessToken tokens.accessToken |> shouldBe "fresh-token"
@@ -393,22 +393,22 @@ tokenResponseSpec name entrypoint = do
           Err err -> fail [fmt|Expected tokens, got #{toText err}|]
 
     it "returns InvalidGrant for a 400 invalid_grant response" \_ -> do
-      let reply = jsonReply GhcHTTP.status400 "{\"error\":\"invalid_grant\",\"error_description\":\"owned grant rejected\"}"
+      let reply = jsonReply HttpTypes.status400 "{\"error\":\"invalid_grant\",\"error_description\":\"owned grant rejected\"}"
       expectTokenResult entrypoint reply (shouldBe (Err (InvalidGrant "owned grant rejected")))
 
     it "returns InvalidClient for a 401 invalid_client response" \_ -> do
-      let reply = jsonReply GhcHTTP.status401 "{\"error\":\"invalid_client\",\"error_description\":\"owned client rejected\"}"
+      let reply = jsonReply HttpTypes.status401 "{\"error\":\"invalid_client\",\"error_description\":\"owned client rejected\"}"
       expectTokenResult entrypoint reply (shouldBe (Err (InvalidClient "owned client rejected")))
 
     it "returns MalformedResponse for a 200 response that is not JSON" \_ -> do
-      expectTokenResult entrypoint (jsonReply GhcHTTP.status200 "not-json-secret-sentinel") expectMalformedTokenResponse
+      expectTokenResult entrypoint (jsonReply HttpTypes.status200 "not-json-secret-sentinel") expectMalformedTokenResponse
 
     it "returns MalformedResponse for a 200 response without access_token" \_ -> do
-      let reply = jsonReply GhcHTTP.status200 "{\"token_type\":\"Bearer\",\"refresh_token\":\"secret-sentinel-refresh\"}"
+      let reply = jsonReply HttpTypes.status200 "{\"token_type\":\"Bearer\",\"refresh_token\":\"secret-sentinel-refresh\"}"
       expectTokenResult entrypoint reply expectMalformedTokenResponse
 
     it "returns TokenRequestFailed for a non-JSON error status" \_ -> do
-      expectTokenResult entrypoint (jsonReply GhcHTTP.status503 "owned-error-secret-sentinel") (expectGenericStatusFailure "503")
+      expectTokenResult entrypoint (jsonReply HttpTypes.status503 "owned-error-secret-sentinel") (expectGenericStatusFailure "503")
 
 
 -- | Call the entrypoint against one canned response and check its result.
@@ -465,9 +465,9 @@ withTokenEndpoint reply runTest = do
               ObservedTokenRequest
                 { method = GhcWai.requestMethod request |> utf8Text,
                   path = GhcWai.rawPathInfo request |> utf8Text,
-                  accept = requestHeader GhcHTTP.hAccept request,
-                  contentType = requestHeader GhcHTTP.hContentType request,
-                  form = requestBody |> GhcLBS.toStrict |> decodeForm
+                  accept = requestHeader HttpTypes.hAccept request,
+                  contentType = requestHeader HttpTypes.hContentType request,
+                  form = requestBody |> ByteStringLazy.toStrict |> decodeForm
                 }
         Task.runOrPanic (ConcurrentVar.modify (Array.push observed) received :: Task Text Unit)
         respond reply
@@ -508,29 +508,29 @@ loopbackProvider port =
     }
 
 
-jsonReply :: GhcHTTP.Status -> GhcLBS.ByteString -> GhcWai.Response
-jsonReply status body = GhcWai.responseLBS status [(GhcHTTP.hContentType, "application/json")] body
+jsonReply :: HttpTypes.Status -> ByteStringLazy.ByteString -> GhcWai.Response
+jsonReply status body = GhcWai.responseLBS status [(HttpTypes.hContentType, "application/json")] body
 
 
-validTokenResponse :: GhcLBS.ByteString
+validTokenResponse :: ByteStringLazy.ByteString
 validTokenResponse =
   "{\"access_token\":\"fresh-token\",\"refresh_token\":\"fresh-refresh\",\"expires_in\":3600,\"token_type\":\"Bearer\"}"
 
 
 -- | Decode a url-encoded body into its sorted fields, because field order is not part of the contract.
-decodeForm :: GhcBS.ByteString -> LinkedList (Text, Maybe Text)
+decodeForm :: ByteString -> LinkedList (Text, Maybe Text)
 decodeForm body =
   body
-    |> GhcHTTP.parseQuery
+    |> HttpTypes.parseQuery
     |> LinkedList.map (\(name, value) -> (utf8Text name, Maybe.map utf8Text value))
     |> LinkedList.sort
 
 
-utf8Text :: GhcBS.ByteString -> Text
+utf8Text :: ByteString -> Text
 utf8Text bytes = bytes |> Bytes.fromLegacy |> Text.fromBytes
 
 
-requestHeader :: GhcHTTP.HeaderName -> GhcWai.Request -> Maybe Text
+requestHeader :: HttpTypes.HeaderName -> GhcWai.Request -> Maybe Text
 requestHeader name request =
   GhcWai.requestHeaders request
     |> Array.fromLinkedList
@@ -561,7 +561,7 @@ exchangeCodeEntrypoint :: TokenEntrypoint
 exchangeCodeEntrypoint =
   TokenEntrypoint
     { call = \provider ->
-        OAuth2.exchangeCode
+        OAuth2Client.exchangeCode
           provider
           (ClientId "test-client")
           (mkClientSecret "test-secret")
@@ -575,7 +575,7 @@ exchangeCodeWithPkceEntrypoint :: TokenEntrypoint
 exchangeCodeWithPkceEntrypoint =
   TokenEntrypoint
     { call = \provider ->
-        OAuth2.exchangeCodeWithPkce
+        OAuth2Client.exchangeCodeWithPkce
           provider
           (ClientId "test-client")
           (mkClientSecret "test-secret")
@@ -590,7 +590,7 @@ exchangeCodeValidatedEntrypoint :: TokenEntrypoint
 exchangeCodeValidatedEntrypoint =
   TokenEntrypoint
     { call = \provider ->
-        OAuth2.exchangeCodeValidated
+        OAuth2Client.exchangeCodeValidated
           (unsafeValidatedProvider provider)
           (ClientId "test-client")
           (mkClientSecret "test-secret")
@@ -604,7 +604,7 @@ exchangeCodeWithPkceValidatedEntrypoint :: TokenEntrypoint
 exchangeCodeWithPkceValidatedEntrypoint =
   TokenEntrypoint
     { call = \provider ->
-        OAuth2.exchangeCodeWithPkceValidated
+        OAuth2Client.exchangeCodeWithPkceValidated
           (unsafeValidatedProvider provider)
           (ClientId "test-client")
           (mkClientSecret "test-secret")
@@ -619,7 +619,7 @@ refreshTokenEntrypoint :: TokenEntrypoint
 refreshTokenEntrypoint =
   TokenEntrypoint
     { call = \provider ->
-        OAuth2.refreshToken
+        OAuth2Client.refreshToken
           provider
           (ClientId "test-client")
           (mkClientSecret "test-secret")

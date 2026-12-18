@@ -15,7 +15,7 @@ module Service.CommandExecutor.TH.PartialDerivedCommandFixture (
 import Core
 import Decider qualified
 import Json qualified
-import Language.Haskell.TH.Syntax qualified as TH
+import Language.Haskell.TH.Syntax qualified as Syntax
 import Service.Auth (RequestContext)
 import Service.CommandExecutor.TH (command)
 import Uuid qualified
@@ -71,14 +71,14 @@ command ''PartialDerivedCommand
 -- TH probes -----------------------------------------------------------------
 
 $(do
-    is <- TH.reifyInstances ''Json.ToJSON [TH.ConT ''PartialDerivedCommand]
+    is <- Syntax.reifyInstances ''Json.ToJSON [Syntax.ConT ''PartialDerivedCommand]
     case is of
       [] -> [d| hasPartialToJSON :: Bool; hasPartialToJSON = False |]
       _ : _ -> [d| hasPartialToJSON :: Bool; hasPartialToJSON = True |])
 
 
 $(do
-    is <- TH.reifyInstances ''Json.FromJSON [TH.ConT ''PartialDerivedCommand]
+    is <- Syntax.reifyInstances ''Json.FromJSON [Syntax.ConT ''PartialDerivedCommand]
     case is of
       [] -> [d| hasPartialFromJSON :: Bool; hasPartialFromJSON = False |]
       _ : _ -> [d| hasPartialFromJSON :: Bool; hasPartialFromJSON = True |])
@@ -86,7 +86,7 @@ $(do
 
 -- Regression: Show was present before the marker; must still be present.
 $(do
-    is <- TH.reifyInstances ''Show [TH.ConT ''PartialDerivedCommand]
+    is <- Syntax.reifyInstances ''Show [Syntax.ConT ''PartialDerivedCommand]
     case is of
       [] -> [d| hasPartialShow :: Bool; hasPartialShow = False |]
       _ : _ -> [d| hasPartialShow :: Bool; hasPartialShow = True |])

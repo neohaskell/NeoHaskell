@@ -8,7 +8,7 @@ import Core
 import Service.Event qualified as Event
 import Service.Event.StreamId qualified as StreamId
 import Service.EventStore (EventStore)
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Task qualified
 import Test.Service.EventStore.Core (CartEvent, newInsertion)
 import Uuid qualified

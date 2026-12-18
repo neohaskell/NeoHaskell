@@ -16,21 +16,22 @@ module Service.Query.Definition (
 
 import Array qualified
 import Basics
-import GHC.TypeLits qualified as GHC
+import GHC.TypeLits qualified as TypeLits
 import Json qualified
+import Map (Map)
 import Map qualified
 import Maybe (Maybe (..))
 import Maybe qualified
 import Record qualified
 import Schema (Schema)
 import Schema qualified
-import Service.AccessControl qualified as Auth
+import Service.AccessControl qualified as AccessControl
 import Service.Command.Core (Entity (..), EventOf, NameOf)
-import Service.EntityFetcher.Core qualified as EntityFetcher
+import Service.EntityFetcher.Core qualified as EntityFetcherCore
 import Service.Event (Event (..))
 import Service.Event.EntityName (EntityName (..))
 import Service.EventStore.Core (EventStore)
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.Query.Core (EntitiesOf, Query, QueryAction, QueryOf)
 import Service.Query.Endpoint qualified as Endpoint
 import Service.Query.Registry (QueryRegistry, QueryUpdater (..))
@@ -38,7 +39,7 @@ import Service.Query.Registry qualified as Registry
 import Service.Query.Updater qualified as Updater
 import Service.QueryObjectStore.Core (QueryObjectStore)
 import Service.QueryObjectStore.InMemory qualified as InMemory
-import Service.SnapshotCache.InMemory qualified as SnapshotCache
+import Service.SnapshotCache.InMemory qualified as SnapshotCacheInMemory
 import Service.Transport (EndpointSchema (..), QueryByIdEndpoint (..), QueryEndpointHandler)
 import Task (Task)
 import Task qualified
@@ -116,14 +117,14 @@ restrictRegistryToSources subscriptions registry = do
 
 
 addSubscription ::
-  Map.Map EntityName [Json.Value -> Bool] -> EventSubscription -> Map.Map EntityName [Json.Value -> Bool]
+  Map EntityName [Json.Value -> Bool] -> EventSubscription -> Map EntityName [Json.Value -> Bool]
 addSubscription predicates (EventSubscription entityName accepts) = do
   let existing = predicates |> Map.get entityName |> Maybe.withDefault []
   predicates |> Map.set entityName (accepts : existing)
 
 
 registerSelected ::
-  QueryRegistry -> Map.Map EntityName [Json.Value -> Bool] -> EntityName -> QueryRegistry -> QueryRegistry
+  QueryRegistry -> Map EntityName [Json.Value -> Bool] -> EntityName -> QueryRegistry -> QueryRegistry
 registerSelected registry predicates entityName selected = case predicates |> Map.get entityName of
   Nothing -> selected
   Just accepted -> do
@@ -165,7 +166,7 @@ createDefinition ::
     Json.FromJSON query,
     queryName ~ NameOf query,
     entities ~ EntitiesOf query,
-    GHC.KnownSymbol queryName,
+    TypeLits.KnownSymbol queryName,
     WireEntities entities query
   ) =>
   QueryDefinition
@@ -200,14 +201,14 @@ createDefinitionWithStore ::
     Json.FromJSON query,
     queryName ~ NameOf query,
     entities ~ EntitiesOf query,
-    GHC.KnownSymbol queryName,
+    TypeLits.KnownSymbol queryName,
     WireEntities entities query
   ) =>
   (Text -> Task Text (QueryObjectStore query)) ->
   QueryDefinition
 createDefinitionWithStore storeFactory = do
   let queryNameText =
-        GHC.symbolVal (Record.Proxy @queryName)
+        TypeLits.symbolVal (Record.Proxy @queryName)
           |> Text.fromLinkedList
 
   let schema = Schema.toSchema @query
@@ -243,7 +244,7 @@ createDefinitionWithStore storeFactory = do
 
         let renderProtected jsonValue =
               rawEventStore.renderProtectedJson jsonValue
-                |> Task.mapError (\_ -> Auth.StorageError "Protected response resolution failed")
+                |> Task.mapError (\_ -> AccessControl.StorageError "Protected response resolution failed")
         let endpoint userClaims maybeExpr pageRequest =
               Endpoint.createQueryEndpointWithProtection
                 renderProtected
@@ -300,7 +301,7 @@ instance
     QueryOf entity query,
     Json.FromJSON (EventOf entity),
     Json.ToJSON (EventOf entity),
-    GHC.KnownSymbol (NameOf entity),
+    TypeLits.KnownSymbol (NameOf entity),
     WireEntities rest query
   ) =>
   WireEntities (entity ': rest) query
@@ -310,18 +311,18 @@ instance
   wireEntitiesWithObserver queryNameText rawEventStore queryStore observe = do
     -- Wire this entity
     let entityNameText =
-          GHC.symbolVal (Record.Proxy @(NameOf entity))
+          TypeLits.symbolVal (Record.Proxy @(NameOf entity))
             |> Text.fromLinkedList
 
     -- Create typed EventStore for this entity's event type
-    let typedEventStore = rawEventStore |> EventStore.castEventStore @(EventOf entity)
+    let typedEventStore = rawEventStore |> EventStoreCore.castEventStore @(EventOf entity)
 
     -- Create one snapshot cache for this entity/query wiring. Replay invokes
     -- the updater once per event; retaining the reconstructed entity prevents
     -- every invocation from re-reading the complete stream history.
-    snapshotCache <- SnapshotCache.new @entity |> Task.mapError toText
+    snapshotCache <- SnapshotCacheInMemory.new @entity |> Task.mapError toText
     entityFetcher <-
-      EntityFetcher.newWithCache
+      EntityFetcherCore.newWithCache
         typedEventStore
         snapshotCache
         (initialStateImpl @entity)

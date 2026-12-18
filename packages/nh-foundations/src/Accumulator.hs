@@ -10,6 +10,7 @@ module Accumulator (
 
 import Appendable
 import Basics
+import Control.Monad.Trans.State (State)
 import Control.Monad.Trans.State qualified as GhcState
 import Default
 import Thenable qualified
@@ -33,7 +34,7 @@ type Accumulator value = AccumulatorDsl value ()
 
 
 data AccumulatorDsl someType result = AccumulatorDsl
-  { value :: GhcState.State someType result
+  { value :: State someType result
   }
 
 

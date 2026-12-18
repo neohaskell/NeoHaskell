@@ -12,8 +12,9 @@ module Unknown (
 
 import Appendable ((++))
 import Basics
+import Data.Dynamic (Dynamic)
 import Data.Dynamic qualified
-import Data.Proxy qualified
+import Data.Proxy (Proxy (..))
 import Data.Typeable (TypeRep, Typeable, typeRep)
 import Maybe (Maybe)
 import Maybe qualified
@@ -24,7 +25,7 @@ import ToText
 
 -- | The 'Unknown' type represents a dynamically typed value.
 data Unknown = Unknown
-  { value :: Data.Dynamic.Dynamic,
+  { value :: Dynamic,
     typeRepresentation :: TypeRep
   }
   deriving (Show, Typeable)
@@ -60,7 +61,7 @@ getTypeName ::
   (Typeable a) =>
   Text
 getTypeName =
-  typeRep (Data.Proxy.Proxy @a) |> toPrettyText
+  typeRep (Proxy @a) |> toPrettyText
 
 
 -- | Gets the name of the type of an unknown value

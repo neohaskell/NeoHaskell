@@ -13,6 +13,7 @@ import Data.ByteString qualified as ByteString
 import Directory qualified
 import File qualified
 import Maybe (Maybe (..))
+import Path (Path)
 import Path qualified
 import Prelude qualified as GhcPrelude
 import Result (Result (..))
@@ -26,6 +27,7 @@ import Test
 import Text (Text)
 import Text qualified
 import ToText (toText)
+import Var (Var)
 import Var qualified
 
 
@@ -274,7 +276,7 @@ spec = do
           secondExists |> shouldBe True
 
 
-assertCopyNotWritable :: Path.Path -> Path.Path -> Task Text Unit
+assertCopyNotWritable :: Path -> Path -> Task Text Unit
 assertCopyNotWritable source destination = do
   outcome <- Directory.copy source destination |> Task.asResult
   case outcome of
@@ -283,7 +285,7 @@ assertCopyNotWritable source destination = do
     Ok _ -> Test.fail "expected the copy to fail"
 
 
-withOrderedSourceFolders :: (Path.Path -> Path.Path -> Path.Path -> Task Text Unit) -> Task Text Unit
+withOrderedSourceFolders :: (Path -> Path -> Path -> Task Text Unit) -> Task Text Unit
 withOrderedSourceFolders use = Directory.withTemporaryFolder toText \folder -> do
   let source = folder |> Path.append "source"
   Directory.createIfMissing (source |> Path.append "a") |> Task.mapError toText
@@ -298,7 +300,7 @@ withOrderedSourceFolders use = Directory.withTemporaryFolder toText \folder -> d
     _ -> Test.fail "expected two source folders"
 
 
-assertPrivateFileMode :: Path.Path -> Task Text Unit
+assertPrivateFileMode :: Path -> Task Text Unit
 assertPrivateFileMode path = do
   mode <-
     PosixFiles.getFileStatus (Path.toLinkedList path)
@@ -307,13 +309,13 @@ assertPrivateFileMode path = do
   (mode Bits..&. 0o777) |> shouldBe 0o600
 
 
-folderExists :: Path.Path -> Task err Bool
+folderExists :: Path -> Task err Bool
 folderExists folder =
   GhcDirectory.doesDirectoryExist (Path.toLinkedList folder)
     |> Task.fromIO
 
 
-assertRemoved :: Path.Path -> Task Text Unit
+assertRemoved :: Path -> Task Text Unit
 assertRemoved folder = do
   exists <-
     GhcDirectory.doesPathExist (Path.toLinkedList folder)
@@ -321,7 +323,7 @@ assertRemoved folder = do
   exists |> shouldBe False
 
 
-capturedFolder :: Var.Var (Maybe Path.Path) -> Task Text Path.Path
+capturedFolder :: Var (Maybe Path) -> Task Text Path
 capturedFolder captured = do
   maybeFolder <- Var.get captured
   case maybeFolder of

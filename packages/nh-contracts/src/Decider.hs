@@ -27,7 +27,7 @@ import Array qualified
 import Basics
 import Erasable.Cipher qualified as Cipher
 import Erasable.Internal (KeyState (..), NewKey (..), ProtectedValue (..))
-import Erasable.Internal qualified as Erasable
+import Erasable.Internal qualified as ErasableInternal
 import EventVariantOf (EventVariantOf (..))
 import Control.Monad qualified as Monad
 import Log qualified
@@ -134,7 +134,7 @@ runDecisionStep ctx lookupKey keys decision = case decision of
       let reference = Uuid.toText uuid
       let plaintext = jsonValue |> Json.encodeText |> Text.toBytes
       let context = "decision"
-      envelope <- Cipher.seal key (Erasable.contextBytes reference context) plaintext
+      envelope <- Cipher.seal key (ErasableInternal.contextBytes reference context) plaintext
       let protected = ProtectedValue {reference, context, envelope}
       let newKey = NewKey {reference, key}
       f protected |> runDecisionStep ctx lookupKey (keys |> Array.push newKey)
@@ -148,7 +148,7 @@ runDecisionStep ctx lookupKey keys decision = case decision of
         Erased -> f protected |> runDecisionStep ctx lookupKey keys
         Active key -> do
           bytes <-
-            case Cipher.open key (Erasable.contextBytes protected.reference protected.context) protected.envelope of
+            case Cipher.open key (ErasableInternal.contextBytes protected.reference protected.context) protected.envelope of
               Err err -> Task.throw err
               Ok value -> Task.yield value
           source <-
@@ -156,7 +156,7 @@ runDecisionStep ctx lookupKey keys decision = case decision of
               Err _ -> Task.throw "Erasable source is not valid JSON"
               Ok value -> Task.yield value
           let transformed = transform source |> Json.toJSON |> Json.encodeText |> Text.toBytes
-          envelope <- Cipher.seal key (Erasable.contextBytes protected.reference protected.context) transformed
+          envelope <- Cipher.seal key (ErasableInternal.contextBytes protected.reference protected.context) transformed
           f (protected {envelope}) |> runDecisionStep ctx lookupKey keys
     Accept _ _ -> Task.throw "Accept must be the last statement"
     Reject _ -> Task.throw "Reject must be the last statement"

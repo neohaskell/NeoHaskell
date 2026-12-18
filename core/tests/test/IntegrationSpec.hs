@@ -7,7 +7,7 @@ import Array qualified
 import Auth.SecretStore.InMemory qualified as InMemorySecretStore
 import ConcurrentMap qualified
 import Core
-import GHC.TypeLits qualified as GHC
+import GHC.TypeLits qualified as TypeLits
 import Integration qualified
 import Integration.Erasable qualified as ErasableIntegration
 import Json qualified
@@ -66,7 +66,7 @@ data TestConfig command = TestConfig
 
 
 instance
-  (Json.ToJSON command, GHC.KnownSymbol (NameOf command)) =>
+  (Json.ToJSON command, TypeLits.KnownSymbol (NameOf command)) =>
   Integration.ToAction (TestConfig command)
   where
   toAction config = Integration.action \_ctx -> do

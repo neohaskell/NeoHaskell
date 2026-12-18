@@ -31,7 +31,7 @@ module Integration.Timer (
 
 import AsyncTask qualified
 import Basics
-import GHC.TypeLits qualified as GHC
+import GHC.TypeLits qualified as TypeLits
 import Integration qualified
 import Json qualified
 import Service.Command.Core (NameOf)
@@ -97,7 +97,7 @@ data Every command = Every
 -- @
 every ::
   forall command.
-  (Json.ToJSON command, GHC.KnownSymbol (NameOf command)) =>
+  (Json.ToJSON command, TypeLits.KnownSymbol (NameOf command)) =>
   Every command ->
   Integration.Inbound
 every config = do

@@ -34,6 +34,7 @@ import Array (Array)
 import Basics
 import Bytes (Bytes)
 import Data.Aeson qualified as GhcAeson
+import Data.Hashable (Hashable)
 import Data.Hashable qualified as GhcHashable
 import Json qualified
 import Maybe (Maybe)
@@ -56,7 +57,7 @@ newtype FileRef = FileRef Text
 instance Show FileRef where
   show _ = "FileRef <REDACTED>"
 
-instance GhcHashable.Hashable FileRef where
+instance Hashable FileRef where
   hashWithSalt salt (FileRef t) = GhcHashable.hashWithSalt salt t
 
 instance Json.FromJSON FileRef

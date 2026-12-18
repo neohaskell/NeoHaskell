@@ -82,13 +82,13 @@ module Service.EventModel (
 import Array qualified
 import Basics
 import Control.Monad.Trans.Writer.Strict (Writer)
-import Control.Monad.Trans.Writer.Strict qualified as Writer
+import Control.Monad.Trans.Writer.Strict qualified as Strict
 import Data.Dynamic (Dynamic)
 import Data.Dynamic qualified as Dynamic
 import Data.Proxy (Proxy (..))
 import Default (Default)
 import EventVariantOf (EventVariantOf (..))
-import GHC.TypeLits qualified as GHC
+import GHC.TypeLits qualified as TypeLits
 import Integration qualified
 import Json qualified
 import Language.Haskell.TH.Quote (QuasiQuoter (..))
@@ -318,7 +318,7 @@ eventModel = EventModel
 -- | Check a declaration before inspecting its topology or registering workers.
 validate :: EventModel -> Result Text ValidatedEventModel
 validate (EventModel builder) =
-  let parts = Writer.execWriter builder
+  let parts = Strict.execWriter builder
       names = [name | ModelName name <- parts]
       featureResults = Prelude.concat [found | ModelFeatures found <- parts]
       featureProblems = [problem | (problems, _) <- featureResults, problem <- problems]
@@ -337,29 +337,29 @@ validate (EventModel builder) =
 
 
 appName :: Text -> EventModelAction
-appName name = Writer.tell [ModelName name]
+appName name = Strict.tell [ModelName name]
 
 
 features :: FeatureAction -> EventModelAction
-features builder = Writer.tell [ModelFeatures (Writer.execWriter builder)]
+features builder = Strict.tell [ModelFeatures (Strict.execWriter builder)]
 
 
 feature :: Text -> Writer [([Text], Chapter)] () -> FeatureAction
 feature name builder = do
-  let found = Writer.execWriter builder
+  let found = Strict.execWriter builder
   let problems = [[fmt|Feature "#{name}", #{problem}|] | (chapterProblems, _) <- found, problem <- chapterProblems]
   let empty = if Prelude.null found then [[fmt|Feature "#{name}" requires a Chapter|]] else []
   let chapters = [selected | (_, selected) <- found]
-  Writer.tell [(empty Prelude.++ problems, Feature {featureName = name, featureChapters = chapters})]
+  Strict.tell [(empty Prelude.++ problems, Feature {featureName = name, featureChapters = chapters})]
 
 
 chapter :: Text -> Writer [Result Text Slice] () -> Writer [([Text], Chapter)] ()
 chapter name builder = do
-  let found = Writer.execWriter builder
+  let found = Strict.execWriter builder
   let (sliceProblems, slices) = collectResults found
   let problems = [[fmt|Chapter "#{name}", #{problem}|] | problem <- sliceProblems]
   let empty = if Prelude.null found then [[fmt|Chapter "#{name}" requires a Slice|]] else []
-  Writer.tell [(empty Prelude.++ problems, Chapter {chapterName = name, chapterSlices = slices})]
+  Strict.tell [(empty Prelude.++ problems, Chapter {chapterName = name, chapterSlices = slices})]
 
 
 collectResults :: [Result Text value] -> ([Text], [value])
@@ -373,7 +373,7 @@ collectResults results =
 -- The model entry point reports a named error if the block has zero or several primaries.
 slice :: Text -> Writer [SlicePart context] () -> Writer [Result Text Slice] ()
 slice name builder = do
-  let parts = Writer.execWriter builder
+  let parts = Strict.execWriter builder
   let primaries = [primary | SlicePrimary primary <- parts]
   let rules = [selected | SliceRule selected <- parts]
   let primaryCount = Prelude.length primaries
@@ -382,26 +382,26 @@ slice name builder = do
         _ ->
           Err
             [fmt|Slice "#{name}" requires exactly one primary; found #{primaryCount}: #{Text.joinWith ", " (Array.fromLinkedList (Prelude.map Types.primaryKind primaries))}|]
-  Writer.tell [result]
+  Strict.tell [result]
 
 
 entity ::
   forall entity command.
   (Entity entity, Typeable entity) => CommandRoot entity command -> Writer [SlicePart ('Change entity command)] ()
-entity root = Writer.tell [SlicePrimary (StateChange (Proxy @entity) root)]
+entity root = Strict.tell [SlicePrimary (StateChange (Proxy @entity) root)]
 
 
 command ::
   forall command entity.
   (RunnableCommand command, EntityOf command ~ entity, Json.ToJSON (EventOf entity), Typeable command) =>
   Writer [Produced entity] () -> CommandRoot entity command
-command builder = CommandRoot (Proxy @command) (Writer.execWriter builder)
+command builder = CommandRoot (Proxy @command) (Strict.execWriter builder)
 
 
 produces ::
   forall payload entity.
   (EntityOf payload ~ entity, EventVariantOf (EventOf entity) payload, Typeable payload) => Writer [Produced entity] ()
-produces = Writer.tell [Produced (Proxy @payload)]
+produces = Strict.tell [Produced (Proxy @payload)]
 
 
 data QueryPart query
@@ -418,22 +418,22 @@ query ::
     Json.FromJSON query,
     queryName ~ NameOf query,
     entities ~ EntitiesOf query,
-    GHC.KnownSymbol queryName,
+    TypeLits.KnownSymbol queryName,
     WireEntities entities query
   ) =>
   Writer [QueryPart query] () -> Writer [SlicePart ('View query)] ()
 query builder = do
-  let parts = Writer.execWriter builder
+  let parts = Strict.execWriter builder
   let sources = [source | QuerySource source <- parts]
   let restrictions = [routes | OnlyRoutes routes <- parts]
   let published = [route | route <- defaultQueryRoutes, Prelude.all (Prelude.elem route) restrictions]
-  Writer.tell [SlicePrimary (StateView (Proxy @query) sources published)]
+  Strict.tell [SlicePrimary (StateView (Proxy @query) sources published)]
 
 
 -- | Publish only these query reads. Repeated declarations keep their intersection.
 -- An empty list leaves the projection subscribed without exposing a read route.
 only :: [QueryRoute] -> Writer [QueryPart query] ()
-only routes = Writer.tell [OnlyRoutes routes]
+only routes = Strict.tell [OnlyRoutes routes]
 
 
 readsFrom ::
@@ -442,16 +442,16 @@ readsFrom ::
     QueryOf entity query,
     QuerySourceMember entity query (EntitiesOf query),
     Typeable entity,
-    GHC.KnownSymbol (NameOf entity),
+    TypeLits.KnownSymbol (NameOf entity),
     Json.FromJSON (EventOf entity)
   ) =>
   Writer [EventRef entity] () -> Writer [QueryPart query] ()
-readsFrom builder = Writer.tell [QuerySource (ReadSource (Proxy @entity) (Writer.execWriter builder))]
+readsFrom builder = Strict.tell [QuerySource (ReadSource (Proxy @entity) (Strict.execWriter builder))]
 
 
 sourceSubscription :: ReadSource query -> EventSubscription
 sourceSubscription (ReadSource (_ :: Proxy entity) events) = do
-  let name = GHC.symbolVal (Proxy @(NameOf entity)) |> Text.fromLinkedList
+  let name = TypeLits.symbolVal (Proxy @(NameOf entity)) |> Text.fromLinkedList
   EventSubscription (EntityName name) (matchesEvent @entity events)
 
 
@@ -491,7 +491,7 @@ instance
 
 -- | Name a concrete payload subscription in a query source or outbound handler.
 onEvent :: forall payload part. (EventPart part payload) => Writer [part] ()
-onEvent = Writer.tell [makeEventPart @part @payload Proxy]
+onEvent = Strict.tell [makeEventPart @part @payload Proxy]
 
 
 outboundIntegration ::
@@ -509,7 +509,7 @@ outboundIntegration ::
   ) =>
   Writer [OutboundPart handler] () -> Writer [SlicePart ('Outbound handler)] ()
 outboundIntegration builder =
-  Writer.tell [SlicePrimary (OutboundTranslation (Proxy @handler) (Writer.execWriter builder))]
+  Strict.tell [SlicePrimary (OutboundTranslation (Proxy @handler) (Strict.execWriter builder))]
 
 
 inboundIntegration ::
@@ -521,7 +521,7 @@ inboundIntegration ::
   ) =>
   Writer [InboundPart handler] () -> Writer [SlicePart ('Inbound handler)] ()
 inboundIntegration builder =
-  Writer.tell [SlicePrimary (InboundTranslation (Proxy @handler) (Writer.execWriter builder))]
+  Strict.tell [SlicePrimary (InboundTranslation (Proxy @handler) (Strict.execWriter builder))]
 
 
 class CommandPart part command where
@@ -540,7 +540,7 @@ instance
 
 
 triggersCommand :: forall command part. (CommandPart part command) => CommandTargetFor command -> Writer [part] ()
-triggersCommand (CommandTargetFor (entityProxy :: Proxy entity)) = Writer.tell [makeCommandPart @part @command (Proxy @command) (CommandTarget (Proxy @command) entityProxy)]
+triggersCommand (CommandTargetFor (entityProxy :: Proxy entity)) = Strict.tell [makeCommandPart @part @command (Proxy @command) (CommandTarget (Proxy @command) entityProxy)]
 
 
 onTargetEntity ::
@@ -658,7 +658,7 @@ countOutboundEvents parts = case parts of
 
 -- | Keep each case as one typed script with shared bindings.
 rule :: Text -> RuleAction context () -> Writer [SlicePart context] ()
-rule name script = Writer.tell [SliceRule Rule {ruleName = name, ruleScript = script}]
+rule name script = Strict.tell [SliceRule Rule {ruleName = name, ruleScript = script}]
 
 
 -- | Request a typed value. The rule runner supplies its concrete value.
@@ -667,7 +667,7 @@ requestValue = RuleRequest (Proxy @value)
 
 
 given :: Writer [HistoricalEvent] () -> RuleAction context ()
-given builder = recordRuleParts (GivenStart : [GivenEvent value | value <- Writer.execWriter builder])
+given builder = recordRuleParts (GivenStart : [GivenEvent value | value <- Strict.execWriter builder])
 
 
 recordRuleParts :: [RulePart context] -> RuleAction context ()
@@ -697,7 +697,7 @@ instance
     EntityOf payload ~ entity,
     EventVariantOf (EventOf entity) payload,
     StreamId.ToStreamId (EntityIdType entity),
-    GHC.KnownSymbol (NameOf entity),
+    TypeLits.KnownSymbol (NameOf entity),
     Json.ToJSON (EventOf entity),
     QueryOf entity query,
     QuerySourceMember entity query (EntitiesOf query),
@@ -723,7 +723,7 @@ instance
     EntityOf (EventOf (EntityOf payload)) ~ EntityOf payload,
     EventVariantOf (EventOf (EntityOf payload)) payload,
     StreamId.ToStreamId (EntityIdType (EntityOf payload)),
-    GHC.KnownSymbol (NameOf (EntityOf payload)),
+    TypeLits.KnownSymbol (NameOf (EntityOf payload)),
     Json.ToJSON (EventOf (EntityOf payload)),
     Typeable (EntityOf payload),
     Typeable payload
@@ -742,7 +742,7 @@ instance
 
 -- | Add a concrete historical fixture or expected emitted payload.
 event :: forall part payload. (RuleEventPart part payload) => payload -> Writer [part] ()
-event value = Writer.tell [makeRuleEvent value]
+event value = Strict.tell [makeRuleEvent value]
 
 
 class RuleOutcome context mode where
@@ -788,21 +788,21 @@ instance RuleOutcome ('View query) 'Types.ViewNoOpMode where
 
 therefore ::
   forall context mode. (RuleOutcome context mode) => Writer [OutcomePart context mode] () -> RuleAction context ()
-therefore builder = case makeExpected (Writer.execWriter builder) of
+therefore builder = case makeExpected (Strict.execWriter builder) of
   Ok expected -> RuleRecord (ThereforePart expected)
   Err problem -> RuleRecord (InvalidOutcome problem)
 
 
 rejected :: Writer [OutcomePart ('Change entity command) 'Types.Rejection] ()
-rejected = Writer.tell [OutcomeRejected Nothing]
+rejected = Strict.tell [OutcomeRejected Nothing]
 
 
 rejectedWith :: Text -> Writer [OutcomePart ('Change entity command) 'Types.Rejection] ()
-rejectedWith reason = Writer.tell [OutcomeRejected (Just reason)]
+rejectedWith reason = Strict.tell [OutcomeRejected (Just reason)]
 
 
 rejectedMatches :: Text -> Writer [OutcomePart ('Change entity command) 'Types.Rejection] ()
-rejectedMatches patternText = Writer.tell [OutcomeRejectedPattern patternText]
+rejectedMatches patternText = Strict.tell [OutcomeRejectedPattern patternText]
 
 
 regex :: QuasiQuoter
@@ -816,19 +816,19 @@ regex =
 
 
 acceptedWithNoEvents :: Writer [OutcomePart ('Change entity command) 'Types.ZeroEvents] ()
-acceptedWithNoEvents = Writer.tell [OutcomeAcceptedWithoutEvents]
+acceptedWithNoEvents = Strict.tell [OutcomeAcceptedWithoutEvents]
 
 
 updatedTo :: Uuid -> query -> Writer [OutcomePart ('View query) 'Types.ViewUpdate] ()
-updatedTo rowId value = Writer.tell [OutcomeUpdated rowId value]
+updatedTo rowId value = Strict.tell [OutcomeUpdated rowId value]
 
 
 deleted :: forall query. Uuid -> Writer [OutcomePart ('View query) 'Types.ViewDelete] ()
-deleted rowId = Writer.tell [OutcomeDeleted rowId]
+deleted rowId = Strict.tell [OutcomeDeleted rowId]
 
 
 noOp :: forall query. Uuid -> Writer [OutcomePart ('View query) 'Types.ViewNoOpMode] ()
-noOp rowId = Writer.tell [OutcomeNoOp rowId]
+noOp rowId = Strict.tell [OutcomeNoOp rowId]
 
 
 ruleCase :: Text -> [RulePart context] -> Result Text (RuleCase context)

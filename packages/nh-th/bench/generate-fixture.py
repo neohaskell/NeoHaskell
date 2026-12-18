@@ -11,8 +11,8 @@ def generate_slice(number: int) -> str:
 -- | Exercise all three public TH markers for one consumer slice.
 module Slice{suffix} where
 
-import Config.Builder qualified as Config
-import Config.TH qualified as Config
+import Config.Builder qualified as Builder
+import Config.TH qualified as TH
 import Core
 import Decider qualified
 import Service.AccessControl (AccessError)
@@ -48,10 +48,10 @@ data SliceQuery{suffix}
 deriveCommand ''SliceCommand{suffix}
 deriveQuery ''SliceQuery{suffix} [''SliceEntity{suffix}]
 
-Config.defineConfig "SliceConfig{suffix}"
-  [ Config.defaultsTo (42 :: Int) (Config.doc "Slice size" (Config.field @Int "size"))
-  , Config.defaultsTo ("default" :: Text) (Config.doc "Slice label" (Config.field @Text "label"))
-  , Config.secret (Config.required (Config.doc "API key" (Config.field @Text "apiKey")))
+TH.defineConfig "SliceConfig{suffix}"
+  [ Builder.defaultsTo (42 :: Int) (Builder.doc "Slice size" (Builder.field @Int "size"))
+  , Builder.defaultsTo ("default" :: Text) (Builder.doc "Slice label" (Builder.field @Text "label"))
+  , Builder.secret (Builder.required (Builder.doc "API key" (Builder.field @Text "apiKey")))
   ]
 """
 

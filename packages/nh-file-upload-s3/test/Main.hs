@@ -2,9 +2,9 @@
 module Main (main) where
 
 import Core
-import Service.FileUpload.BlobStore.S3Spec qualified as Backend
+import Service.FileUpload.BlobStore.S3Spec qualified as S3Spec
 import Test.Hspec qualified as Hspec
 
 
 main :: IO ()
-main = Hspec.hspec Backend.spec
+main = Hspec.hspec S3Spec.spec

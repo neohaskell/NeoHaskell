@@ -4,8 +4,8 @@ module Main (main) where
 import Core
 import Test.Hspec qualified as Hspec
 import Test.Postgres (withPostgres)
-import Service.QueryObjectStore.PostgresSpec qualified as Backend
+import Service.QueryObjectStore.PostgresSpec qualified as PostgresSpec
 
 
 main :: IO ()
-main = withPostgres (Backend.spec .> Hspec.hspec)
+main = withPostgres (PostgresSpec.spec .> Hspec.hspec)

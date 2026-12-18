@@ -73,7 +73,7 @@ import Log qualified
 import Environment qualified
 import System.IO qualified as GhcIO
 import Default (Default (..))
-import GHC.TypeLits qualified as GHC
+import GHC.TypeLits qualified as TypeLits
 import Integration qualified
 import Service.Integration.DispatchRegistry (DispatchRegistry)
 import Service.Integration.DispatchRegistry qualified as DispatchRegistry
@@ -100,7 +100,7 @@ import Service.Query.Registry (QueryRegistry)
 import Service.Query.Registry qualified as Registry
 import Service.Query.Subscriber qualified as Subscriber
 import Service.ServiceDefinition.Core (ServiceRunner (..), TransportValue (..))
-import Service.ServiceDefinition.Core qualified as ServiceDefinition
+import Service.ServiceDefinition.Core qualified as ServiceDefinitionCore
 import Service.Application.Integrations qualified as Integrations
 import Service.Application.Transports qualified as Transports
 import Service.Integration.Dispatcher qualified as Dispatcher
@@ -382,7 +382,7 @@ type RegistrableQuery query queryName entities =
     Json.FromJSON query,
     queryName ~ NameOf query,
     entities ~ EntitiesOf query,
-    GHC.KnownSymbol queryName,
+    TypeLits.KnownSymbol queryName,
     WireEntities entities query
   )
 
@@ -498,14 +498,14 @@ withTransport ::
   ( CapabilityTarget target,
     Transport transport,
     transportName ~ NameOf transport,
-    GHC.KnownSymbol transportName
+    TypeLits.KnownSymbol transportName
   ) =>
   transport ->
   target ->
   target
 withTransport transport target = do
   let transportNameText =
-        GHC.symbolVal (Record.Proxy @transportName)
+        TypeLits.symbolVal (Record.Proxy @transportName)
           |> Text.fromLinkedList
   let register app = app {transports = app.transports |> Map.set transportNameText (TransportValue transport)}
   configureCapability (CapabilityBuilder register) target
@@ -620,19 +620,19 @@ withServiceRunner runner app =
 -- @
 withService ::
   forall cmds commandTransportNames event entity.
-  ( event ~ ServiceDefinition.ServiceEventType cmds,
-    entity ~ ServiceDefinition.ServiceEntityType cmds,
+  ( event ~ ServiceDefinitionCore.ServiceEventType cmds,
+    entity ~ ServiceDefinitionCore.ServiceEntityType cmds,
     Json.FromJSON event,
     Json.ToJSON event,
     Json.FromJSON entity,
     Json.ToJSON entity,
-    GHC.KnownSymbol (NameOf entity)
+    TypeLits.KnownSymbol (NameOf entity)
   ) =>
-  ServiceDefinition.Service cmds commandTransportNames ->
+  ServiceDefinitionCore.Service cmds commandTransportNames ->
   Application ->
   Application
 withService service app = do
-  let runner = ServiceDefinition.toServiceRunner service
+  let runner = ServiceDefinitionCore.toServiceRunner service
   app |> withServiceRunner runner
 
 
@@ -678,7 +678,7 @@ runValidated ~validated =
      app <- case validated of
        Err problem -> Task.throw problem
        Ok value -> Task.yield value
-     app.serviceRunners |> Task.forEach (ServiceDefinition.validateCommandTransports app.transports)
+     app.serviceRunners |> Task.forEach (ServiceDefinitionCore.validateCommandTransports app.transports)
      validateCapabilities app
 
      -- 1. Load .env file if present (before config loading)
@@ -794,7 +794,7 @@ validateCapabilities app =
 -- 6. Runs each transport once with combined endpoints
 runWith :: EventStore Json.Value -> Application -> Task Text Unit
 runWith eventStore app = do
-  app.serviceRunners |> Task.forEach (ServiceDefinition.validateCommandTransports app.transports)
+  app.serviceRunners |> Task.forEach (ServiceDefinitionCore.validateCommandTransports app.transports)
   validateCapabilities app
   resolvedDispatcherConfig <- case app.dispatcherConfigFactory of
     Nothing -> Task.yield app.dispatcherConfig

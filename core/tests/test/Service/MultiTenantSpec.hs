@@ -9,16 +9,16 @@ import Service.CommandExecutor.CommandExecutionFailure qualified as CommandExecu
 import Service.CommandExecutor.Core (ExecutionResult (..))
 import Service.CommandExecutor qualified as CommandExecutor
 import Service.EntityFetcher.Core (EntityFetcher, EntityFetchResult (..), FetchedEntity (..))
-import Service.EntityFetcher.Core qualified as EntityFetcher
+import Service.EntityFetcher.Core qualified as EntityFetcherCore
 import Service.Event qualified as Event
 import Service.Event.EntityName (EntityName (..))
 import Service.Event.EventMetadata qualified as EventMetadata
 import Service.Event.StreamId (StreamId (..))
 import Service.Event.StreamId qualified as StreamId
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.EventStore.InMemory qualified as InMemory
 import Service.AccessControl (AccessError (..))
-import Service.AccessControl qualified as Auth
+import Service.AccessControl qualified as AccessControl
 import Task qualified
 import Test
 import Test.Service.Command.Core (
@@ -112,48 +112,48 @@ tenantOnlySpecs = do
   it "allows access when tenant IDs match" \_ -> do
     let claims = claimsWithTenant (Just "abc-123")
     let query = TenantQuery {tenantQueryId = Uuid.nil, tenantId = "abc-123"}
-    let result = Auth.tenantOnly (\q -> q.tenantId) (Just claims) query
+    let result = AccessControl.tenantOnly (\q -> q.tenantId) (Just claims) query
     result |> shouldBe Nothing
 
   it "rejects when tenant IDs differ" \_ -> do
     let claims = claimsWithTenant (Just "abc-123")
     let query = TenantQuery {tenantQueryId = Uuid.nil, tenantId = "xyz-789"}
-    let result = Auth.tenantOnly (\q -> q.tenantId) (Just claims) query
+    let result = AccessControl.tenantOnly (\q -> q.tenantId) (Just claims) query
     result |> shouldBe (Just Forbidden)
 
   it "rejects unauthenticated users" \_ -> do
     let query = TenantQuery {tenantQueryId = Uuid.nil, tenantId = "abc-123"}
-    let result = Auth.tenantOnly (\q -> q.tenantId) Nothing query
+    let result = AccessControl.tenantOnly (\q -> q.tenantId) Nothing query
     result |> shouldBe (Just Unauthenticated)
 
   it "rejects when claims have no tenantId" \_ -> do
     let claims = claimsWithTenant Nothing
     let query = TenantQuery {tenantQueryId = Uuid.nil, tenantId = "abc-123"}
-    let result = Auth.tenantOnly (\q -> q.tenantId) (Just claims) query
+    let result = AccessControl.tenantOnly (\q -> q.tenantId) (Just claims) query
     result |> shouldBe (Just Forbidden)
 
   it "is case-insensitive (uppercase claim, lowercase query)" \_ -> do
     let claims = claimsWithTenant (Just "ABC-123")
     let query = TenantQuery {tenantQueryId = Uuid.nil, tenantId = "abc-123"}
-    let result = Auth.tenantOnly (\q -> q.tenantId) (Just claims) query
+    let result = AccessControl.tenantOnly (\q -> q.tenantId) (Just claims) query
     result |> shouldBe Nothing
 
   it "is case-insensitive (lowercase claim, uppercase query)" \_ -> do
     let claims = claimsWithTenant (Just "abc-123")
     let query = TenantQuery {tenantQueryId = Uuid.nil, tenantId = "ABC-123"}
-    let result = Auth.tenantOnly (\q -> q.tenantId) (Just claims) query
+    let result = AccessControl.tenantOnly (\q -> q.tenantId) (Just claims) query
     result |> shouldBe Nothing
 
   it "rejects empty string tenant in claims against non-empty query" \_ -> do
     let claims = claimsWithTenant (Just "")
     let query = TenantQuery {tenantQueryId = Uuid.nil, tenantId = "abc-123"}
-    let result = Auth.tenantOnly (\q -> q.tenantId) (Just claims) query
+    let result = AccessControl.tenantOnly (\q -> q.tenantId) (Just claims) query
     result |> shouldBe (Just Forbidden)
 
   it "rejects when both tenant IDs are empty strings" \_ -> do
     let claims = claimsWithTenant (Just "")
     let query = TenantQuery {tenantQueryId = Uuid.nil, tenantId = ""}
-    let result = Auth.tenantOnly (\q -> q.tenantId) (Just claims) query
+    let result = AccessControl.tenantOnly (\q -> q.tenantId) (Just claims) query
     result |> shouldBe (Just Forbidden)
 
 
@@ -436,11 +436,11 @@ tenantCartEntityName :: Event.EntityName
 tenantCartEntityName = EntityName "TenantCartEntity"
 
 
-newCartStoreAndFetcher :: Task Text (EventStore.EventStore CartEvent, EntityFetcher CartEntity CartEvent)
+newCartStoreAndFetcher :: Task Text (EventStoreCore.EventStore CartEvent, EntityFetcher CartEntity CartEvent)
 newCartStoreAndFetcher = do
-  store <- InMemory.new |> Task.map (EventStore.castEventStore @CartEvent) |> Task.mapError toText
+  store <- InMemory.new |> Task.map (EventStoreCore.castEventStore @CartEvent) |> Task.mapError toText
   fetcher <-
-    EntityFetcher.new
+    EntityFetcherCore.new
       store
       (initialStateImpl @CartEntity)
       (updateImpl @CartEntity)
@@ -448,11 +448,11 @@ newCartStoreAndFetcher = do
   Task.yield (store, fetcher)
 
 
-newTenantStoreAndFetcher :: Task Text (EventStore.EventStore TenantCartEvent, EntityFetcher TenantCartEntity TenantCartEvent)
+newTenantStoreAndFetcher :: Task Text (EventStoreCore.EventStore TenantCartEvent, EntityFetcher TenantCartEntity TenantCartEvent)
 newTenantStoreAndFetcher = do
-  store <- InMemory.new |> Task.map (EventStore.castEventStore @TenantCartEvent) |> Task.mapError toText
+  store <- InMemory.new |> Task.map (EventStoreCore.castEventStore @TenantCartEvent) |> Task.mapError toText
   fetcher <-
-    EntityFetcher.new
+    EntityFetcherCore.new
       store
       (initialStateImpl @TenantCartEntity)
       (updateImpl @TenantCartEntity)
@@ -460,7 +460,7 @@ newTenantStoreAndFetcher = do
   Task.yield (store, fetcher)
 
 
-createCart :: EventStore.EventStore CartEvent -> Uuid -> Task Text Unit
+createCart :: EventStoreCore.EventStore CartEvent -> Uuid -> Task Text Unit
 createCart store cartId = do
   let event = CartCreated {entityId = cartId}
   eventId <- Uuid.generate
@@ -477,7 +477,7 @@ createCart store cartId = do
   payload |> store.insert |> Task.mapError toText |> discard
 
 
-createTenantCart :: EventStore.EventStore TenantCartEvent -> Uuid -> Uuid -> Task Text Unit
+createTenantCart :: EventStoreCore.EventStore TenantCartEvent -> Uuid -> Uuid -> Task Text Unit
 createTenantCart store tenantUuid cartId = do
   let event = TenantCartCreated {entityId = cartId, tenantId = tenantUuid}
   eventId <- Uuid.generate
@@ -496,7 +496,7 @@ createTenantCart store tenantUuid cartId = do
 
 
 executionDependencies ::
-  EventStore.EventStore event ->
+  EventStoreCore.EventStore event ->
   EntityFetcher entity event ->
   Event.EntityName ->
   CommandExecutor.ExecutionDependencies entity event

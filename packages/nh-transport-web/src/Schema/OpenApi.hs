@@ -29,10 +29,11 @@ module Schema.OpenApi (
 import Array qualified
 import Basics
 import Data.Monoid qualified as GhcMonoid
+import Data.OpenApi (OpenApi)
 import Data.OpenApi qualified as OpenApi
 import Data.OpenApi.Lens qualified as OpenApiLens
 import Control.Lens qualified as Lens
-import Data.Aeson qualified as Json
+import Data.Aeson qualified as Aeson
 import Data.HashMap.Strict.InsOrd qualified as InsOrdHashMap
 import Data.HashSet.InsOrd qualified as InsOrdHashSet
 import LinkedList qualified
@@ -103,14 +104,14 @@ toOpenApiSchema schema = case schema of
           |> Array.toLinkedList
     GhcMonoid.mempty
       |> Lens.set OpenApiLens.type_ (Just OpenApi.OpenApiString)
-      |> Lens.set OpenApiLens.enum_ (Just (enumValues |> LinkedList.map (\t -> Json.toJSON t)))
+      |> Lens.set OpenApiLens.enum_ (Just (enumValues |> LinkedList.map (\t -> Aeson.toJSON t)))
   
   SUnion variants -> do
     let variantSchemas = variants
           |> Array.map (\(name, contentsSchema) -> do
                let tagSchema = GhcMonoid.mempty
                      |> Lens.set OpenApiLens.type_ (Just OpenApi.OpenApiString)
-                     |> Lens.set OpenApiLens.enum_ (Just [Json.toJSON name])
+                     |> Lens.set OpenApiLens.enum_ (Just [Aeson.toJSON name])
                let wrappedContents =
                      ( Array.fromLinkedList [("contents", OpenApi.Inline (toOpenApiSchema contentsSchema))]
                      , Array.fromLinkedList ["contents"]
@@ -188,7 +189,7 @@ toOpenApiSpec ::
   Map Text EndpointSchema ->  -- ^ Query schemas (tagged "Queries")
   Map Text EndpointSchema ->  -- ^ OAuth2 schemas (tagged "Authentication")
   Map Text EndpointSchema ->  -- ^ File upload schemas (tagged "Files")
-  OpenApi.OpenApi
+  OpenApi
 toOpenApiSpec apiInfo commandSchemas querySchemas oauth2Schemas fileSchemas =
   toOpenApiSpecWithQueryById apiInfo
     EndpointSchemas
@@ -206,7 +207,7 @@ toOpenApiSpec apiInfo commandSchemas querySchemas oauth2Schemas fileSchemas =
 toOpenApiSpecWithQueryById ::
   ApiInfo ->
   EndpointSchemas ->
-  OpenApi.OpenApi
+  OpenApi
 toOpenApiSpecWithQueryById apiInfo endpointSchemas = do
   let commandSchemas = endpointSchemas.commandSchemas
   let querySchemas = endpointSchemas.querySchemas

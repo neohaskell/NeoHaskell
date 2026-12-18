@@ -28,7 +28,7 @@ import Result (Result (..))
 import Service.Command.Core (NameOf)
 import Service.FileUpload.Core (FileAccessError (..))
 import Subprocess qualified
-import System.Directory qualified as GhcDir
+import System.Directory qualified as GhcDirectory
 import Task (Task)
 import Task qualified
 import Text (Text)
@@ -83,7 +83,7 @@ executeExtraction ctx config = do
     |> Task.mapError fileAccessToIntegrationError
 
   -- Step 4: Write to temp file
-  tempDir <- GhcDir.getTemporaryDirectory
+  tempDir <- GhcDirectory.getTemporaryDirectory
     |> Task.fromIO
   tempId <- Uuid.generate
   let tempIdText = Uuid.toText tempId

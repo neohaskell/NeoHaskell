@@ -5,7 +5,7 @@ import Service.Event (Event (..))
 import Service.Event qualified as Event
 import Service.Event.StreamId qualified as StreamId
 import Service.EventStore (EventStore (..))
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Stream qualified
 import Task qualified
 import Test.Service.EventStore.Core (CartEvent (..), newInsertion)
@@ -69,7 +69,7 @@ initialize newStore streamCount = do
               store.readAllStreamEvents entityName streamId
                 |> Task.mapError toText
                 |> Task.andThen Stream.toArray
-            EventStore.collectStreamEvents streamMessages |> Task.yield
+            EventStoreCore.collectStreamEvents streamMessages |> Task.yield
         )
 
   Task.yield

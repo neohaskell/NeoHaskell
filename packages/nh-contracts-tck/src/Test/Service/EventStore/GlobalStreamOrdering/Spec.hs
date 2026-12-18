@@ -7,7 +7,7 @@ import Service.Event qualified as Event
 import Service.Event.EventMetadata (EventMetadata (..))
 import Service.EventStore (EventStore (..))
 import Service.EventStore qualified as EventStore
-import Service.EventStore.Core qualified as Event
+import Service.EventStore.Core qualified as EventStoreCore
 import Stream qualified
 import Task qualified
 import Test
@@ -50,7 +50,7 @@ spec newStore = do
           context.store.readAllEventsForwardFrom (Event.StreamPosition 0) limit
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-        let allGlobalEvents = Event.collectAllEvents allGlobalMessages
+        let allGlobalEvents = EventStoreCore.collectAllEvents allGlobalMessages
         allGlobalEvents
           |> Array.length
           |> shouldBe (context.streamCount * context.eventsPerStream)
@@ -61,7 +61,7 @@ spec newStore = do
           context.store.readAllEventsForwardFrom (Event.StreamPosition 0) (EventStore.Limit (expectedTotalEvents))
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-            |> Task.map Event.collectAllEvents
+            |> Task.map EventStoreCore.collectAllEvents
         allGlobalEvents |> Task.forEach \event -> do
           event.metadata.globalPosition |> shouldSatisfy (\pos -> pos >= (Event.StreamPosition 0 |> Just))
 
@@ -74,7 +74,7 @@ spec newStore = do
             (EventStore.Limit (expectedTotalEvents |> fromIntegral))
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-        let laterGlobalEvents = Event.collectAllEvents laterGlobalMessages
+        let laterGlobalEvents = EventStoreCore.collectAllEvents laterGlobalMessages
         laterGlobalEvents
           |> Array.length
           |> shouldSatisfy (\count -> count <= expectedTotalEvents - midPoint)
@@ -85,7 +85,7 @@ spec newStore = do
           context.store.readAllEventsForwardFrom (Event.StreamPosition 0) (EventStore.Limit (expectedTotalEvents))
             |> Task.mapError toText
             |> Task.andThen Stream.toArray
-            |> Task.map Event.collectAllEvents
+            |> Task.map EventStoreCore.collectAllEvents
         Task.unless ((Array.length allGlobalEvents) <= 1) do
           let eventPairs =
                 allGlobalEvents

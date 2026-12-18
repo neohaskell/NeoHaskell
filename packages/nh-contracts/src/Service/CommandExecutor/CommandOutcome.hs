@@ -13,7 +13,7 @@ import Service.AccessControl (AccessError)
 import Service.CommandExecutor.ExecutionResult (ExecutionResult (..))
 import Service.Event.EventMetadata (EventMetadata)
 import Service.Event.StreamId (StreamId)
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core qualified as EventStoreCore
 import Text (Text)
 import ToText (toText)
 
@@ -22,7 +22,7 @@ data CommandOutcome
   = Accepted StreamId Int (Array EventMetadata)
   | Rejected (Maybe StreamId) Text
   | Unauthorized AccessError
-  | AppendFailed StreamId Int EventStore.Error
+  | AppendFailed StreamId Int EventStoreCore.Error
   | RetriesExhausted StreamId Int
   deriving (Eq, Show)
 

@@ -18,9 +18,9 @@ import Auth.Error (DiscoveryError (..))
 import Auth.UrlValidation (ValidationError (..))
 import Auth.UrlValidation qualified as UrlValidation
 import Basics
-import Crypto.JOSE qualified as Jose
+import Crypto.JOSE qualified as JOSE
 import Log qualified
-import Http.Client qualified as Http
+import Http.Client qualified as HttpClient
 import Json qualified
 import Maybe (Maybe (..))
 import Maybe qualified
@@ -149,16 +149,16 @@ fetchDiscoveryDocument ::
   Task err (Result DiscoveryError DiscoveryDocument)
 fetchDiscoveryDocument url = do
   result <-
-    Http.request
-      |> Http.withUrl url
-      |> Http.withTimeout 30 -- 30 second timeout
-      |> Http.get @DiscoveryDocument
+    HttpClient.request
+      |> HttpClient.withUrl url
+      |> HttpClient.withTimeout 30 -- 30 second timeout
+      |> HttpClient.get @DiscoveryDocument
       |> Task.map (\response -> Ok response.body)
       |> Task.recover (\httpErr -> do
         let msg = case httpErr of
-                    Http.Error m -> m
-                    Http.InvalidUrl _u -> "Invalid URL"
-                    Http.ResponseTooLarge limitBytes -> [fmt|Response exceeded size limit of #{limitBytes} bytes|]
+                    HttpClient.Error m -> m
+                    HttpClient.InvalidUrl _u -> "Invalid URL"
+                    HttpClient.ResponseTooLarge limitBytes -> [fmt|Response exceeded size limit of #{limitBytes} bytes|]
         Log.warn [fmt|Discovery document fetch failed: #{msg}|]
           |> Task.ignoreError
         Task.yield (Err (DiscoveryFetchFailed msg)))
@@ -174,7 +174,7 @@ fetchDiscoveryDocument url = do
 -- SECURITY: 30 second timeout to prevent indefinite hangs
 fetchJwks ::
   Text ->
-  Task err (Result DiscoveryError (Array Jose.JWK))
+  Task err (Result DiscoveryError (Array JOSE.JWK))
 fetchJwks jwksUri = do
   Log.debug "Fetching JWKS"
     |> Task.ignoreError
@@ -185,16 +185,16 @@ fetchJwks jwksUri = do
     Err validationErr -> Task.yield (Err (mapValidationError validationErr))
     Ok validatedUri -> do
       result <-
-        Http.request
-          |> Http.withUrl validatedUri
-          |> Http.withTimeout 30 -- 30 second timeout
-          |> Http.get @Jose.JWKSet
+        HttpClient.request
+          |> HttpClient.withUrl validatedUri
+          |> HttpClient.withTimeout 30 -- 30 second timeout
+          |> HttpClient.get @JOSE.JWKSet
           |> Task.map (\response -> extractJwkSetKeys response.body |> Array.fromLinkedList |> Ok)
           |> Task.recover (\httpErr -> do
               let msg = case httpErr of
-                            Http.Error m -> m
-                            Http.InvalidUrl _u -> "Invalid URL"
-                            Http.ResponseTooLarge limitBytes -> [fmt|Response exceeded size limit of #{limitBytes} bytes|]
+                            HttpClient.Error m -> m
+                            HttpClient.InvalidUrl _u -> "Invalid URL"
+                            HttpClient.ResponseTooLarge limitBytes -> [fmt|Response exceeded size limit of #{limitBytes} bytes|]
               Task.yield (Err (JwksFetchFailed msg)))
 
       case result of
@@ -206,8 +206,8 @@ fetchJwks jwksUri = do
 
 -- | Extract keys from JWKSet.
 -- JWKSet is a newtype, we need to pattern match to get the list.
-extractJwkSetKeys :: Jose.JWKSet -> [Jose.JWK]
-extractJwkSetKeys (Jose.JWKSet keys) = keys
+extractJwkSetKeys :: JOSE.JWKSet -> [JOSE.JWK]
+extractJwkSetKeys (JOSE.JWKSet keys) = keys
 
 
 -- | Validate URL against domain allowlist.

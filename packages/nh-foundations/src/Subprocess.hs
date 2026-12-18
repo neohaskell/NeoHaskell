@@ -21,20 +21,23 @@ import Array (Array)
 import Array qualified
 import Basics
 import Char (Char)
+import Control.Concurrent.Async (Async)
 import Control.Concurrent.Async qualified as GhcAsync
 import Data.Foldable qualified as GhcFoldable
+import IO (IO)
 import IO qualified
 import GHC.IO.Exception qualified as Exception
+import GHC.IO.Handle (Handle)
 import GHC.IO.Handle qualified as GhcHandle
 import Maybe (Maybe (..))
 import Path (Path)
 import Path qualified
 import Result (Result (..))
-import System.Directory qualified as GhcDir
+import System.Directory qualified as GhcDirectory
 import System.Exit qualified
 import System.Process qualified
 #ifndef mingw32_HOST_OS
-import System.Posix.Signals qualified as Posix
+import System.Posix.Signals qualified as PosixSignals
 #endif
 import System.Timeout qualified as GhcTimeout
 import Task (Task)
@@ -121,7 +124,7 @@ runWithTimeout timeoutSeconds executable arguments directory = do
 
 -- | The pipes that were created for a child, and the child itself.
 type ProcessResources =
-  (Maybe GhcHandle.Handle, Maybe GhcHandle.Handle, Maybe GhcHandle.Handle, System.Process.ProcessHandle)
+  (Maybe Handle, Maybe Handle, Maybe Handle, System.Process.ProcessHandle)
 
 
 -- | Acquire the child with cancellation deferred, run the deadline, and release the child on every exit.
@@ -171,14 +174,14 @@ releaseKeepingCancellation resources =
 -- Cleanup stays owned until it finishes, even if cancellation is repeated or any other
 -- exception is delivered while waiting. The worker remains interruptible; no OS wait is
 -- masked uninterruptibly.
-releaseOwnedProcess :: ProcessResources -> IO.IO (Result Exception.IOError Unit)
+releaseOwnedProcess :: ProcessResources -> IO (Result Exception.IOError Unit)
 releaseOwnedProcess resources =
   GhcAsync.withAsync (Task.runResult (releaseProcess resources)) awaitProcessCleanup
 
 
 -- | Wait for the cleanup worker. The first exception delivered during the wait
 -- continues only after cleanup has finished.
-awaitProcessCleanup :: GhcAsync.Async (Result Exception.IOError Unit) -> IO.IO (Result Exception.IOError Unit)
+awaitProcessCleanup :: Async (Result Exception.IOError Unit) -> IO (Result Exception.IOError Unit)
 awaitProcessCleanup worker =
   IO.finally (GhcAsync.wait worker) (finishProcessCleanup worker)
 
@@ -186,7 +189,7 @@ awaitProcessCleanup worker =
 -- | Finish waiting for cleanup whatever is delivered meanwhile.
 -- 'throwTo' can deliver any exception type to the waiting thread, so the handler
 -- does not classify interruption by type.
-finishProcessCleanup :: GhcAsync.Async (Result Exception.IOError Unit) -> IO.IO Unit
+finishProcessCleanup :: Async (Result Exception.IOError Unit) -> IO Unit
 finishProcessCleanup worker =
   GhcAsync.waitCatch worker
     |> IO.map (\_ -> unit)
@@ -194,7 +197,7 @@ finishProcessCleanup worker =
 
 
 -- | Drain both captured streams strictly before collecting the child exit status.
-collectProcess :: ProcessResources -> IO.IO Completion
+collectProcess :: ProcessResources -> IO Completion
 collectProcess resources = do
   let (_, stdoutHandle, stderrHandle, child) = resources
   (stdoutContent, stderrContent) <- GhcAsync.concurrently
@@ -211,7 +214,7 @@ collectProcess resources = do
 
 
 -- | Finish reading a captured stream in its scoped reader thread.
-readProcessPipe :: Maybe GhcHandle.Handle -> IO.IO [Char]
+readProcessPipe :: Maybe Handle -> IO [Char]
 readProcessPipe handle = case handle of
   Nothing -> pure ""
   Just stream -> GhcHandle.hGetContents' stream
@@ -230,7 +233,7 @@ releaseProcess resources = do
 
 
 -- | Close a created pipe; inherited streams are represented by Nothing.
-closeProcessPipe :: Maybe GhcHandle.Handle -> IO.IO Unit
+closeProcessPipe :: Maybe Handle -> IO Unit
 closeProcessPipe handle = GhcFoldable.for_ handle GhcHandle.hClose
 
 
@@ -255,7 +258,7 @@ stopProcess child = do
 
 
 -- | Recheck child completion if a termination signal races with exit.
-signalOwnedProcess :: System.Process.ProcessHandle -> IO.IO Unit -> Task Exception.IOError Unit
+signalOwnedProcess :: System.Process.ProcessHandle -> IO Unit -> Task Exception.IOError Unit
 signalOwnedProcess child signal =
   signal
     |> Task.fromFailableIO @Exception.IOError
@@ -272,13 +275,13 @@ handleProcessSignalError child failure = do
 
 
 -- | Force only the owned direct child using the platform termination API.
-forceProcess :: System.Process.ProcessHandle -> IO.IO Unit
+forceProcess :: System.Process.ProcessHandle -> IO Unit
 forceProcess child = do
 #ifdef mingw32_HOST_OS
   System.Process.terminateProcess child
 #else
   pid <- System.Process.getPid child
-  GhcFoldable.for_ pid (Posix.signalProcess Posix.sigKILL)
+  GhcFoldable.for_ pid (PosixSignals.signalProcess PosixSignals.sigKILL)
 #endif
 
 
@@ -296,7 +299,7 @@ which :: Text -> Task Error (Maybe Text)
 which toolName = do
   let name = Text.toLinkedList toolName
   result <-
-    GhcDir.findExecutable name
+    GhcDirectory.findExecutable name
       |> Task.fromFailableIO @Exception.IOError
       |> Task.mapError (\err -> ProcessError [fmt|#{err}|])
   case result of

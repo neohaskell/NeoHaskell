@@ -21,7 +21,8 @@ import Service.EntityFetcher.Core (EntityFetcher (..), EntityFetchResult (..), F
 import Service.Event qualified as Event
 import Service.Event.EventMetadata qualified as EventMetadata
 import Service.Event.StreamId qualified as StreamId
-import Service.EventStore.Core qualified as EventStore
+import Service.EventStore.Core (EventStore)
+import Service.EventStore.Core qualified as EventStoreCore
 import Task qualified
 import Test
 import Test.Service.Command.Core (
@@ -32,6 +33,7 @@ import Test.Service.Command.Core (
  )
 import Test.Service.EventStore.Core (CartEvent (..))
 import Test.Service.EventStore.Regression qualified as Regression
+import Test.Service.CommandHandler.Execute.Context (Context)
 import Test.Service.CommandHandler.Execute.Context qualified as Context
 import Text qualified
 import Uuid qualified
@@ -93,7 +95,7 @@ command ''CommandExecutorConcurrency
 
 spec ::
   Text ->
-  Task Text (EventStore.EventStore CartEvent, EntityFetcher CartEntity CartEvent) ->
+  Task Text (EventStore CartEvent, EntityFetcher CartEntity CartEvent) ->
   Spec Unit
 spec backend newCartStoreAndFetcher = do
   describe "CommandHandler Execute Specification Tests" do
@@ -111,7 +113,7 @@ spec backend newCartStoreAndFetcher = do
 
 
 basicExecutionSpecs ::
-  Task Text (EventStore.EventStore CartEvent, EntityFetcher CartEntity CartEvent) ->
+  Task Text (EventStore CartEvent, EntityFetcher CartEntity CartEvent) ->
   Spec Unit
 basicExecutionSpecs newCartStoreAndFetcher = do
   before (Context.initialize newCartStoreAndFetcher) do
@@ -278,7 +280,7 @@ basicExecutionSpecs newCartStoreAndFetcher = do
 
 retryLogicSpecs ::
   Text ->
-  Task Text (EventStore.EventStore CartEvent, EntityFetcher CartEntity CartEvent) ->
+  Task Text (EventStore CartEvent, EntityFetcher CartEntity CartEvent) ->
   Spec Unit
 retryLogicSpecs backend newCartStoreAndFetcher = do
   before (Context.initialize newCartStoreAndFetcher) do
@@ -295,7 +297,7 @@ retryLogicSpecs backend newCartStoreAndFetcher = do
               else Regression.requireInsertionType Event.StreamCreation context.cartStore
       result <- guardedStore.insert payload |> Task.asResult
       let observedExactFailure = case result of
-            Err (EventStore.InsertionError (Event.InsertionFailed message)) ->
+            Err (EventStoreCore.InsertionError (Event.InsertionFailed message)) ->
               message == "Expected insertion type StreamCreation, got AnyStreamState"
             _ -> False
       Regression.assertBehavior "insertion-guard" observedExactFailure
@@ -374,7 +376,7 @@ retryLogicSpecs backend newCartStoreAndFetcher = do
                     then payload {Event.insertionType = Event.InsertAfter (Event.StreamPosition 0)}
                     else payload
             recordingStore.insert submittedPayload
-      let controlledStore = conflictingStore {EventStore.insert = mutateSecondInsertion}
+      let controlledStore = conflictingStore {EventStoreCore.insert = mutateSecondInsertion}
       (fetchRecording, readFetches) <- Regression.recordFetches scriptedFetcher
       (recordingFetcher, readRevisions) <- Regression.recordFetchedRevisions fetchRecording
       let command = AddItemToCartAfterItemCount
@@ -445,7 +447,7 @@ retryLogicSpecs backend newCartStoreAndFetcher = do
               if attemptNumber < 2
                 then barrierStore.insert payload
                 else recordingStore.insert payload
-        let controlledStore = context.cartStore {EventStore.insert = insert}
+        let controlledStore = context.cartStore {EventStoreCore.insert = insert}
         let run command =
               CommandExecutor.execute
                 (executionDependencies context controlledStore recordingFetcher)
@@ -503,7 +505,7 @@ retryLogicSpecs backend newCartStoreAndFetcher = do
               if attemptNumber < 2
                 then barrierStore.insert payload
                 else recordingStore.insert payload
-        let controlledStore = context.cartStore {EventStore.insert = insert}
+        let controlledStore = context.cartStore {EventStoreCore.insert = insert}
         let run command =
               CommandExecutor.execute
                 (executionDependencies context controlledStore context.cartFetcher)
@@ -551,7 +553,7 @@ retryLogicSpecs backend newCartStoreAndFetcher = do
               if attemptNumber < 2
                 then barrierStore.insert payload
                 else recordingStore.insert payload
-        let controlledStore = context.cartStore {EventStore.insert = insert}
+        let controlledStore = context.cartStore {EventStoreCore.insert = insert}
         let run command =
               CommandExecutor.execute
                 (executionDependencies context controlledStore context.cartFetcher)
@@ -734,7 +736,7 @@ retryLogicSpecs backend newCartStoreAndFetcher = do
           |> Task.asResult
 
       case result of
-        Err (EventStore.InsertionError _) -> do
+        Err (EventStoreCore.InsertionError _) -> do
           -- Expected: Insertion error (stream already exists)
           pure unit
         Err _ -> fail "Unexpected error"
@@ -748,7 +750,7 @@ retryLogicSpecs backend newCartStoreAndFetcher = do
 
 
 concurrencySpecs ::
-  Task Text (EventStore.EventStore CartEvent, EntityFetcher CartEntity CartEvent) ->
+  Task Text (EventStore CartEvent, EntityFetcher CartEntity CartEvent) ->
   Spec Unit
 concurrencySpecs newCartStoreAndFetcher = do
   before (Context.initialize newCartStoreAndFetcher) do
@@ -916,7 +918,7 @@ concurrencySpecs newCartStoreAndFetcher = do
 
 
 errorScenarioSpecs ::
-  Task Text (EventStore.EventStore CartEvent, EntityFetcher CartEntity CartEvent) ->
+  Task Text (EventStore CartEvent, EntityFetcher CartEntity CartEvent) ->
   Spec Unit
 errorScenarioSpecs newCartStoreAndFetcher = do
   before (Context.initialize newCartStoreAndFetcher) do
@@ -1029,8 +1031,8 @@ errorScenarioSpecs newCartStoreAndFetcher = do
 
 
 executionDependencies ::
-  Context.Context ->
-  EventStore.EventStore CartEvent ->
+  Context ->
+  EventStore CartEvent ->
   EntityFetcher CartEntity CartEvent ->
   CommandExecutor.ExecutionDependencies CartEntity CartEvent
 executionDependencies context eventStore entityFetcher =

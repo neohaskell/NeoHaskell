@@ -3,10 +3,12 @@
 -- The worker queue test runner calls 'spec' to exercise these transitions.
 module WorkerQueueControlSpec (spec) where
 
+import AsyncTask (AsyncTask)
 import AsyncTask qualified
 import Channel qualified
 import ConcurrentMap qualified
 import Core
+import Service.Integration.Dispatcher.WorkerQueueControl (WorkerQueueControl)
 import Service.Integration.Dispatcher.WorkerQueueControl qualified as WorkerQueueControl
 import Task qualified
 import Test
@@ -14,7 +16,7 @@ import Test
 
 data TestWorker = TestWorker
   { workerId :: Int,
-    queue :: WorkerQueueControl.WorkerQueueControl
+    queue :: WorkerQueueControl
   }
 
 
@@ -80,7 +82,7 @@ spec =
       stoppedAdmission |> shouldBe Nothing
 
 
-waitForWriterBarrier :: AsyncTask.AsyncTask Text Unit -> Int -> Task Text Unit
+waitForWriterBarrier :: AsyncTask Text Unit -> Int -> Task Text Unit
 waitForWriterBarrier stopper attempts = do
   waiting <- AsyncTask.isWaitingForStateChange stopper
   Task.unless waiting do

@@ -6,11 +6,13 @@ module Service.EventStore.Postgres.Notifications (
 ) where
 
 import Array qualified
+import AsyncTask (AsyncTask)
 import AsyncTask qualified
 import Bytes qualified
 import Foundation.Prelude hiding (Var)
-import Data.ByteString qualified
-import Hasql.Connection qualified as Hasql
+import Data.ByteString (ByteString)
+import Hasql.Connection (Connection)
+import Hasql.Connection qualified as HasqlConnection
 import Hasql.Notifications qualified as HasqlNotifications
 import Json qualified
 import Log qualified
@@ -26,12 +28,12 @@ import Var qualified
 
 
 connectTo ::
-  Task Text (Hasql.Connection, Hasql.Connection) ->
+  Task Text (Connection, Connection) ->
   SubscriptionStore ->
   Task Text (Task Text Unit)
 connectTo acquireConnections store = do
   shutdownRef <- (Var.new False :: Task Text (Var Bool))
-  currentConnectionsRef <- (Var.new (Maybe.Nothing :: Maybe (Hasql.Connection, Hasql.Connection)) :: Task Text (Var (Maybe (Hasql.Connection, Hasql.Connection))))
+  currentConnectionsRef <- (Var.new (Maybe.Nothing :: Maybe (Connection, Connection)) :: Task Text (Var (Maybe (Connection, Connection))))
   -- ADR-0061: this transient cursor tracks the durable database cursor across reconnects.
   lastProcessedRef <- (Var.new (0 :: Int64) :: Task Text (Var Int64))
   initialisedRef <- (Var.new False :: Task Text (Var Bool))
@@ -46,10 +48,10 @@ connectTo acquireConnections store = do
 
 -- | Keep one listener alive until shutdown, reconnecting after failed attempts.
 listenerWithReconnect
-  :: Task Text (Hasql.Connection, Hasql.Connection)
+  :: Task Text (Connection, Connection)
   -> SubscriptionStore
   -> Var Bool
-  -> Var (Maybe (Hasql.Connection, Hasql.Connection))
+  -> Var (Maybe (Connection, Connection))
   -> Var Int64
   -> Var Bool
   -> Var Bool
@@ -66,9 +68,9 @@ listenerWithReconnect acquireConnections store shutdownRef currentConnectionsRef
 
 -- | Publish readiness only after LISTEN and catch-up are both established.
 runListenerAttempt
-  :: Task Text (Hasql.Connection, Hasql.Connection)
+  :: Task Text (Connection, Connection)
   -> SubscriptionStore
-  -> Var (Maybe (Hasql.Connection, Hasql.Connection))
+  -> Var (Maybe (Connection, Connection))
   -> Var Int64
   -> Var Bool
   -> Var Bool
@@ -92,22 +94,22 @@ runListenerAttempt acquireConnections store currentConnectionsRef lastProcessedR
 
 
 releaseListenerConnections
-  :: Var (Maybe (Hasql.Connection, Hasql.Connection))
-  -> Hasql.Connection
-  -> Hasql.Connection
+  :: Var (Maybe (Connection, Connection))
+  -> Connection
+  -> Connection
   -> Task Text Unit
 releaseListenerConnections currentConnectionsRef listenConnection queryConnection = do
   currentConnectionsRef |> Var.set Maybe.Nothing
-  Hasql.release listenConnection |> Task.fromIO
-  Hasql.release queryConnection |> Task.fromIO
+  HasqlConnection.release listenConnection |> Task.fromIO
+  HasqlConnection.release queryConnection |> Task.fromIO
 
 
 -- | Release failed connections before applying the bounded reconnect delay.
 reconnectListener
-  :: Task Text (Hasql.Connection, Hasql.Connection)
+  :: Task Text (Connection, Connection)
   -> SubscriptionStore
   -> Var Bool
-  -> Var (Maybe (Hasql.Connection, Hasql.Connection))
+  -> Var (Maybe (Connection, Connection))
   -> Var Int64
   -> Var Bool
   -> Var Bool
@@ -134,8 +136,8 @@ logListenerRestart backoffMs result =
 
 cleanupListener
   :: Var Bool
-  -> Var (Maybe (Hasql.Connection, Hasql.Connection))
-  -> AsyncTask.AsyncTask Text Unit
+  -> Var (Maybe (Connection, Connection))
+  -> AsyncTask Text Unit
   -> Task Text Unit
 cleanupListener shutdownRef currentConnectionsRef asyncTask = do
   shutdownRef |> Var.set True
@@ -169,7 +171,7 @@ requireListenerReady cleanup listenerReady =
 
 
 subscribeToStream ::
-  Hasql.Connection ->
+  Connection ->
   StreamId ->
   Task Text Unit
 subscribeToStream connection streamId = do
@@ -180,11 +182,11 @@ subscribeToStream connection streamId = do
 
 
 handler ::
-  Hasql.Connection ->
+  Connection ->
   SubscriptionStore ->
   Var Int64 ->
-  Data.ByteString.ByteString ->
-  Data.ByteString.ByteString ->
+  ByteString ->
+  ByteString ->
   IO ()
 handler queryConnection store lastProcessedRef _channelName payloadLegacyBytes = do
   result <- processNotification queryConnection store lastProcessedRef payloadLegacyBytes |> Task.runResult
@@ -196,10 +198,10 @@ handler queryConnection store lastProcessedRef _channelName payloadLegacyBytes =
 
 
 processNotification ::
-  Hasql.Connection ->
+  Connection ->
   SubscriptionStore ->
   Var Int64 ->
-  Data.ByteString.ByteString ->
+  ByteString ->
   Task Text Unit
 processNotification queryConnection store lastProcessedRef payloadLegacyBytes = do
   Log.withScope [("component", "Notifications")] do
@@ -214,7 +216,7 @@ processNotification queryConnection store lastProcessedRef payloadLegacyBytes = 
 
 
 decodeNotification ::
-  Data.ByteString.ByteString ->
+  ByteString ->
   Task Text Sessions.EventNotificationPayload
 decodeNotification payloadLegacyBytes = do
   let result =
@@ -227,7 +229,7 @@ decodeNotification payloadLegacyBytes = do
 
 
 fetchFullEvent ::
-  Hasql.Connection ->
+  Connection ->
   Int64 ->
   Task Text (Event Json.Value)
 fetchFullEvent queryConnection globalPosition = do
@@ -254,7 +256,7 @@ nextBackoff backoffMs =
 -- reconnect), replay the gap via 'catchUpFromCursor'. The first-connect branch
 -- is what stops the listener from replaying the entire history on startup.
 initialiseOrCatchUp ::
-  Hasql.Connection ->
+  Connection ->
   SubscriptionStore ->
   Var Int64 ->
   Var Bool ->
@@ -297,7 +299,7 @@ catchUpBatchSize = 1000
 -- monotonic in @globalPosition@, so at-least-once/idempotency are preserved and
 -- ordering is unchanged.
 catchUpFromCursor ::
-  Hasql.Connection ->
+  Connection ->
   SubscriptionStore ->
   Var Int64 ->
   Task Text Unit

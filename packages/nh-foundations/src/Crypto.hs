@@ -57,10 +57,11 @@ import Bytes (Bytes)
 import Bytes qualified
 
 import Crypto.Hash qualified as Hash
+import Crypto.MAC.HMAC (HMAC)
 import Crypto.MAC.HMAC qualified as HMAC
-import Data.ByteArray qualified as BA
+import Data.ByteArray qualified as ByteArray
 import Data.ByteArray.Encoding qualified as Encoding
-import Data.ByteString qualified as BS
+import Data.ByteString (ByteString)
 
 import Result (Result (..))
 import Task (Task)
@@ -73,7 +74,7 @@ import Text qualified
 --
 -- Must be at least 32 bytes for HMAC-SHA256 security.
 -- Show instance is redacted to prevent key leakage.
-newtype HmacKey = HmacKey BS.ByteString
+newtype HmacKey = HmacKey ByteString
   deriving (Eq)
 
 
@@ -153,7 +154,7 @@ verifyWith key signature message = do
   let expected = signWith key message
   let expectedBytes = Text.toBytes expected |> Bytes.unwrap
   let providedBytes = Text.toBytes (Text.toLower signature) |> Bytes.unwrap
-  BA.constEq providedBytes expectedBytes
+  ByteArray.constEq providedBytes expectedBytes
 
 
 -- | Raw SHA-256 digest (32 bytes) of the given bytes.
@@ -169,7 +170,7 @@ verifyWith key signature message = do
 sha256 :: Bytes -> Bytes
 sha256 message = do
   let digest = Hash.hash (Bytes.unwrap message) :: Hash.Digest Hash.SHA256
-  Bytes.fromLegacy (BA.convert digest :: BS.ByteString)
+  Bytes.fromLegacy (ByteArray.convert digest :: ByteString)
 
 
 -- | Raw HMAC-SHA256 (32 bytes) of a message under an arbitrary key.
@@ -187,8 +188,8 @@ sha256 message = do
 -- @
 hmacSha256 :: Bytes -> Bytes -> Bytes
 hmacSha256 key message = do
-  let mac = HMAC.hmac (Bytes.unwrap key) (Bytes.unwrap message) :: HMAC.HMAC Hash.SHA256
-  Bytes.fromLegacy (BA.convert mac :: BS.ByteString)
+  let mac = HMAC.hmac (Bytes.unwrap key) (Bytes.unwrap message) :: HMAC Hash.SHA256
+  Bytes.fromLegacy (ByteArray.convert mac :: ByteString)
 
 
 -- | Lowercase hexadecimal text of the given bytes (two characters per byte).
@@ -200,6 +201,6 @@ hmacSha256 key message = do
 -- "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 toHex :: Bytes -> Text
 toHex bytes = do
-  let encoded = Encoding.convertToBase Encoding.Base16 (Bytes.unwrap bytes) :: BS.ByteString
+  let encoded = Encoding.convertToBase Encoding.Base16 (Bytes.unwrap bytes) :: ByteString
   Bytes.fromLegacy encoded
     |> Text.fromBytes

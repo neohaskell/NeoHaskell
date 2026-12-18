@@ -23,8 +23,9 @@ import Integration qualified
 import Integration.Audio.Transcribe (Config (..), Request (..), TranscriptionResult (..))
 import Integration.OpenRouter.Internal ()
 import Integration.OpenRouter.Message qualified as Message
-import Integration.OpenRouter.Request qualified as OpenRouter
-import Integration.OpenRouter.Response qualified as OpenRouter
+import Integration.OpenRouter.Request qualified as OpenRouterRequest
+import Integration.OpenRouter.Response (Response)
+import Integration.OpenRouter.Response qualified as OpenRouterResponse
 import Json qualified
 import Maybe (Maybe (..))
 import Service.Command.Core (NameOf)
@@ -95,11 +96,11 @@ executeTranscription ctx config = do
         config.mimeType
 
   -- Step 6: Create OpenRouter request
-  let openRouterRequest = OpenRouter.Request
+  let openRouterRequest = OpenRouterRequest.Request
         { messages = [Message.system sysPrompt, userMsg]
         , model = config.model
-        , config = OpenRouter.defaultConfig
-            { OpenRouter.timeoutSeconds = config.config.timeoutSeconds
+        , config = OpenRouterRequest.defaultConfig
+            { OpenRouterRequest.timeoutSeconds = config.config.timeoutSeconds
             }
         , onSuccess = \response ->
             case extractResponseText response of
@@ -127,7 +128,7 @@ executeTranscription ctx config = do
 -- responses by extracting text parts from the content array.
 --
 -- NOT exported. Internal helper for executeTranscription.
-extractResponseText :: OpenRouter.Response -> Maybe Text
+extractResponseText :: Response -> Maybe Text
 extractResponseText response = do
   let choices = response.choices
   case choices |> Array.first of

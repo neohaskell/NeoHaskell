@@ -29,7 +29,7 @@ import Maybe (Maybe (..))
 import Result (Result (..))
 import Set (Set)
 import Set qualified
-import System.Environment qualified as GhcEnv
+import System.Environment qualified as GhcEnvironment
 import Task (Task)
 import Task qualified
 import Text (Text)
@@ -56,7 +56,7 @@ data FakeNameRegistry
 parseSelection :: Task Text Selection
 parseSelection = do
   argv <-
-    GhcEnv.getArgs
+    GhcEnvironment.getArgs
       |> Task.fromIO
   let args = argv |> GhcList.map Text.fromLinkedList
   parseSelectionFromArgs args

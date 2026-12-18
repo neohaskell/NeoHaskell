@@ -14,14 +14,16 @@ import Basics
 import Data.Functor.Contravariant ((>$<))
 import Data.Semigroup ((<>))
 import Data.Tuple (fst, snd)
+import Data.UUID (UUID)
 import Data.UUID qualified as UUID
 import Default (Default)
 import Default qualified
-import Erasable.Internal qualified as Erasable
+import Erasable.Internal qualified as ErasableInternal
 import Hasql.Decoders qualified as Decoders
 import Hasql.Encoders qualified as Encoders
 import Hasql.Pool (Pool)
 import Hasql.Pool qualified as HasqlPool
+import Hasql.Session (Session)
 import Hasql.Session qualified as Session
 import Hasql.Statement (Statement (..))
 import Json qualified
@@ -148,7 +150,7 @@ acquirePool cfg = do
 -- | Run a Hasql session on the pool.
 runPool
   :: Pool
-  -> Session.Session a
+  -> Session a
   -> Task QueryObjectStoreError a
 runPool pool session = do
   ioResult <- HasqlPool.use pool session |> Task.fromIO
@@ -158,7 +160,7 @@ runPool pool session = do
 
 
 -- | Trivial connectivity check.
-pingSession :: Session.Session ()
+pingSession :: Session ()
 pingSession = Session.sql "SELECT 1"
 
 
@@ -188,7 +190,7 @@ initializeTable pool = do
 --
 -- Test suites that need a clean table per run should TRUNCATE or DROP/recreate
 -- via their own setup hooks — production code must never do a DROP.
-createTableSession :: Session.Session ()
+createTableSession :: Session ()
 createTableSession =
   Session.sql
     [fmt|
@@ -233,7 +235,7 @@ getImpl pool queryName uuid = do
       case result of
         Nothing -> Task.yield Nothing
         Just jsonVal -> do
-          case Erasable.validateStorageContext [fmt|query:#{queryName}:#{UUID.toText rawUuid}|] jsonVal of
+          case ErasableInternal.validateStorageContext [fmt|query:#{queryName}:#{UUID.toText rawUuid}|] jsonVal of
             Err err -> Task.throw (SerializationError err)
             Ok _ -> pass
           case Json.decode jsonVal of
@@ -282,7 +284,7 @@ atomicUpdateAttempt
      (Json.FromJSON query, Json.ToJSON query)
   => Pool
   -> Text
-  -> UUID.UUID
+  -> UUID
   -> (Maybe query -> Maybe query)
   -> Int
   -> Task Error Unit
@@ -295,7 +297,7 @@ atomicUpdateAttempt pool queryName rawUuid updateFn retriesLeft =
       maybeExisting <- case maybeJson of
         Nothing -> Task.yield Nothing
         Just jsonVal -> do
-          case Erasable.validateStorageContext [fmt|query:#{queryName}:#{UUID.toText rawUuid}|] jsonVal of
+          case ErasableInternal.validateStorageContext [fmt|query:#{queryName}:#{UUID.toText rawUuid}|] jsonVal of
             Err err -> Task.throw (SerializationError err)
             Ok _ -> pass
           case Json.decode jsonVal of
@@ -328,9 +330,9 @@ atomicUpdateAttempt pool queryName rawUuid updateFn retriesLeft =
             |> Task.andThen afterWrite
 
 
-resealForStorage :: Pool -> Text -> UUID.UUID -> Json.Value -> Task QueryObjectStoreError Json.Value
+resealForStorage :: Pool -> Text -> UUID -> Json.Value -> Task QueryObjectStoreError Json.Value
 resealForStorage pool queryName rawUuid value =
-  Erasable.resealWith
+  ErasableInternal.resealWith
     (\reference -> do
       state <- runPool pool (ErasableKeys.readKey reference) |> Task.mapError (show .> toText)
       case state of
@@ -361,7 +363,7 @@ getAllImpl pool queryName = do
                 case acc of
                   Err e -> Err e
                   Ok arr ->
-                    case Erasable.validateStorageContext [fmt|query:#{queryName}:#{UUID.toText rawUuid}|] jsonVal of
+                    case ErasableInternal.validateStorageContext [fmt|query:#{queryName}:#{UUID.toText rawUuid}|] jsonVal of
                       Err err -> Err (SerializationError err)
                       Ok _ -> case Json.decode jsonVal of
                         Err err -> Err (SerializationError err)
@@ -373,7 +375,7 @@ getAllImpl pool queryName = do
 
 
 -- | SELECT state_json ... WHERE query_name = ? AND instance_uuid = ?
-selectJsonSession :: Text -> UUID.UUID -> Session.Session (Maybe Json.Value)
+selectJsonSession :: Text -> UUID -> Session (Maybe Json.Value)
 selectJsonSession queryName rawUuid = do
   let sql = "SELECT state_json FROM query_object_store WHERE query_name = $1 AND instance_uuid = $2 LIMIT 1"
   let encoder =
@@ -388,7 +390,7 @@ selectJsonSession queryName rawUuid = do
 -- the value the caller read. Returns @Just _@ when a row was deleted and
 -- @Nothing@ when the guard matched nothing (a concurrent writer changed the row
 -- first, so 'atomicUpdateImpl' re-reads and retries).
-casDeleteSession :: Text -> UUID.UUID -> Json.Value -> Session.Session (Maybe Int64)
+casDeleteSession :: Text -> UUID -> Json.Value -> Session (Maybe Int64)
 casDeleteSession queryName rawUuid expectedJson = do
   let sql =
         "DELETE FROM query_object_store \
@@ -413,7 +415,7 @@ casDeleteSession queryName rawUuid expectedJson = do
 -- hash/position (see 'writeCheckpointSession'). The trait API carries no
 -- position, so per-instance writes never do CAS-on-position — lost-write safety
 -- for these rows comes from the @state_json@ compare-and-set in 'casUpdateSession'.
-insertIfAbsentSession :: Text -> UUID.UUID -> Json.Value -> Session.Session (Maybe Int64)
+insertIfAbsentSession :: Text -> UUID -> Json.Value -> Session (Maybe Int64)
 insertIfAbsentSession queryName rawUuid jsonVal = do
   let sql =
         "INSERT INTO query_object_store \
@@ -435,7 +437,7 @@ insertIfAbsentSession queryName rawUuid jsonVal = do
 -- when the guard matched nothing (lost the race to a concurrent writer → the
 -- caller re-reads and retries). This is the trait rows' lost-write guard, the
 -- state-based analogue of the checkpoint writer's CAS-on-position (hazard H2).
-casUpdateSession :: Text -> UUID.UUID -> Json.Value -> Json.Value -> Session.Session (Maybe Int64)
+casUpdateSession :: Text -> UUID -> Json.Value -> Json.Value -> Session (Maybe Int64)
 casUpdateSession queryName rawUuid expectedJson newJson = do
   let sql =
         "UPDATE query_object_store \
@@ -458,7 +460,7 @@ casUpdateSession queryName rawUuid expectedJson newJson = do
 -- 'writeCheckpointSession'): trait rows and the checkpoint marker now share one
 -- query_name (#734 / ADR-0071), so the marker's placeholder @'{}'@ state must
 -- not leak into getAll — it is not a query instance.
-selectAllSession :: Text -> Session.Session (Array (UUID.UUID, Json.Value))
+selectAllSession :: Text -> Session (Array (UUID, Json.Value))
 selectAllSession queryName = do
   let sql =
         "SELECT instance_uuid, state_json FROM query_object_store \
@@ -527,7 +529,7 @@ writeCheckpointImpl pool queryName queryHash position =
 --
 -- Only advances the stored position when the incoming position is strictly
 -- greater, preventing lost-write regression (ADR-0059 hazard H2).
-writeCheckpointSession :: Text -> Text -> Int64 -> Session.Session ()
+writeCheckpointSession :: Text -> Text -> Int64 -> Session ()
 writeCheckpointSession queryName queryHash position = do
   let sql =
         "INSERT INTO query_object_store \
