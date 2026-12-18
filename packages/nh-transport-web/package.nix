@@ -2,6 +2,7 @@
   aeson,
   base,
   bytestring,
+  hspec,
   http-types,
   insert-ordered-containers,
   iproute,
@@ -11,6 +12,7 @@
   nh-contracts,
   nh-file-upload-web,
   nh-foundations,
+  nh-http,
   nh-runtime,
   nh-schema,
   nh-th,
@@ -40,5 +42,14 @@
     wai
     warp
     yaml
+  ];
+  doCheck = false;
+  testHaskellDepends = [
+    base
+    hspec
+    network
+    nh-contracts
+    nh-foundations
+    nh-http
   ];
 }

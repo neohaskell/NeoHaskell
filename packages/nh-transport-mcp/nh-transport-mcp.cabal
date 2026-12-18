@@ -67,3 +67,17 @@ library
     nh-schema,
     nh-th,
     text
+
+test-suite nh-transport-mcp-test
+  import: common_cfg
+  type: exitcode-stdio-1.0
+  default-language: GHC2021
+  hs-source-dirs: test
+  main-is: Main.hs
+  build-depends:
+    base,
+    hspec,
+    nh-contracts,
+    nh-foundations,
+    nh-transport-mcp,
+    process

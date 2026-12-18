@@ -1,5 +1,6 @@
 {
   base,
+  hspec,
   nh-contracts,
   nh-foundations,
 }:
@@ -9,4 +10,6 @@
     nh-contracts
     nh-foundations
   ];
+  testHaskellDepends = [ base hspec nh-foundations ];
+  doCheck = false;
 }

@@ -3,12 +3,15 @@
   bytestring,
   case-insensitive,
   crypton-connection,
+  hspec,
   http-client,
   http-client-tls,
   http-conduit,
   http-types,
   nh-foundations,
   tls,
+  wai,
+  warp,
 }:
 {
   libraryHaskellDepends = [
@@ -23,4 +26,6 @@
     nh-foundations
     tls
   ];
+  testHaskellDepends = [ base hspec http-types nh-foundations wai warp ];
+  doCheck = false;
 }

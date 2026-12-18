@@ -127,3 +127,15 @@ library
     network-uri,
     nh-foundations,
     nh-schema
+
+test-suite nh-contracts-test
+  import: common_cfg
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: Main.hs
+  default-language: GHC2021
+  build-depends:
+    base,
+    hspec,
+    nh-contracts,
+    nh-foundations

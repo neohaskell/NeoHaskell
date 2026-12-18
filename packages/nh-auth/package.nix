@@ -5,6 +5,7 @@
   bytestring,
   containers,
   crypton,
+  hspec,
   http-types,
   iproute,
   jose,
@@ -41,4 +42,6 @@
     time
     wai
   ];
+  testHaskellDepends = [ base hspec nh-foundations ];
+  doCheck = false;
 }

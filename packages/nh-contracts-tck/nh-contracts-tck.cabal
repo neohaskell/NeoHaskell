@@ -128,3 +128,15 @@ library
     should-not-typecheck,
     text,
     time
+
+test-suite nh-contracts-tck-test
+  import: common_cfg
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: Main.hs
+  default-language: GHC2021
+  build-depends:
+    base,
+    hspec,
+    nh-contracts-tck,
+    nh-foundations

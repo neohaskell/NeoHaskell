@@ -1,8 +1,7 @@
-module Service.Infra.Postgres.ConnectionConfigSpec (spec) where
+module ConnectionConfigSpec (spec) where
 
--- | Pure unit spec for the ADR-0062 shared Postgres connection-settings
--- builders. Runs unconditionally (no Postgres). Registered manually in
--- core/test-service/Main.hs (the suite does not auto-discover).
+-- | Pure unit spec for the ADR-0062 shared Postgres connection settings.
+-- These tests exercise the configuration builder without opening a connection.
 --
 -- The hasql Setting / Config values are opaque (no Eq/Show), so the
 -- contract is asserted against the INSPECTABLE 'ResolvedParams' that the
@@ -11,7 +10,7 @@ module Service.Infra.Postgres.ConnectionConfigSpec (spec) where
 -- dropped keepalive or a mis-mapped field fails the test. Port validation
 -- (1..65535) is asserted on both boundaries and out-of-range inputs.
 
-import Core
+import Foundation.Prelude
 import LinkedList qualified
 import Result qualified
 import Service.Infra.Postgres.ConnectionConfig (ConnectionParams (..), ResolvedParams (..), SslMode (..))

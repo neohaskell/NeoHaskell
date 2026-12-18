@@ -48,14 +48,17 @@ pkgs.haskellPackages.extend (
     nh-auth = package "nh-auth" ../packages/nh-auth [
       "nh-auth.cabal"
       "src"
+      "test"
     ];
     nh-contracts = package "nh-contracts" ../packages/nh-contracts [
       "nh-contracts.cabal"
       "src"
+      "test"
     ];
     nh-contracts-tck = package "nh-contracts-tck" ../packages/nh-contracts-tck [
       "nh-contracts-tck.cabal"
       "src"
+      "test"
     ];
     nh-event-store-postgres = package "nh-event-store-postgres" ../packages/nh-event-store-postgres [
       "nh-event-store-postgres.cabal"
@@ -65,6 +68,7 @@ pkgs.haskellPackages.extend (
     nh-file-upload = package "nh-file-upload" ../packages/nh-file-upload [
       "nh-file-upload.cabal"
       "src"
+      "test"
     ];
     nh-file-upload-postgres = package "nh-file-upload-postgres" ../packages/nh-file-upload-postgres [
       "nh-file-upload-postgres.cabal"
@@ -79,18 +83,22 @@ pkgs.haskellPackages.extend (
     nh-file-upload-tck = package "nh-file-upload-tck" ../packages/nh-file-upload-tck [
       "nh-file-upload-tck.cabal"
       "src"
+      "test"
     ];
     nh-file-upload-web = package "nh-file-upload-web" ../packages/nh-file-upload-web [
       "nh-file-upload-web.cabal"
       "src"
+      "test"
     ];
     nh-foundations = package "nh-foundations" ../packages/nh-foundations [
       "nh-foundations.cabal"
       "src"
+      "test"
     ];
     nh-http = package "nh-http" ../packages/nh-http [
       "nh-http.cabal"
       "src"
+      "test"
     ];
     nh-integration-pdf = package "nh-integration-pdf" ../packages/nh-integration-pdf [
       "Integration"
@@ -107,10 +115,12 @@ pkgs.haskellPackages.extend (
     nh-launcher = package "nh-launcher" ../packages/nh-launcher [
       "nh-launcher.cabal"
       "src"
+      "test"
     ];
     nh-postgres = package "nh-postgres" ../packages/nh-postgres [
       "nh-postgres.cabal"
       "src"
+      "test"
     ];
     nh-query-store-postgres = package "nh-query-store-postgres" ../packages/nh-query-store-postgres [
       "nh-query-store-postgres.cabal"
@@ -129,6 +139,7 @@ pkgs.haskellPackages.extend (
     nh-schema = package "nh-schema" ../packages/nh-schema [
       "nh-schema.cabal"
       "src"
+      "test"
     ];
     nh-th = package "nh-th" ../packages/nh-th [
       "nh-th.cabal"
@@ -142,14 +153,17 @@ pkgs.haskellPackages.extend (
     nh-transport-cli = package "nh-transport-cli" ../packages/nh-transport-cli [
       "nh-transport-cli.cabal"
       "src"
+      "test"
     ];
     nh-transport-mcp = package "nh-transport-mcp" ../packages/nh-transport-mcp [
       "nh-transport-mcp.cabal"
       "src"
+      "test"
     ];
     nh-transport-web = package "nh-transport-web" ../packages/nh-transport-web [
       "nh-transport-web.cabal"
       "src"
+      "test"
     ];
     nhcore =
       (package "nhcore" ../core [

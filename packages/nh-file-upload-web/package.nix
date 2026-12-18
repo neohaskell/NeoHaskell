@@ -3,6 +3,7 @@
   base,
   bytestring,
   crypton,
+  hspec,
   memory,
   nh-contracts,
   nh-file-upload,
@@ -20,5 +21,13 @@
     nh-file-upload
     nh-foundations
     nh-runtime
+  ];
+  doCheck = false;
+  testHaskellDepends = [
+    base
+    hspec
+    nh-contracts
+    nh-file-upload
+    nh-foundations
   ];
 }

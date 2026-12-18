@@ -1,5 +1,7 @@
 {
   base,
+  hspec,
+  nh-contracts,
   nh-foundations,
   nh-runtime,
   nhcore,
@@ -10,5 +12,13 @@
     nh-foundations
     nh-runtime
     nhcore
+  ];
+  doCheck = false;
+  testHaskellDepends = [
+    base
+    hspec
+    nh-contracts
+    nh-foundations
+    nh-runtime
   ];
 }

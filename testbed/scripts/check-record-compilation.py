@@ -137,7 +137,7 @@ def main():
         subprocess.run(
             ["cabal", "exec", f"--builddir={args.builddir}", f"--project-file={args.project_file}",
              "--", "/usr/bin/time", "-l" if sys.platform == "darwin" else "-v", "ghc", "--make",
-             "-XGHC2021", *(f"-X{item}" for item in extensions), "-Wall", "-Werror", "-Wno-orphans",
+             "-XGHC2021", "-XNoImplicitPrelude", *(f"-X{item}" for item in extensions), "-Wall", "-Werror", "-Wno-orphans",
              "-Wno-name-shadowing",
              "-package-id", libraries["nhcore"], "-package-id", libraries["nhtestbed"], f"-O{args.optimization}",
              "-ddump-timings", "+RTS", "-s", "-RTS", f"-i{fixture}", "-outputdir", str(fixture),

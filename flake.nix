@@ -94,10 +94,24 @@
         # Test-only dependencies must not enter the libraries' Darwin link directories.
         checks = framework // pkgs.lib.mapAttrs (_: drv: drv.override { doCheck = true; })
           (pkgs.lib.getAttrs [
+            "nh-auth"
+            "nh-contracts"
+            "nh-contracts-tck"
             "nh-event-store-postgres"
-            "nh-query-store-postgres"
+            "nh-file-upload"
             "nh-file-upload-postgres"
             "nh-file-upload-s3"
+            "nh-file-upload-tck"
+            "nh-file-upload-web"
+            "nh-foundations"
+            "nh-http"
+            "nh-launcher"
+            "nh-postgres"
+            "nh-query-store-postgres"
+            "nh-schema"
+            "nh-transport-cli"
+            "nh-transport-mcp"
+            "nh-transport-web"
             "nhintegrations"
           ] framework);
         apps = pkgs.lib.mapAttrs (name: package: {

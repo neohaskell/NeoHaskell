@@ -1,11 +1,13 @@
 {
   base,
+  hspec,
   nh-contracts,
   nh-foundations,
   nh-runtime,
   nh-schema,
   nh-th,
   optparse-applicative,
+  process,
 }:
 {
   libraryHaskellDepends = [
@@ -16,5 +18,14 @@
     nh-schema
     nh-th
     optparse-applicative
+  ];
+  doCheck = false;
+  testHaskellDepends = [
+    base
+    hspec
+    nh-contracts
+    nh-foundations
+    nh-schema
+    process
   ];
 }

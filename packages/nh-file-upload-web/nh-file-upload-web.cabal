@@ -67,3 +67,17 @@ library
     nh-file-upload,
     nh-foundations,
     nh-runtime
+
+test-suite nh-file-upload-web-test
+  import: common_cfg
+  type: exitcode-stdio-1.0
+  default-language: GHC2021
+  hs-source-dirs: test
+  main-is: Main.hs
+  build-depends:
+    base,
+    hspec,
+    nh-contracts,
+    nh-file-upload,
+    nh-file-upload-web,
+    nh-foundations

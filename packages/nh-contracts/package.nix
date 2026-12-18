@@ -1,6 +1,7 @@
 {
   aeson,
   base,
+  hspec,
   bytestring,
   containers,
   crypton,
@@ -22,5 +23,11 @@
     network-uri
     nh-foundations
     nh-schema
+  ];
+  doCheck = false;
+  testHaskellDepends = [
+    base
+    hspec
+    nh-foundations
   ];
 }

@@ -3,7 +3,7 @@ module Service.QueryObjectStore.PostgresSpec where
 import Core
 import Array qualified
 import AsyncTask qualified
-import Test.Service.QueryObjectStore qualified as Conformance
+import Test.Service.QueryObjectStore qualified as QueryObjectStoreConformance
 import Json qualified
 import Service.QueryObjectStore.Core (QueryObjectStore)
 import Service.QueryObjectStore.Core qualified as QOSCore
@@ -73,11 +73,18 @@ mkErrorToText :: QueryObjectStoreError -> Text
 mkErrorToText err = toText (show err)
 
 
+isSerializationError :: Result QOSCore.Error value -> Bool
+isSerializationError result =
+  case result of
+    Err (QOSCore.SerializationError _) -> True
+    _ -> False
+
+
 spec :: Text -> Spec Unit
 spec socket = do
   let testConfig = (def @PostgresQueryObjectStoreConfig) { host = socket, databaseName = "postgres", user = "neohaskell", password = "neohaskell", port = 5432 }
   let concurrentConfig = testConfig {poolSize = 8}
-  Conformance.spec do
+  QueryObjectStoreConformance.spec do
     identifier <- Uuid.generate
     PostgresQOS.newFromConfig testConfig (toText identifier) |> Task.mapError mkErrorToText
   describe "createQueryObjectStore" do
@@ -182,18 +189,6 @@ spec socket = do
       -- enforced by the schema. This test confirms the StatementFailed constructor exists.
       -- No runtime exercise is possible at the Haskell API layer.
       pending "NULL Text is unrepresentable in Haskell; NOT NULL constraint is enforced by the schema; cannot exercise StatementFailed via the public API"
-
-    it "fails with StatementFailed if state_json is not valid JSON" \_ -> do
-      store <- mkStore testConfig |> Task.mapError mkErrorToText
-      instanceId <- Uuid.generate
-      -- Use a valid JSON value; JSONB column validates at the DB level.
-      result <-
-        store.atomicUpdate instanceId (\_ -> Just (simpleState "valid-json-shape"))
-          |> Task.mapError storeErrorToText
-          |> Task.asResult
-      case result of
-        Ok _ -> pass
-        Err _ -> pass
 
     it "updates query_hash when schema evolves" \_ -> do
       store <- mkStore testConfig |> Task.mapError mkErrorToText
@@ -323,9 +318,28 @@ spec socket = do
         Ok _ -> pass
         Err err -> fail [fmt|Expected success but got: #{err}|]
 
-    it "fails with DecodingFailed if any row has corrupted state_json" \_ -> do
-      -- Public API enforces JSON validity; corruption requires direct DB manipulation.
-      pending "Corrupted state_json requires direct DB manipulation to inject; cannot exercise DecodingFailed via the public API"
+  describe "decoding persisted query state" do
+    it "rejects an incompatible JSONB row from both get and getAll" \_ -> do
+      queryName <- Uuid.generate |> Task.map toText
+      reader <- PostgresQOS.newFromConfig @Int testConfig queryName |> Task.mapError mkErrorToText
+      compatibleId <- Uuid.generate
+      reader.atomicUpdate compatibleId (\_ -> Just 7) |> Task.mapError storeErrorToText
+      compatibleRow <- reader.get compatibleId |> Task.mapError storeErrorToText
+      compatibleRow |> shouldBe (Just 7)
+      compatibleRows <- reader.getAll |> Task.mapError storeErrorToText
+      compatibleRows |> shouldBe [7]
+
+      writer <- mkStoreNamed testConfig queryName |> Task.mapError mkErrorToText
+      incompatibleId <- Uuid.generate
+      let incompatibleState = simpleState "previous-query-shape"
+      writer.atomicUpdate incompatibleId (\_ -> Just incompatibleState) |> Task.mapError storeErrorToText
+      persistedState <- writer.get incompatibleId |> Task.mapError storeErrorToText
+      persistedState |> shouldBe (Just incompatibleState)
+
+      incompatibleRow <- reader.get incompatibleId |> Task.asResult
+      incompatibleRow |> shouldSatisfy isSerializationError
+      incompatibleRows <- reader.getAll |> Task.asResult
+      incompatibleRows |> shouldSatisfy isSerializationError
 
   describe "cross-query isolation (#734)" do
     it "distinct query names isolate rows for the same instance uuid (#734)" \_ -> do

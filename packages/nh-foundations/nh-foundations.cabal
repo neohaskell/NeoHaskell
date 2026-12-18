@@ -167,3 +167,14 @@ library
     uuid,
     vector,
     with-utf8
+
+test-suite nh-foundations-test
+  import: common_cfg
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: Main.hs
+  default-language: GHC2021
+  build-depends:
+    base,
+    hspec,
+    nh-foundations

@@ -54,8 +54,11 @@ common common_cfg
     base,
     nhcore,
     nh-foundations,
+    nh-schema
+
+common application_deps
+  build-depends:
     nh-contracts,
-    nh-schema,
     nh-th,
     nh-runtime,
     nh-transport-web,
@@ -71,7 +74,7 @@ common common_cfg
     nhintegrations
 
 library
-  import: common_cfg
+  import: common_cfg, application_deps
   exposed-modules:
     Testbed.Application
     Testbed.EventModel
@@ -151,7 +154,7 @@ library
   default-language: GHC2021
 
 executable nhtestbed
-  import: common_cfg
+  import: common_cfg, application_deps
   main-is: Launcher.hs
   build-depends:
     nh-launcher,
@@ -161,7 +164,7 @@ executable nhtestbed
   default-language: GHC2021
 
 executable nhoauthtestbed
-  import: common_cfg
+  import: common_cfg, application_deps
   main-is: OAuth2Launcher.hs
   build-depends:
     nh-launcher,
@@ -171,7 +174,7 @@ executable nhoauthtestbed
   default-language: GHC2021
 
 test-suite nhtestbed-spec-demo
-  import: common_cfg
+  import: common_cfg, application_deps
   type: exitcode-stdio-1.0
   hs-source-dirs: spec-demo
   main-is: SpecDemo.hs
@@ -197,7 +200,7 @@ test-suite nhtestbed-datetime-schema
     hspec
 
 test-suite nhtestbed-erasure
-  import: common_cfg
+  import: common_cfg, application_deps
   type: exitcode-stdio-1.0
   main-is: Main.hs
   hs-source-dirs: test-erasure

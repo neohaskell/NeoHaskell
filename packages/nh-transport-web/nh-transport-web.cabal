@@ -79,3 +79,18 @@ library
     wai,
     warp,
     yaml
+
+test-suite nh-transport-web-test
+  import: common_cfg
+  type: exitcode-stdio-1.0
+  default-language: GHC2021
+  hs-source-dirs: test
+  main-is: Main.hs
+  build-depends:
+    base,
+    hspec,
+    network,
+    nh-contracts,
+    nh-foundations,
+    nh-http,
+    nh-transport-web

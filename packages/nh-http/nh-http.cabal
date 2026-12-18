@@ -67,3 +67,18 @@ library
     http-types,
     nh-foundations,
     tls
+
+test-suite nh-http-test
+  import: common_cfg
+  type: exitcode-stdio-1.0
+  main-is: Main.hs
+  hs-source-dirs: test
+  build-depends:
+    base,
+    hspec,
+    http-types,
+    nh-foundations,
+    nh-http,
+    wai,
+    warp
+  default-language: GHC2021

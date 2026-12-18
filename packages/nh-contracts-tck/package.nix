@@ -45,4 +45,10 @@
     time
     unix
   ];
+  doCheck = false;
+  testHaskellDepends = [
+    base
+    hspec
+    nh-foundations
+  ];
 }

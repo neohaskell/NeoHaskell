@@ -2,6 +2,7 @@
   aeson,
   async,
   base,
+  hspec,
   base64-bytestring,
   bytestring,
   containers,
@@ -82,5 +83,10 @@
     uuid
     vector
     with-utf8
+  ];
+  doCheck = false;
+  testHaskellDepends = [
+    base
+    hspec
   ];
 }

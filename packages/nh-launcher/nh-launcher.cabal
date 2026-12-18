@@ -59,3 +59,17 @@ library
     nh-foundations,
     nh-runtime,
     nhcore
+
+test-suite nh-launcher-test
+  import: common_cfg
+  type: exitcode-stdio-1.0
+  default-language: GHC2021
+  hs-source-dirs: test
+  main-is: Main.hs
+  build-depends:
+    base,
+    hspec,
+    nh-contracts,
+    nh-foundations,
+    nh-launcher,
+    nh-runtime

@@ -90,25 +90,6 @@ common framework_tests
     monad-loops,
     network,
     network-uri,
-    nh-auth,
-    nh-contracts,
-    nh-contracts-tck,
-    nh-event-store-postgres,
-    nh-file-upload,
-    nh-file-upload-postgres,
-    nh-file-upload-s3,
-    nh-file-upload-tck,
-    nh-file-upload-web,
-    nh-foundations,
-    nh-http,
-    nh-postgres,
-    nh-query-store-postgres,
-    nh-runtime,
-    nh-schema,
-    nh-th,
-    nh-transport-cli,
-    nh-transport-mcp,
-    nh-transport-web,
     openapi3,
     opt-env-conf >= 0.9.0.0 && < 0.11,
     optparse-applicative,
@@ -280,6 +261,23 @@ test-suite nhcore-test
   build-depends:
     base,
     hspec,
+    nh-auth,
+    nh-contracts,
+    nh-contracts-tck,
+    nh-event-store-postgres,
+    nh-file-upload,
+    nh-file-upload-s3,
+    nh-file-upload-tck,
+    nh-file-upload-web,
+    nh-foundations,
+    nh-http,
+    nh-postgres,
+    nh-runtime,
+    nh-schema,
+    nh-th,
+    nh-transport-cli,
+    nh-transport-mcp,
+    nh-transport-web,
     nhcore,
 
 test-suite nhcore-test-worker-queue
@@ -298,6 +296,9 @@ test-suite nhcore-test-worker-queue
   build-depends:
     base,
     hspec,
+    nh-contracts-tck,
+    nh-foundations,
+    nh-runtime,
     nhcore,
 
 test-suite nhcore-test-auth
@@ -329,6 +330,10 @@ test-suite nhcore-test-auth
   build-depends:
     base,
     hspec,
+    nh-auth,
+    nh-contracts,
+    nh-contracts-tck,
+    nh-foundations,
     nhcore,
 
 test-suite nhcore-test-auth-dns
@@ -347,6 +352,9 @@ test-suite nhcore-test-auth-dns
   build-depends:
     base,
     hspec,
+    nh-auth,
+    nh-contracts-tck,
+    nh-foundations,
     nhcore,
 
 test-suite nhcore-test-service
@@ -378,7 +386,6 @@ test-suite nhcore-test-service
     Service.Entity.TH.ConflictingFamiliesFixture
     Service.EventStore.SimpleSpec
     Service.EventStore.Postgres.PoolBudgetSpec
-    Service.Infra.Postgres.ConnectionConfigSpec
     Service.EventStore.Postgres.SubscriptionStoreSpec
     Service.EventStore.Postgres.ErasableKeysSpec
     Service.EventStore.Postgres.NotificationsSpec
@@ -443,6 +450,23 @@ test-suite nhcore-test-service
     directory,
     filepath,
     hspec,
+    nh-auth,
+    nh-contracts,
+    nh-contracts-tck,
+    nh-event-store-postgres,
+    nh-file-upload,
+    nh-file-upload-s3,
+    nh-file-upload-tck,
+    nh-file-upload-web,
+    nh-foundations,
+    nh-http,
+    nh-postgres,
+    nh-query-store-postgres,
+    nh-runtime,
+    nh-th,
+    nh-transport-cli,
+    nh-transport-mcp,
+    nh-transport-web,
     nhcore,
     text,
 
@@ -473,6 +497,11 @@ test-suite nhcore-test-integration
     QuickCheck,
     base,
     hspec,
+    nh-contracts,
+    nh-contracts-tck,
+    nh-foundations,
+    nh-runtime,
+    nh-th,
     nhcore,
     text,
 
@@ -549,6 +578,18 @@ test-suite nhcore-test-core
     base,
     bytestring,
     hspec,
+    nh-contracts,
+    nh-contracts-tck,
+    nh-event-store-postgres,
+    nh-file-upload,
+    nh-file-upload-s3,
+    nh-file-upload-web,
+    nh-foundations,
+    nh-http,
+    nh-runtime,
+    nh-schema,
+    nh-th,
+    nh-transport-web,
     nhcore,
     scientific,
     text,
