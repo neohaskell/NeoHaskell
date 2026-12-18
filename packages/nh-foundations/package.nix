@@ -19,7 +19,6 @@
   megaparsec,
   memory,
   monad-loops,
-  path,
   pretty-simple,
   prettyprinter,
   primitive,
@@ -63,7 +62,6 @@
     megaparsec
     memory
     monad-loops
-    path
     pretty-simple
     prettyprinter
     primitive

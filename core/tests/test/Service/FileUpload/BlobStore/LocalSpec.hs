@@ -5,7 +5,7 @@ import AsyncTask qualified
 import Bytes qualified
 import Core
 import Directory qualified
-import "nh-foundations" Path qualified
+import Path qualified
 import Result qualified
 import Service.FileUpload.BlobStore (BlobStore (..), BlobStoreError (..))
 import Service.FileUpload.BlobStore qualified as BlobStore

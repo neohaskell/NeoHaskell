@@ -2,7 +2,7 @@ module Service.FileUpload.CoreSpec where
 
 import Core
 import Json qualified
-import "nh-foundations" Path qualified
+import Path qualified
 import Result qualified
 import Service.FileUpload.BlobStore.Local (LocalBlobStoreConfig (..))
 import Service.FileUpload.BlobStore.S3 (S3Config (..))

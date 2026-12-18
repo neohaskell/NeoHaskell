@@ -4,7 +4,7 @@ import Core
 import Maybe qualified
 import Parser (ParseFileError (..))
 import Parser qualified
-import "nh-foundations" Path qualified
+import Path qualified
 import Result qualified
 import Task qualified
 import Test

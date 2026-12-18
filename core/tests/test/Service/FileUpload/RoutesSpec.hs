@@ -5,7 +5,7 @@ import Bytes qualified
 import Core
 import DateTime qualified
 import Directory qualified
-import "nh-foundations" Path qualified
+import Path qualified
 import Service.FileUpload.BlobStore (BlobStore)
 import Service.FileUpload.BlobStore.Local (LocalBlobStoreConfig (..), createBlobStore)
 import Service.FileUpload.Core (FileRef (..), InternalFileUploadConfig (..))

@@ -28,7 +28,7 @@ import Service.InboundIntegration.ConfiguredFixture (ConfiguredWorker, InboundWo
 import Service.Integration.Dispatcher qualified as Dispatcher
 import Service.Transport.Internal (InternalTransport)
 import Service.Transport.InternalSpec qualified as First
-import "nh-foundations" Path qualified
+import Path qualified
 import Maybe qualified
 import Task qualified
 import Test

@@ -147,7 +147,6 @@ library
     megaparsec >= 9.0 && < 10,
     memory,
     monad-loops,
-    path,
     pretty-simple,
     prettyprinter >=1.7.1 && <1.8,
     primitive,

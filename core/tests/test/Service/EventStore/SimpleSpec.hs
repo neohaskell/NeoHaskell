@@ -7,7 +7,7 @@ import Decider qualified
 import Erasable qualified
 import Json qualified
 import Maybe qualified
-import "nh-foundations" Path qualified
+import Path qualified
 import Service.EventStore.Core qualified as EventStoreCore
 import Service.EventStore.Simple (SimpleEventStore (..))
 import Service.EventStore.Simple qualified as Simple

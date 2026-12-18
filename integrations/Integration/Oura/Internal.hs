@@ -70,7 +70,7 @@ import Maybe (Maybe (..))
 import Result (Result (..))  -- For Json.decodeBytes result handling
 import Basics
 import ToText (toText)
-import "base" GHC.TypeLits qualified as GhcTypeLits (KnownSymbol)
+import GHC.TypeLits qualified as GhcTypeLits (KnownSymbol)
 import Json qualified
 
 -- | Custom error for HTTP calls + 401/429 detection

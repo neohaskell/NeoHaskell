@@ -7,7 +7,7 @@ import ConcurrentVar qualified
 import Core
 import Directory qualified
 import Map qualified
-import "nh-foundations" Path qualified
+import Path qualified
 import Result qualified
 import Maybe qualified
 import Decider qualified

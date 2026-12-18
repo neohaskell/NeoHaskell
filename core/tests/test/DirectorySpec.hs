@@ -13,7 +13,7 @@ import Data.ByteString qualified as ByteString
 import Directory qualified
 import File qualified
 import Maybe (Maybe (..))
-import "nh-foundations" Path qualified
+import Path qualified
 import Prelude qualified as GhcPrelude
 import Result (Result (..))
 import System.Directory qualified as GhcDirectory

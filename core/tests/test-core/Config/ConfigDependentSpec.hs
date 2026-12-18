@@ -22,7 +22,7 @@ import Core
 import Integration qualified
 import Integration.Lifecycle qualified as Lifecycle
 import Json qualified
-import "nh-foundations" Path qualified
+import Path qualified
 import Service.Application qualified as Application
 import Service.Application.Types (ApiInfo (..))
 import Service.Event (Event)

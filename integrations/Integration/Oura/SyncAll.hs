@@ -24,7 +24,7 @@ import Result (Result (..))
 import Basics
 import GHC.Generics ()
 import Json qualified
-import "base" GHC.TypeLits qualified as GhcTypeLits (KnownSymbol)
+import GHC.TypeLits qualified as GhcTypeLits (KnownSymbol)
 import Task (Task)
 import Task qualified
 import ToText (toText)

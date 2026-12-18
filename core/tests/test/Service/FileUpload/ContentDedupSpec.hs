@@ -7,7 +7,7 @@ import Core
 import Data.Char (isDigit)
 import Directory qualified
 import Log qualified
-import "nh-foundations" Path qualified
+import Path qualified
 import Service.FileUpload.BlobStore (BlobStore (..), BlobStoreError (..))
 import Service.FileUpload.BlobStore.Local (LocalBlobStoreConfig (..), createBlobStore)
 import Service.FileUpload.Core (
