@@ -66,8 +66,10 @@ Validate response status and payload before treating an HTTP response as a domai
 
 ## The separate adapter API
 
-`Service.Integration.Adapter.Integration request` defines associated `Response request`, `runReal`, and `runFake`. `EventModel.withIntegration @Request` registers this API in the named model for typed dispatch. Direct `Application.withIntegration @Request` remains available to applications that use manual assembly. Real, fake, and hybrid selection use application arguments such as `--integrations=fake`. Hybrid mode names fakes with `--fake=TypeName`.
+Import `Service.Integration qualified as Adapter` for typed registration.
 
-Registering `withIntegration` does not replace the `ToAction` implementation for `Http.Request`. The built-in HTTP `ToAction` executes its HTTP path directly. Choose the owning API when designing a reusable package.
+`Service.Integration.Adapter.Integration request` defines associated `Response request`, `runReal`, and `runFake`. `EventModel.withCapabilities (Adapter.attach @Request)` registers this API in the named model for typed dispatch. Direct `Adapter.attach @Request` remains available to applications that use manual assembly. Real, fake, and hybrid selection use application arguments such as `--integrations=fake`. Hybrid mode names fakes with `--fake=TypeName`.
+
+Calling `Adapter.attach` does not replace the `ToAction` implementation for `Http.Request`. The built-in HTTP `ToAction` executes its HTTP path directly. Choose the owning API when designing a reusable package.
 
 To test a reusable HTTP effect, send requests to a deterministic fake endpoint. Assert the outbound payload and idempotency key, repeat the request, and check the resulting command and domain state. Test a rejected response as a domain failure.

@@ -2,17 +2,15 @@
 -- Run 'appEventModel' or 's3AppEventModel' through 'Service.EventModel.Launcher.run'.
 module Testbed.EventModel (appEventModel, s3AppEventModel) where
 
-import Service.EventStore.Postgres.Application qualified as PostgresApp
+import Service.EventStore.Postgres qualified as Postgres
 import Service.FileUpload.FileStateStore.Postgres qualified as PostgresFileStore
-import Service.FileUpload.Application qualified as FileUploadApp
-import Service.Transport.Web.Application qualified as WebApp
+import FileUpload qualified
 import Result qualified
-import Service.Transport.Web.Application (ApiInfo (..))
+import Transport.Web (ApiInfo (..))
 import Service.EventModel (EventModel)
 import Service.EventModel qualified as EventModel
 import Service.FileUpload.BlobStore (BlobStoreConfig)
 import Service.FileUpload.Core (FileUploadConfig)
-import Service.Transport.Web qualified as WebTransport
 import Set qualified as Set
 import Testbed.Cart.Feature (cartFlow)
 import Testbed.Config (TestbedConfig)
@@ -24,6 +22,7 @@ import Testbed.Infrastructure (makeFileUploadConfig, makePostgresConfig, makeS3F
 import Testbed.Meter (meterFlow)
 import Testbed.RequestOrigin (requestOriginFlow)
 import Testbed.Stock.Feature (stockFlow)
+import Transport.Web qualified as Web
 
 
 appEventModel :: Text -> Int -> EventModel
@@ -44,14 +43,14 @@ testbedEventModel ::
 testbedEventModel httpHost httpPort uploadFactory = EventModel.eventModel do
   EventModel.appName "Testbed"
   EventModel.withConfig @TestbedConfig
-  EventModel.withCapabilities (PostgresApp.withPostgresEventStore makePostgresConfig)
+  EventModel.withCapabilities (Postgres.attach makePostgresConfig)
   EventModel.withCapabilities
-    (WebApp.withWebTransport WebTransport.server
-      {WebTransport.trustedProxyAddresses = Set.singleton testbedTrustedProxyAddress})
-  EventModel.withCapabilities (WebApp.withHost httpHost)
-  EventModel.withCapabilities (WebApp.withPort httpPort)
-  EventModel.withCapabilities (WebApp.withApiInfo @() (\_ -> testbedApiInfo))
-  EventModel.withCapabilities (FileUploadApp.withFileUploadUsing PostgresFileStore.openStateStore uploadFactory)
+    (Web.attach Web.server
+      {Web.trustedProxyAddresses = Set.singleton testbedTrustedProxyAddress})
+  EventModel.withCapabilities (Web.withHost httpHost)
+  EventModel.withCapabilities (Web.withPort httpPort)
+  EventModel.withCapabilities (Web.withApiInfo @() (\_ -> testbedApiInfo))
+  EventModel.withCapabilities (FileUpload.attachUsing PostgresFileStore.openStateStore uploadFactory)
   EventModel.features do
     cartFlow
     stockFlow
@@ -72,8 +71,8 @@ testbedApiInfo =
     }
 
 
-testbedTrustedProxyAddress :: WebTransport.TrustedProxyAddress
+testbedTrustedProxyAddress :: Web.TrustedProxyAddress
 testbedTrustedProxyAddress =
-  case WebTransport.trustedProxyAddressFromText "127.0.0.1" of
+  case Web.trustedProxyAddressFromText "127.0.0.1" of
     Result.Ok address -> address
     Result.Err _ -> panic "Invalid testbed trusted proxy address"

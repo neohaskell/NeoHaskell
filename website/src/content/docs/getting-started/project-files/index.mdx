@@ -30,11 +30,11 @@ src/
     Feature.hs
 ```
 
-These are actual starter paths, even if you chose a different project name. In `src/App.hs`, `appEventModel` assembles the application. Among its settings are the HTTP transport and the features to include:
+These are actual starter paths, even if you chose a different project name. In `src/App.hs`, `appEventModel` assembles the application. The starter imports `Transport.Web` qualified as `Web`. Among the model's settings are the HTTP transport and the features to include:
 
 ```haskell wrap
-EventModel.withTransport WebTransport.server
-EventModel.features do
+withCapabilities (Web.attach Web.server)
+features do
   counterFlow
 ```
 

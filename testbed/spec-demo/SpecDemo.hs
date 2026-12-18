@@ -2,7 +2,6 @@
 -- Run these examples through the @nhtestbed-spec-demo@ test suite.
 module Main (main, ObserveItemAdded (..), CrossEntityView (..)) where
 
-import Service.Transport.Web.Application qualified as WebApp
 import Array qualified
 import AsyncTask qualified
 import Auth.Config qualified as AuthConfig
@@ -16,10 +15,10 @@ import Service.Application qualified as Application
 import Service.EventModel qualified as EventModel
 import Service.EventModel.Launcher qualified as Launcher
 import Service.EventModel.RuleRunner qualified as RuleRunner
+import Service.Integration qualified as Adapter
 import Service.Integration.Adapter (Integration (..))
 import Service.Integration.Selection (Selection (..))
 import Service.Integration.DispatchRegistry qualified as DispatchRegistry
-import Service.Transport.Web qualified as WebTransport
 import Task qualified
 import Test
 import Test.Hspec qualified as Hspec
@@ -41,6 +40,7 @@ import Testbed.Stock.Commands.InitializeStockInternal (InitializeStockInternal)
 import Testbed.Stock.Core (StockEntity (..), StockInitializedPayload (..))
 import Text qualified
 import Uuid qualified
+import Transport.Web qualified as Web
 
 
 data ObserveItemAdded = ObserveItemAdded
@@ -286,8 +286,8 @@ spec = do
           Application.transportCount application |> shouldBe 1
           Application.hasConfig application |> shouldBe True
           Application.hasEventStore application |> shouldBe True
-          (WebApp.settings application).bindHost |> shouldBe (Just "127.0.0.1")
-          (WebApp.settings application).bindPort |> shouldBe (Just 8080)
+          (Web.settings application).bindHost |> shouldBe (Just "127.0.0.1")
+          (Web.settings application).bindPort |> shouldBe (Just 8080)
 
     it "configures capabilities and typed adapters inside the named model" \_ -> do
       store <- InMemorySecretStore.new
@@ -295,12 +295,12 @@ spec = do
             EventModel.appName "Configured"
             EventModel.withConfig @TestbedConfig
             EventModel.withSecretStore @() (\_ -> store)
-            EventModel.withCapabilities (WebApp.withAuthOverrides @() (\_ -> "https://auth.example.test") AuthConfig.defaultOverrides)
-            EventModel.withCapabilities (WebApp.withCors @() (\_ -> WebTransport.CorsConfig {WebTransport.allowedOrigins = ["https://example.test"], WebTransport.allowedMethods = ["GET"], WebTransport.allowedHeaders = [], WebTransport.maxAge = Nothing}))
-            EventModel.withCapabilities (WebApp.withHealthCheck @() (\_ -> "live"))
-            EventModel.withCapabilities (WebApp.useReadinessEndpoint)
-            EventModel.withIntegration @ProbeRequest
-            EventModel.withCapabilities (WebApp.withoutHealthCheck)
+            EventModel.withCapabilities (Web.withAuthOverrides @() (\_ -> "https://auth.example.test") AuthConfig.defaultOverrides)
+            EventModel.withCapabilities (Web.withCors @() (\_ -> Web.CorsConfig {Web.allowedOrigins = ["https://example.test"], Web.allowedMethods = ["GET"], Web.allowedHeaders = [], Web.maxAge = Nothing}))
+            EventModel.withCapabilities (Web.withHealthCheck @() (\_ -> "live"))
+            EventModel.withCapabilities (Web.useReadinessEndpoint)
+            EventModel.withCapabilities (Adapter.attach @ProbeRequest)
+            EventModel.withCapabilities (Web.withoutHealthCheck)
             EventModel.features do
               cartFlow
       case modelResult of
@@ -308,17 +308,17 @@ spec = do
         Ok model -> do
           let application = EventModel.toApplication model
           Application.hasConfig application |> shouldBe True
-          WebApp.hasAuth application |> shouldBe True
+          Web.hasAuth application |> shouldBe True
           case application.secretStoreFactory of
             Nothing -> False |> shouldBe True
             Just _ -> pass
-          case (WebApp.settings application).cors of
+          case (Web.settings application).cors of
             Nothing -> False |> shouldBe True
             Just _ -> pass
-          case (WebApp.settings application).health of
+          case (Web.settings application).health of
             Just _ -> False |> shouldBe True
             Nothing -> pass
-          case (WebApp.settings application).readiness of
+          case (Web.settings application).readiness of
             Nothing -> False |> shouldBe True
             Just _ -> pass
           let registry = application.integrationRegistrations |> Array.reduce (\entry current -> entry.registerInto Real current) DispatchRegistry.empty
@@ -334,7 +334,7 @@ spec = do
             EventModel.appName "Duplicate configuration"
             EventModel.withConfig @TestbedConfig
             EventModel.withConfig @TestbedConfig
-            EventModel.withCapabilities (WebApp.withoutHealthCheck)
+            EventModel.withCapabilities (Web.withoutHealthCheck)
             EventModel.features do
               cartFlow
       case EventModel.validate invalid of

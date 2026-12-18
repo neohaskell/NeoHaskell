@@ -1,5 +1,6 @@
 module Service.Transport (
   Transport (..),
+  TransportTarget (..),
   EndpointHandler,
   DispatchHandler,
   QueryEndpointHandler,
@@ -144,3 +145,15 @@ class Transport transport where
     Record.Proxy command ->
     (RequestContext -> command -> Task Text CommandResponse) ->
     EndpointHandler
+
+
+-- | A configuration builder that can register a named transport.
+class TransportTarget target where
+  attachTransport ::
+    ( Transport transport,
+      transportName ~ NameOf transport,
+      Record.KnownSymbol transportName
+    ) =>
+    transport ->
+    target ->
+    target

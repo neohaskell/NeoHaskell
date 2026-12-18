@@ -54,7 +54,6 @@ library
   hs-source-dirs: src
   exposed-modules:
     Service.EventStore.Postgres
-    Service.EventStore.Postgres.Application
     Service.EventStore.Postgres.Core
     Service.EventStore.Postgres.Internal
     Service.EventStore.Postgres.Notifications

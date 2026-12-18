@@ -71,6 +71,7 @@ library
     Service.EventModel.Types
     Service.EventStore.InMemory
     Service.EventStore.Simple
+    Service.Integration
     Service.Integration.Dispatcher
     Service.Integration.Dispatcher.Config
     Service.Integration.Dispatcher.EventLogContext

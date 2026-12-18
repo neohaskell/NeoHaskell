@@ -1,10 +1,10 @@
 -- | Configure retained files and upload routes for an application.
--- Use 'withFileUpload' with an in-memory file state store, or supply a
--- backend-specific state store opener with 'withFileUploadUsing'.
-module Service.FileUpload.Application (
-  withFileUpload,
-  withFileUploadUsing,
-  hasFileUpload,
+-- Use 'attach' with an in-memory file state store, or supply a
+-- backend-specific state store opener with 'attachUsing'.
+module FileUpload (
+  attach,
+  attachUsing,
+  isAttached,
 ) where
 
 import Basics
@@ -23,7 +23,7 @@ import Service.FileUpload.Core qualified as FileUploadCore
 import Service.FileUpload.Create qualified as FileCreation
 import Service.FileUpload.Lifecycle qualified as FileLifecycle
 import Service.FileUpload.Web (FileStateStore (..), FileUploadSetup (..))
-import Service.FileUpload.Web qualified as FileUpload
+import Service.FileUpload.Web qualified as UploadRoutes
 import Task (Task)
 import Task qualified
 import Text (Text)
@@ -37,27 +37,27 @@ data FileUploadSettings where
     OpenStateStore -> ConfigValue (FileUploadConfig blobStoreConfig) -> FileUploadSettings
 
 
-withFileUpload ::
+attach ::
   (Typeable config, BlobStoreConfig blobStoreConfig, CapabilityTarget target) =>
   (config -> FileUploadConfig blobStoreConfig) ->
   target ->
   target
-withFileUpload select app =
-  withFileUploadUsing (\_ -> Task.throw "Configure PostgreSQL file state with withFileUploadUsing") select app
+attach select app =
+  attachUsing (\_ -> Task.throw "Configure PostgreSQL file state with FileUpload.attachUsing") select app
 
 
-withFileUploadUsing ::
+attachUsing ::
   (Typeable config, BlobStoreConfig blobStoreConfig, CapabilityTarget target) =>
   OpenStateStore ->
   (config -> FileUploadConfig blobStoreConfig) ->
   target ->
   target
-withFileUploadUsing openStateStore select app =
+attachUsing openStateStore select app =
   Application.withCapability fileUploadCapability (\_ -> FileUploadSettings openStateStore (Capability.configValue select)) app
 
 
-hasFileUpload :: Application -> Bool
-hasFileUpload app =
+isAttached :: Application -> Bool
+isAttached app =
   case Application.capabilitySettings @FileUploadSettings app of
     Nothing -> False
     Just _ -> True
@@ -67,7 +67,7 @@ fileUploadCapability :: FileUploadSettings -> Capability
 fileUploadCapability (FileUploadSettings openStateStore factory) = Capability
   { validate = pass
   , withResources = \loaded resources run -> do
-      config <- Capability.resolveConfig "withFileUpload" "FileUpload" loaded factory
+      config <- Capability.resolveConfig "FileUpload.attach" "FileUpload" loaded factory
       Log.info "Initializing file upload..." |> Task.ignoreError
       Task.withCancellationDeferred \restore -> do
         (setup, cleanup) <- initializeFileUpload openStateStore config
@@ -93,8 +93,8 @@ initializeFileUpload openStateStore fileConfig = do
   blobStore <- BlobStore.createBlobStore fileConfig.blobStore
   (stateStore, cleanup) <- case fileConfig.stateStoreBackend of
     InMemoryStateStore -> do
-      store <- FileUpload.newInMemoryFileStateStore
-      Task.yield (FileUpload.inMemoryFileStateStore store, pass)
+      store <- UploadRoutes.newInMemoryFileStateStore
+      Task.yield (UploadRoutes.inMemoryFileStateStore store, pass)
     backend@PostgresStateStore {} -> openStateStore backend
   let config = InternalFileUploadConfig
         { pendingTtlSeconds = pendingTtl

@@ -59,7 +59,7 @@
     },
     "transports": {
       "page": "transports.md",
-      "source": "packages/nh-transport-web/src/Service/Transport/Web.hs",
+      "source": "packages/nh-transport-web/src/Transport/Web.hs",
       "scenario": "testbed/tests/integrations/openapi.hurl",
       "evidence": [
         {

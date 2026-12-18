@@ -33,9 +33,9 @@
 --     Ok uri -> Task.yield uri
 --     Err err -> Task.throw [fmt|Invalid redirect URI: #{toText err}|]
 --   Application.new
---     |> Application.withAuth authServerUrl []
---     |> Application.withOAuth2 "OAUTH2_HMAC_KEY"
---          [ Oura.makeOuraConfig
+--     |> Web.withAuth \@() (\\_ -> authServerUrl)
+--     |> Web.withOAuth2StateKey "OAUTH2_HMAC_KEY"
+--     |> Web.withOAuth2Provider \@() (\\_ -> Oura.makeOuraConfig
 --              (ClientId "your-client-id")
 --              (mkClientSecret "your-client-secret")
 --              redirectUri
@@ -46,8 +46,7 @@
 --              (\\userId err -> Integration.encodeCommand (OuraConnectionFailed userId (toText err)))
 --              (\\userId -> Integration.encodeCommand (OuraDisconnected userId))
 --              "/settings"
---              "/settings?error=oura"
---          ]
+--              "/settings?error=oura")
 -- @
 --
 -- == Periodic Sync Example

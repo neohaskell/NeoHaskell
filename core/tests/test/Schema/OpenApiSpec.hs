@@ -11,7 +11,7 @@ import Json qualified
 import LinkedList qualified
 import Map qualified
 import Schema.OpenApi qualified as OpenApiGen
-import Service.Transport.Web.Application (ApiInfo (..))
+import Transport.Web (ApiInfo (..))
 import Service.Transport (EndpointSchema (..))
 import Test
 import Text qualified

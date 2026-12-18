@@ -7,8 +7,8 @@
 --
 -- @
 -- app = Application.new
---   |> Application.withTransport WebTransport.server
---   |> Application.withFileUpload fileUploadConfig
+--   |> Web.attach Web.server
+--   |> FileUpload.attach \@() (\\_ -> fileUploadConfig)
 -- @
 module Service.FileUpload.Web (
   -- * Configuration

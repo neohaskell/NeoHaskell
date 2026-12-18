@@ -1,6 +1,6 @@
 module Service.ApplicationSpec where
 
-import Service.FileUpload.Application qualified as FileUploadApp
+import FileUpload qualified
 import Array qualified
 import AsyncTask qualified
 import ConcurrentVar qualified
@@ -22,6 +22,7 @@ import Service.Application.Transports qualified as Transports
 import Service.AccessControl qualified as AccessControl
 import Service.Event.EntityName (EntityName (..))
 import Service.EventStore.InMemory qualified as InMemory
+import Service.EventModel qualified as EventModel
 import Service.FileUpload.BlobStore (BlobStore (..), BlobStoreConfig (..), BlobStoreError (..))
 import Service.FileUpload.BlobStore.Local (LocalBlobStoreConfig (..))
 import Service.FileUpload.Core (FileStateStoreBackend (..), FileUploadConfig (..))
@@ -35,6 +36,8 @@ import System.IO qualified as GhcIO
 import Task qualified
 import Test
 import Text qualified
+import Transport.Cli qualified as Cli
+import Transport.Mcp qualified as Mcp
 
 
 data RoutedCommand = RoutedCommand {entityId :: Uuid}
@@ -326,8 +329,8 @@ spec = do
               Task.yield unusedBlobStore
         eventStore <- InMemory.new |> Task.mapError toText
         let app = Application.new
-              |> FileUploadApp.withFileUpload @() (\_ -> uploadConfig customBackend)
-        FileUploadApp.hasFileUpload app |> shouldBe True
+              |> FileUpload.attach @() (\_ -> uploadConfig customBackend)
+        FileUpload.isAttached app |> shouldBe True
         [(), ()] |> Task.forEach (\_ -> do
           before <- ConcurrentVar.peek count
           Application.runWith eventStore app
@@ -347,8 +350,8 @@ spec = do
               ]
         invalid |> Task.forEach (\(fileConfig, expected) -> do
           let app = Application.new
-                |> FileUploadApp.withFileUpload @() (\_ -> fileConfig)
-          FileUploadApp.hasFileUpload app |> shouldBe True
+                |> FileUpload.attach @() (\_ -> fileConfig)
+          FileUpload.isAttached app |> shouldBe True
           result <- Application.runWith eventStore app |> Task.asResult
           case result of
             Err message -> Text.contains expected message |> shouldBe True
@@ -359,7 +362,7 @@ spec = do
           let uploadDir = parentDir |> Path.append [Path.path|uploads|]
           eventStore <- InMemory.new |> Task.mapError toText
           let app = Application.new
-                |> FileUploadApp.withFileUpload @() (\_ -> uploadConfig (CustomBlobStoreConfig (\_ -> Task.throw "custom backend unavailable")))
+                |> FileUpload.attach @() (\_ -> uploadConfig (CustomBlobStoreConfig (\_ -> Task.throw "custom backend unavailable")))
           result <- Application.runWith eventStore app |> Task.asResult
           result |> shouldBe (Err "custom backend unavailable")
           walked <- Directory.walk uploadDir |> Task.asResult
@@ -371,14 +374,14 @@ spec = do
           eventStore <- InMemory.new |> Task.mapError toText
           let localConfig = uploadConfig LocalBlobStoreConfig {rootDir = uploadDir}
           let custom = Application.new
-                |> FileUploadApp.withFileUpload @() (\_ -> localConfig)
-                |> FileUploadApp.withFileUpload @() (\_ -> uploadConfig (CustomBlobStoreConfig (\_ -> Task.yield unusedBlobStore)))
+                |> FileUpload.attach @() (\_ -> localConfig)
+                |> FileUpload.attach @() (\_ -> uploadConfig (CustomBlobStoreConfig (\_ -> Task.yield unusedBlobStore)))
           Application.runWith eventStore custom
           customWalked <- Directory.walk uploadDir |> Task.asResult
           Result.isErr customWalked |> shouldBe True
           let local = Application.new
-                |> FileUploadApp.withFileUpload @() (\_ -> uploadConfig (CustomBlobStoreConfig (\_ -> panic "replaced backend created")))
-                |> FileUploadApp.withFileUpload @() (\_ -> localConfig)
+                |> FileUpload.attach @() (\_ -> uploadConfig (CustomBlobStoreConfig (\_ -> panic "replaced backend created")))
+                |> FileUpload.attach @() (\_ -> localConfig)
           Application.runWith eventStore local
           localWalked <- Directory.walk uploadDir |> Task.mapError toText
           localWalked |> shouldBe []
@@ -386,11 +389,11 @@ spec = do
       it "rejects an empty or blank Local directory" \_ -> do
         eventStore <- InMemory.new |> Task.mapError toText
         let emptyApp = Application.new
-              |> FileUploadApp.withFileUpload @() (\_ -> uploadConfig LocalBlobStoreConfig {rootDir = [Path.path||]})
+              |> FileUpload.attach @() (\_ -> uploadConfig LocalBlobStoreConfig {rootDir = [Path.path||]})
         emptyResult <- Application.runWith eventStore emptyApp |> Task.asResult
         emptyResult |> shouldBe (Err "Local blob store rootDir cannot be empty")
         let blankApp = Application.new
-              |> FileUploadApp.withFileUpload @() (\_ -> uploadConfig LocalBlobStoreConfig {rootDir = [Path.path|   |]})
+              |> FileUpload.attach @() (\_ -> uploadConfig LocalBlobStoreConfig {rootDir = [Path.path|   |]})
         blankResult <- Application.runWith eventStore blankApp |> Task.asResult
         blankResult |> shouldBe (Err "Local blob store rootDir cannot be empty")
 
@@ -400,6 +403,27 @@ spec = do
               Application.new
                 |> Application.withServiceRunner mockServiceRunner
         Application.isEmpty app |> shouldBe False
+
+    describe "transport attachment" do
+      it "registers the CLI transport on an application" \_ -> do
+        let app = Application.new |> Cli.attach Cli.cli
+        app.transports |> Map.contains "CliTransport" |> shouldBe True
+
+      it "registers the MCP transport through an Event Model capability builder" \_ -> do
+        let model = EventModel.eventModel do
+              EventModel.appName "MCP attachment"
+              EventModel.withCapabilities
+                (Mcp.attach Mcp.McpTransport {Mcp.serverName = "Test", Mcp.serverVersion = "1"})
+              EventModel.features do
+                EventModel.feature "Test" do
+                  EventModel.chapter "Registration" do
+                    EventModel.slice "Route" do
+                      EventModel.entity (EventModel.command @RoutedCommand pass)
+        case EventModel.validate model of
+          Ok validated -> do
+            let app = EventModel.toApplication validated
+            app.transports |> Map.contains "McpTransport" |> shouldBe True
+          Err problem -> fail problem
 
     describe "withTransport" do
       it "adds a transport to the application" \_ -> do

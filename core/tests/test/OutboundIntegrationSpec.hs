@@ -26,6 +26,7 @@ import Service.Event.EventMetadata (EventMetadata (..))
 import Service.Event.StreamId (StreamId)
 import Service.Event.StreamId qualified as StreamId
 import Service.EventStore.InMemory qualified as InMemory
+import Service.Integration qualified as Adapter
 import Service.Integration.DispatchRegistry qualified as DispatchRegistry
 import Service.Integration.Selection (Selection (..))
 import Service.Integration.TestFixtures (SendEmail)
@@ -224,7 +225,7 @@ spec = do
         let app = Application.new
               |> Application.withOutbound @FirstHandler
               |> Application.withOutbound @SecondHandler
-              |> Application.withIntegration @SendEmail
+              |> Adapter.attach @SendEmail
         let registry = app.integrationRegistrations
               |> Array.reduce (\entry current -> entry.registerInto Real current) DispatchRegistry.empty
         Array.length app.outboundRunners |> shouldBe 2

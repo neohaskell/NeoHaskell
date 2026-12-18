@@ -464,6 +464,55 @@ mod tests {
     }
 
     #[test]
+    fn inspect_infers_web_only_for_a_single_default_web_transport() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "src/App/Cart/Core.hs", CORE_HS);
+        write(
+            dir.path(),
+            "src/App/Cart/Commands/AddItem.hs",
+            "module App.Cart.Commands.AddItem where\nderive ''AddItem command\n",
+        );
+
+        let web = "  withCapabilities (Web.attach Web.server)";
+        for (registrations, expected) in [
+            (web.to_string(), true),
+            (
+                format!(
+                    "{web} -- withCapabilities (Cli.attach Cli.cli)\n  withCapabilities (Web.withCors makeCors)\n  withCapabilities (FileUpload.attach makeUpload)"
+                ),
+                true,
+            ),
+            (
+                format!("{web}\n  withCapabilities (Cli.attach Cli.cli)"),
+                false,
+            ),
+            (format!("{web}\n  withCapabilities (Mcp.attach mcp)"), false),
+            (format!("{web}\n{web}"), false),
+            (format!("{web}\n  EventModel.withTransport custom"), false),
+            (
+                "  EventModel.withTransport WebTransport.server".to_string(),
+                true,
+            ),
+            (
+                "  withCapabilities (Web.attach (Web.server { port = 9000 }))".to_string(),
+                false,
+            ),
+            (
+                "  withCapabilities (FileUpload.attach makeUpload)".to_string(),
+                false,
+            ),
+        ] {
+            let app = format!("appEventModel = eventModel do\n{registrations}\n");
+            write(dir.path(), "src/App.hs", &app);
+            let out = inspect_project(dir.path());
+            assert_eq!(
+                out.domains[0].commands[0].via_web_transport, expected,
+                "{app}"
+            );
+        }
+    }
+
+    #[test]
     fn inspect_classifies_reactive_integration_when_emits_command() {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "src/App/Cart/Core.hs", CORE_HS);

@@ -199,7 +199,7 @@ data ActionContext = ActionContext
 -- application-owned retained files.
 --
 -- The context is populated by 'Application.run' when file uploads
--- are enabled via 'Application.withFileUpload'.
+-- are enabled via @FileUpload.attach@.
 --
 -- @
 -- instance ToAction PdfExtract.Request where

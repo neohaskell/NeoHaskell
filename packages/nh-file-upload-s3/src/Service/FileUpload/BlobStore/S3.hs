@@ -1,5 +1,5 @@
 -- | Store uploaded blobs in an S3-compatible object store using path-style SigV4 requests.
--- Pass 'S3Config' in 'Service.FileUpload.Core.FileUploadConfig' to @withFileUpload@, or call 'createBlobStore' directly.
+-- Pass 'S3Config' in 'Service.FileUpload.Core.FileUploadConfig' to @FileUpload.attach@, or call 'createBlobStore' directly.
 --
 -- The bucket must already exist. HTTPS is required unless the endpoint host is
 -- @127.0.0.1@, @[::1]@, or @localhost@. Redirects are not followed and writes are

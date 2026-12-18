@@ -602,7 +602,7 @@ urlEncodeParam param =
 getOuraProvider :: ActionContext -> Task Integration.IntegrationError ValidatedOAuth2ProviderConfig
 getOuraProvider ctx = do
   case Integration.lookup "oura" ctx.providerRegistry of
-    Nothing -> Task.throw (UnexpectedError "Oura provider not configured. Add Oura.makeOuraConfig to Application.withOAuth2.")
+    Nothing -> Task.throw (UnexpectedError "Oura provider not configured. Register Oura.makeOuraConfig with Web.withOAuth2Provider.")
     Just provider -> Task.yield provider
 
 -- | Check if error is Unauthorized (401) - used by withValidToken to trigger refresh

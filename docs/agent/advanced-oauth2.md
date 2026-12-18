@@ -6,15 +6,15 @@ External OAuth2 connects an authenticated application user to a provider API. In
 
 Configure inbound authentication first. `withAuth` needs an identity provider with `/.well-known/openid-configuration` and a reachable JWKS endpoint. The external API's authorization and token endpoints do not supply those identity requirements by themselves.
 
-Import `Service.Transport.Web.Application qualified as WebApp` and `Service.EventModel qualified as EventModel`. Add these settings to the model that owns the event store, Features and Web transport. `persistentStore` is a consumer-supplied `SecretStore`. `providerConfig` is an `OAuth2ProviderConfig`.
+Import `Transport.Web qualified as Web` and `Service.EventModel qualified as EventModel`. Add these settings to the model that owns the event store, Features and Web transport. `persistentStore` is a consumer-supplied `SecretStore`. `providerConfig` is an `OAuth2ProviderConfig`.
 
 ```haskell ignore
 appEventModel = EventModel.eventModel do
 	EventModel.appName "Connected app"
-	EventModel.withCapabilities (WebApp.withAuth @() (\_ -> "https://identity.example.com"))
+	EventModel.withCapabilities (Web.withAuth @() (\_ -> "https://identity.example.com"))
 	EventModel.withSecretStore @() (\_ -> persistentStore)
-	EventModel.withCapabilities (WebApp.withOAuth2StateKey "OAUTH2_STATE_KEY")
-	EventModel.withCapabilities (WebApp.withOAuth2Provider @() (\_ -> providerConfig))
+	EventModel.withCapabilities (Web.withOAuth2StateKey "OAUTH2_STATE_KEY")
+	EventModel.withCapabilities (Web.withOAuth2Provider @() (\_ -> providerConfig))
 	EventModel.features do
 		connectedAccountFlow
 ```

@@ -1,18 +1,17 @@
 module App (appEventModel) where
 
-import Service.Transport.Web.Application qualified as WebApp
 import Service.EventModel.Authoring
-import Service.Transport.Web qualified as WebTransport
 import Starter.Config (StarterConfig (..))
 import Starter.Counter.Feature (counterFlow)
+import Transport.Web qualified as Web
 
 
 appEventModel :: EventModel
 appEventModel = eventModel do
   appName "Counter"
   withConfig @StarterConfig
-  withCapabilities (WebApp.withPortFromConfig @StarterConfig (.httpPort))
+  withCapabilities (Web.withPortFromConfig @StarterConfig (.httpPort))
   withEventStore inMemory
-  WebApp.withTransport WebTransport.server
+  withCapabilities (Web.attach Web.server)
   features do
     counterFlow

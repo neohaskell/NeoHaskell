@@ -10,7 +10,7 @@
 -- app :: Application
 -- app =
 --   Application.new
---     |> Application.withAuth "https://auth.example.com"
+--     |> Web.withAuth \@() (\\_ -> "https://auth.example.com")
 --     |> Application.withService myService
 -- @
 --

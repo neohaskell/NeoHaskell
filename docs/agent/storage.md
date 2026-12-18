@@ -1,6 +1,6 @@
 # Storage
 
-Event storage, query storage, and file upload storage have separate configuration. `withEventStore` selects the accepted event history. `withQueryObjectStore` selects stored read models. `withFileUpload` selects both the blob store backend and the file lifecycle state store. A Postgres event store does not implicitly make query rows or file uploads persistent.
+Event storage, query storage, and file upload storage have separate configuration. `withEventStore` selects the accepted event history. `withQueryObjectStore` selects stored read models. `FileUpload.attach` selects both the blob store backend and the file lifecycle state store. A Postgres event store does not implicitly make query rows or file uploads persistent.
 
 ## Event history
 
@@ -14,13 +14,15 @@ The event store supports insertion preconditions, ordered reads, and subscriptio
 
 For application-owned key deletion, read [protected-value erasure](advanced-erasure.md).
 
+For PostgreSQL, import `Service.EventStore.Postgres qualified as PostgresEvents` and use `EventModel.withCapabilities (PostgresEvents.attach makeEventStore)`. The factory receives the application configuration at startup.
+
 ## Query rows
 
 For a model-backed application, call `withQueryObjectStore` before the Features that declare query Slices. Each `query @Row` Slice then registers against the selected store.
 
 For a legacy application assembled directly with `Application`, `Application.new` defaults to in-memory query storage. Call `Application.withQueryObjectStore` before `Application.withQuery @Row`, which captures the configured store factory at registration. This manual registration path remains supported and is not deprecated.
 
-`PostgresQueryObjectStoreConfig` takes the connection, pool and TLS fields. The store distinguishes query types through the query name and instance identifier.
+`PostgresQueryObjectStoreConfig` takes the connection, pool and TLS fields. Import `Service.QueryObjectStore.Postgres qualified as PostgresQueries` and call `EventModel.withCapabilities (PostgresQueries.attach queryConfig)` before the query Features. The store distinguishes query types through the query name and instance identifier.
 
 Configuring Postgres event storage without `withQueryObjectStore` still leaves query rows in memory. A query result observed before restart does not prove that the row will survive restart.
 
@@ -32,7 +34,7 @@ A snapshot cache supports entity reconstruction. It does not replace the event h
 
 ## File uploads
 
-Use `Service.FileUpload.Application` from `nh-file-upload-web`. Apply its `withFileUpload` builder through `EventModel.withCapabilities` or directly to an `Application` for in-memory file state. For PostgreSQL file state, supply the state store opener to `withFileUploadUsing`. Both builders accept a `config -> FileUploadConfig blobStore` factory for any `blobStore` type with a `BlobStoreConfig` instance from `Service.FileUpload.BlobStore`. Use `@()` when the configuration is static, or register `withConfig @AppConfig` so the factory receives the loaded application configuration at startup.
+Use `FileUpload` from `nh-file-upload-web`. Apply its `FileUpload.attach` builder through `EventModel.withCapabilities` or directly to an `Application` for in-memory file state. For PostgreSQL file state, supply the state store opener to `FileUpload.attachUsing`. Both builders accept a `config -> FileUploadConfig blobStore` factory for any `blobStore` type with a `BlobStoreConfig` instance from `Service.FileUpload.BlobStore`. Use `@()` when the configuration is static, or register `withConfig @AppConfig` so the factory receives the loaded application configuration at startup.
 
 `FileUploadConfig` from `Service.FileUpload.Core` has `blobStore`, `stateStoreBackend`, `maxFileSizeBytes`, `pendingTtlSeconds`, `cleanupIntervalSeconds`, `allowedContentTypes`, and `storeOriginalFilename`. Startup validates `maxFileSizeBytes`, `pendingTtlSeconds`, and `cleanupIntervalSeconds` as positive integers with `cleanupIntervalSeconds < pendingTtlSeconds` before calling `BlobStoreConfig.createBlobStore`. Backend initialization failures stop startup without falling back to local disk.
 
@@ -58,7 +60,7 @@ import Service.Application (Application)
 import Service.Application qualified as Application
 import Service.EventModel (EventModelAction)
 import Service.EventModel qualified as EventModel
-import Service.FileUpload.Application qualified as FileUpload
+import FileUpload qualified
 import Service.FileUpload.BlobStore.Local (LocalBlobStoreConfig (..))
 import Service.FileUpload.BlobStore.S3 (S3Config (..))
 import Service.FileUpload.Core (FileStateStoreBackend (..), FileUploadConfig (..))
@@ -96,10 +98,10 @@ s3UploadConfig =
 
 s3UploadConfiguration :: EventModelAction
 s3UploadConfiguration =
-  EventModel.withCapabilities (FileUpload.withFileUpload @() (\_ -> s3UploadConfig))
+  EventModel.withCapabilities (FileUpload.attach @() (\_ -> s3UploadConfig))
 
 localUploadApplication :: Application
 localUploadApplication =
   Application.new
-    |> FileUpload.withFileUpload @() (\_ -> localUploadConfig)
+    |> FileUpload.attach @() (\_ -> localUploadConfig)
 ```

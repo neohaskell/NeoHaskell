@@ -181,7 +181,7 @@ trustedProxyAddressFromText addressText =
 -- | HTTP/JSON transport using WAI/Warp.
 data WebTransport = WebTransport
   { port :: Int,
-    -- | Interface to bind. Set via Application.withHost.
+    -- | Interface to bind. Set via Web.withHost.
     --
     -- * @"127.0.0.1"@ (or any literal address such as @"::1"@): that address only.
     --   Loopback-only suits a reverse proxy that runs in the same network
@@ -195,18 +195,18 @@ data WebTransport = WebTransport
     -- Checked by 'validateBindHost' before the server starts.
     host :: Text,
     maxBodySize :: Int,
-    -- | Optional JWT authentication. Set via Application.withAuth.
+    -- | Optional JWT authentication. Set via Web.withAuth.
     authEnabled :: Maybe AuthEnabled,
-    -- | Optional OAuth2 provider routes. Set via Application.withOAuth2Provider.
+    -- | Optional OAuth2 provider routes. Set via Web.withOAuth2Provider.
     oauth2Config :: Maybe OAuth2Config,
-    -- | Optional file upload routes. Set via Application.withFileUpload.
+    -- | Optional file upload routes. Set via FileUpload.attach.
     fileUploadEnabled :: Maybe FileUploadEnabled,
-    -- | Optional API metadata for OpenAPI spec generation. Set via Application.withApiInfo.
+    -- | Optional API metadata for OpenAPI spec generation. Set via Web.withApiInfo.
     apiInfo :: Maybe ApiInfo,
-    -- | Optional CORS configuration. Set via Application.withCors.
+    -- | Optional CORS configuration. Set via Web.withCors.
     corsConfig :: Maybe CorsConfig,
     -- | Optional health check endpoint. Enabled by default at /health.
-    -- Set via Application.withHealthCheck or disabled via Application.withoutHealthCheck.
+    -- Set via Web.withHealthCheck or disabled via Web.withoutHealthCheck.
     healthCheck :: Maybe HealthCheckConfig,
     -- | Integration selection status for /health reporting. Set via Application.run.
     integrationStatus :: Maybe IntegrationStatus,
@@ -232,12 +232,12 @@ deriveKnownHash "WebTransport"
 -- Port defaults to 8080.
 -- Host defaults to "*4" (IPv4 preferred, IPv6 fallback, unchanged from Warp.run).
 -- X-Forwarded-For cannot override the socket peer unless a trusted proxy is configured.
--- Use Application.withHost "127.0.0.1" to bind IPv4 loopback only.
+-- Use Web.withHost "127.0.0.1" to bind IPv4 loopback only.
 -- Max body size defaults to 1MB (1048576 bytes) to prevent DoS attacks.
--- Auth is disabled by default - use Application.withAuth to enable.
--- OAuth2 is disabled by default - use Application.withOAuth2Provider to enable.
--- File uploads are disabled by default - use Application.withFileUpload to enable.
--- Health check is enabled by default at /health - use Application.withoutHealthCheck to disable.
+-- Auth is disabled by default - use Web.withAuth to enable.
+-- OAuth2 is disabled by default - use Web.withOAuth2Provider to enable.
+-- File uploads are disabled by default - use FileUpload.attach to enable.
+-- Health check is enabled by default at /health - use Web.withoutHealthCheck to disable.
 server :: WebTransport
 server =
   WebTransport
@@ -414,8 +414,8 @@ warpSettings transport =
     |> Warp.setHost (hostPreference transport.host)
 
 
--- | Apply the application-level bind overrides ('Application.withHost' /
--- 'Application.withPort') to a registered transport. An absent override keeps
+-- | Apply the application-level bind overrides (@Web.withHost@ /
+-- @Web.withPort@) to a registered transport. An absent override keeps
 -- the transport's own setting, so a custom @server { port = ... }@ survives
 -- when only the host is overridden (and the other way round). Pure, so the
 -- composition rule is testable without starting a server.
@@ -452,9 +452,9 @@ validateBindHost hostText
   | Text.contains "/" hostText =
       Just [fmt|bind host "#{hostText}" looks like a URL or path; use a bare address such as "127.0.0.1", not "http://127.0.0.1"|]
   | Text.contains "]:" hostText || (hostText |> Text.indexes ":" |> Array.length) == 1 =
-      Just [fmt|bind host "#{hostText}" carries a port; set the port with Application.withPort instead|]
+      Just [fmt|bind host "#{hostText}" carries a port; set the port with Web.withPort instead|]
   | hasMalformedBindBrackets hostText =
-      Just [fmt|bind host "#{hostText}" has malformed brackets; brackets may only wrap an IPv6 literal such as "[::1]", and ports belong in Application.withPort|]
+      Just [fmt|bind host "#{hostText}" has malformed brackets; brackets may only wrap an IPv6 literal such as "[::1]", and ports belong in Web.withPort|]
   | otherwise = Nothing
 
 

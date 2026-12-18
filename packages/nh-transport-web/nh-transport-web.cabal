@@ -55,7 +55,7 @@ library
   exposed-modules:
     Schema.OpenApi
     Service.Transport.Web
-    Service.Transport.Web.Application
+    Transport.Web
     Service.Transport.Web.BuiltinSchemas
     Service.Transport.Web.Readiness
     Service.Transport.Web.SwaggerUI

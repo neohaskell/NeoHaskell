@@ -2,6 +2,7 @@ module Service.QueryObjectStore.Postgres (
   PostgresQueryObjectStoreConfig (..),
   QueryObjectStoreError (..),
   CheckpointStore (..),
+  attach,
   newFromConfig,
   createCheckpointStore,
 ) where
@@ -27,6 +28,8 @@ import Json qualified
 import Maybe (Maybe (..))
 import Result (Result (..))
 import Result qualified
+import Service.Application (CapabilityTarget)
+import Service.Application qualified as Application
 import Service.Infra.Postgres.ConnectionConfig qualified as ConnectionConfig
 import Service.EventStore.Postgres.ErasableKeys qualified as ErasableKeys
 import Service.QueryObjectStore.Core (Error (..), QueryObjectStore (..))
@@ -81,6 +84,11 @@ instance Core.QueryObjectStoreConfig PostgresQueryObjectStoreConfig where
   createQueryObjectStore config queryName =
     newFromConfig config queryName
       |> Task.mapError toText
+
+
+-- | Select PostgreSQL storage for queries registered after this setting.
+attach :: (CapabilityTarget target) => PostgresQueryObjectStoreConfig -> target -> target
+attach config app = Application.withQueryObjectStore config app
 
 
 -- | Create a Postgres-backed QueryObjectStore from the given config.

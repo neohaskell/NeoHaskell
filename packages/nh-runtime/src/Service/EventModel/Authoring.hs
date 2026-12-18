@@ -16,7 +16,6 @@ import Service.EventModel as Model (
   appName,
   withConfig,
   withCapabilities,
-  withIntegration,
   withSecretStore,
   withQueryObjectStore,
   withTransport,

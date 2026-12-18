@@ -47,13 +47,14 @@ HTTP構成の`onSuccess`コールバックは、レスポンスが届いたこ�
 
 ## 登録済みリクエストアダプター <a id="adapters" />
 
-[`Service.Integration.Adapter`](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/core/service/Service/Integration/Adapter.hs)には、もう1つの方法が定義されています。アダプターの`Integration`クラスをファサードモジュールのものと区別するため、修飾名付きでインポートします。
+[`Service.Integration.Adapter`](https://github.com/neohaskell/NeoHaskell/blob/main/packages/nh-contracts/src/Service/Integration/Adapter.hs)には、もう1つの方法が定義されています。アダプターの`Integration`クラスをファサードモジュールのものと区別するため、修飾名付きでインポートします。
 
 ```haskell
-import Service.Integration.Adapter qualified as Adapter
+import Service.Integration qualified as Adapter
+import Service.Integration.Adapter qualified as RequestAdapter
 ```
 
-`Adapter.Integration request`インスタンスで`Adapter.Response request`を選び、次のメソッドを実装します。
+`RequestAdapter.Integration request`インスタンスで`RequestAdapter.Response request`を選び、次のメソッドを実装します。
 
 ```haskell
 runReal :: request -> Task IntegrationError (Response request)
@@ -66,7 +67,7 @@ runFake :: request -> Task IntegrationError (Response request)
 
 ```haskell
 Application.new
-  |> Application.withIntegration @ShippingRequest
+  |> Adapter.attach @ShippingRequest
 ```
 
 `ShippingRequest`はアダプターのリクエスト型を表します。登録にはアダプターのインスタンス、リクエストとレスポンスのランタイム型情報、`TypeName.Inspectable request`が必要です。起動時にディスパッチレジストリーの項目を作成します。イベントハンドラーを登録するものでも、注文をリクエストに対応付けるものでも、受信コマンドを用意するものでもありません。

@@ -86,7 +86,7 @@ configDependentGuidance :: Text
 configDependentGuidance =
   "\n\nIf you need config values to build your Application, use:\n\
   \  |> Application.withEventStore makeEventStoreConfig\n\
-  \  |> Application.withFileUpload makeFileUploadConfig\n\
+  \  |> FileUpload.attach makeFileUploadConfig\n\
   \\n\
   \The config type is inferred from your factory function signature."
 

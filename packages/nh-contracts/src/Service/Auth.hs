@@ -91,7 +91,7 @@ data RequestContext = RequestContext
   , trustedBypass :: Bool
   -- ^ When True, the command executor's 'canExecuteImpl' gate is skipped.
   -- Set by 'trustedContext' for transports that ran without JWT auth
-  -- configured ('Application.withAuth' not wired); preserves the
+  -- configured (@Web.withAuth@ not wired); preserves the
   -- "no-auth deployment" semantics where every command was reachable
   -- regardless of its 'canAccess' declaration. False on every other
   -- constructor.
@@ -154,7 +154,7 @@ authenticatedContext claims = do
 -- context is supplied, so every command remains reachable regardless of
 -- its 'canAccess' declaration. Only the Web transport should construct
 -- this — and only when 'authEnabled = Nothing' (i.e. the application
--- never wired 'Application.withAuth').
+-- never wired @Web.withAuth@).
 --
 -- Tests that exercise the gate should use 'anonymousContext' or
 -- 'authenticatedContext'; 'trustedContext' is reserved for the

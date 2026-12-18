@@ -57,6 +57,7 @@ library
     Service.Transport.Mcp.JsonRpc
     Service.Transport.Mcp.Protocol
     Service.Transport.Mcp.Response
+    Transport.Mcp
   build-depends:
     aeson,
     base,

@@ -47,13 +47,14 @@ action ::
 
 ## Зарегистрированные адаптеры запросов <a id="adapters" />
 
-В модуле [`Service.Integration.Adapter`](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/core/service/Service/Integration/Adapter.hs) описан другой вариант. Импортируйте его с квалификатором, чтобы его класс `Integration` отличался от модуля фасада:
+В модуле [`Service.Integration.Adapter`](https://github.com/neohaskell/NeoHaskell/blob/main/packages/nh-contracts/src/Service/Integration/Adapter.hs) описан другой вариант. Импортируйте его с квалификатором, чтобы его класс `Integration` отличался от модуля фасада:
 
 ```haskell
-import Service.Integration.Adapter qualified as Adapter
+import Service.Integration qualified as Adapter
+import Service.Integration.Adapter qualified as RequestAdapter
 ```
 
-Экземпляр `Adapter.Integration request` выбирает тип `Adapter.Response request` и реализует такие методы:
+Экземпляр `RequestAdapter.Integration request` выбирает тип `RequestAdapter.Response request` и реализует такие методы:
 
 ```haskell
 runReal :: request -> Task IntegrationError (Response request)
@@ -66,7 +67,7 @@ runFake :: request -> Task IntegrationError (Response request)
 
 ```haskell
 Application.new
-  |> Application.withIntegration @ShippingRequest
+  |> Adapter.attach @ShippingRequest
 ```
 
 `ShippingRequest` обозначает тип запроса вашего адаптера. Для регистрации нужны экземпляр адаптера, информация о типах запроса и ответа во время выполнения и `TypeName.Inspectable request`. При запуске приложения она создаёт запись в реестре диспетчеризации. Регистрация не добавляет обработчик событий, не преобразует заказ в этот запрос и не задаёт принимающую команду.

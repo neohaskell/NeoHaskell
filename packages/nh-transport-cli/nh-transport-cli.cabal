@@ -55,6 +55,7 @@ library
   exposed-modules:
     Service.Transport.Cli
     Service.Transport.Cli.Output
+    Transport.Cli
   build-depends:
     base,
     nh-contracts,

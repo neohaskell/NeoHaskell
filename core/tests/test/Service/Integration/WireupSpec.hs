@@ -1,6 +1,6 @@
 -- | End-to-end wire-up spec for ADR-0055 integrations.
 --
--- Covers the path @Application.withIntegration@ → @buildIntegrationContext@
+-- Covers the path @Adapter.attach@ → @buildIntegrationContext@
 -- (via @IntegrationRegistrationEntry.registerInto@) → @DispatchRegistry@ →
 -- @ShimEmit.emit@ for real, fake, hybrid, and unregistered cases.
 module Service.Integration.WireupSpec where
@@ -8,6 +8,7 @@ module Service.Integration.WireupSpec where
 import Array qualified
 import Core
 import Service.Application qualified as Application
+import Service.Integration qualified as Adapter
 import Service.Integration.DispatchRegistry (DispatchRegistry)
 import Service.Integration.DispatchRegistry qualified as DispatchRegistry
 import Service.Integration.IntegrationError (IntegrationError (..))
@@ -32,19 +33,19 @@ buildRegistry app selection =
 spec :: Spec Unit
 spec = do
   describe "Service.Integration wire-up (ADR-0055)" do
-    describe "withIntegration + DispatchRegistry" do
+    describe "Adapter.attach + DispatchRegistry" do
       it "registers each declared integration exactly once" \_ -> do
         let app =
               Application.new
-                |> Application.withIntegration @SendEmail
-                |> Application.withIntegration @ChargeIntent
+                |> Adapter.attach @SendEmail
+                |> Adapter.attach @ChargeIntent
         let registry = buildRegistry app Real
         DispatchRegistry.size registry |> shouldBe 2
 
       it "ShimEmit.emit routes SendEmail through runReal in real mode" \_ -> do
         let app =
               Application.new
-                |> Application.withIntegration @SendEmail
+                |> Adapter.attach @SendEmail
         let registry = buildRegistry app Real
         let req = mkSendEmail "alice@example.com" "template-001"
         result <- ShimEmit.emit registry req |> Task.asResult
@@ -56,7 +57,7 @@ spec = do
       it "ShimEmit.emit routes SendEmail through runFake in fake mode" \_ -> do
         let app =
               Application.new
-                |> Application.withIntegration @SendEmail
+                |> Adapter.attach @SendEmail
         let registry = buildRegistry app Fake
         let req = mkSendEmail "alice@example.com" "template-001"
         result <- ShimEmit.emit registry req |> Task.asResult
@@ -67,8 +68,8 @@ spec = do
       it "ShimEmit.emit honours hybrid mode — named integration fakes, others go real" \_ -> do
         let app =
               Application.new
-                |> Application.withIntegration @SendEmail
-                |> Application.withIntegration @ChargeIntent
+                |> Adapter.attach @SendEmail
+                |> Adapter.attach @ChargeIntent
         let registry =
               buildRegistry app (Hybrid (Array.fromLinkedList ["ChargeIntent"]))
         -- ChargeIntent is named: should run fake (returns "captured")
@@ -89,7 +90,7 @@ spec = do
         -- entries fail loudly per ADR-0055 §6 (no silent fallback to runReal).
         let app =
               Application.new
-                |> Application.withIntegration @ChargeIntent
+                |> Adapter.attach @ChargeIntent
         let registry = buildRegistry app Real
         let req = mkSendEmail "missing@example.com" "t"
         result <- ShimEmit.emit registry req |> Task.asResult
@@ -102,7 +103,7 @@ spec = do
       it "ShimEmit.emit in hybrid mode falls through to runReal for non-named integration" \_ -> do
         let app =
               Application.new
-                |> Application.withIntegration @SendEmail
+                |> Adapter.attach @SendEmail
         let registry = buildRegistry app (Hybrid (Array.fromLinkedList ["NonExistent"]))
         let req = mkSendEmail "alice@example.com" "template-001"
         result <- ShimEmit.emit registry req |> Task.asResult
@@ -114,15 +115,15 @@ spec = do
       it "registering the same integration twice results in size 1 (last-write-wins)" \_ -> do
         let app =
               Application.new
-                |> Application.withIntegration @SendEmail
-                |> Application.withIntegration @SendEmail
+                |> Adapter.attach @SendEmail
+                |> Adapter.attach @SendEmail
         let registry = buildRegistry app Fake
         DispatchRegistry.size registry |> shouldBe 1
 
       it "Hybrid [] routes all integrations through runReal" \_ -> do
         let app =
               Application.new
-                |> Application.withIntegration @SendEmail
+                |> Adapter.attach @SendEmail
         let registry = buildRegistry app (Hybrid (Array.fromLinkedList []))
         let req = mkSendEmail "alice@example.com" "template-001"
         result <- ShimEmit.emit registry req |> Task.asResult

@@ -26,6 +26,8 @@ File state is also separate from the mug shop's event history and query rows. Ke
 
 ## Upload configuration
 
+The mug-shop example uses the tutorial's pinned revision. For a project that imports `Transport.Web`, use `FileUpload.attach` and the local blob-store configuration shown below.
+
 In `src/App.hs`, add the file-upload types beside the existing imports:
 
 ```haskell
@@ -52,6 +54,20 @@ EventModel.withFileUpload @() (\_ -> FileUploadConfig {
 The factory receives `()`, meaning it needs no application configuration value. This example accepts text files up to 1 MiB and keeps their original filenames. `.neo/uploads` is the directory chosen for this exercise; use another directory if appropriate. NeoHaskell creates it when needed. The `Just` value supplies an allowlist containing one content type; `Nothing` would permit any content type.
 
 A pending upload expires after 120 seconds. That deliberately short interval lets us observe expiry during the exercise. `cleanupIntervalSeconds` is a cleanup-worker setting, but ordinary application startup does not launch that worker. Expiry prevents retrieval; it does not establish that bytes have been removed from disk.
+
+With `Transport.Web`, add `nh-file-upload` and `nh-file-upload-web` to the [project dependencies](../../reference/configuration/project/) in `neo.json`. Import `FileUpload` qualified and import `LocalBlobStoreConfig (..)` from `Service.FileUpload.BlobStore.Local`. Keep the `Service.FileUpload.Core` imports and use the same policy with the local blob store:
+
+```haskell wrap
+EventModel.withCapabilities (FileUpload.attach @() (\_ -> FileUploadConfig {
+  blobStore = LocalBlobStoreConfig {rootDir = ".neo/uploads"},
+  stateStoreBackend = InMemoryStateStore,
+  maxFileSizeBytes = 1048576,
+  pendingTtlSeconds = 120,
+  cleanupIntervalSeconds = 15,
+  allowedContentTypes = Just ["text/plain"],
+  storeOriginalFilename = True
+}))
+```
 
 Start the application using `neo --ci run`. The new configuration enables `POST /files/upload` and `GET /files/<reference>` alongside the existing command and query routes. The visual IDE models application behavior; use the HTTP requests below to exercise file transfer.
 
@@ -90,5 +106,7 @@ The [file lifecycle implementation](https://github.com/neohaskell/NeoHaskell/blo
 `InMemoryStateStore` is useful for this exercise because it requires no database. Restarting the application loses those file records even if `.neo/uploads` remains intact. A download then cannot find the reference. The simple event store used by the mug shop does not reconstruct these records.
 
 For durable file metadata, select `PostgresStateStore` in the file-upload configuration. Its fields are `pgHost`, `pgPort`, `pgDatabase`, `pgUser`, `pgPassword`, `pgSslMode`, and `pgSslRootCert`. Supply them from application configuration and preserve the database along with the blob directory. The event-store and query-store settings remain separate choices, even when all three use the same PostgreSQL server.
+
+With `Transport.Web`, also add `nh-file-upload-postgres` to `neo.json`. Import `Service.FileUpload.FileStateStore.Postgres` qualified as `PostgresFileStore` and apply the configuration factory with `FileUpload.attachUsing PostgresFileStore.openStateStore` inside `EventModel.withCapabilities`.
 
 A reference whose metadata exists but whose blob is missing returns HTTP 500 with `File content missing`. Recovering event history or query rows cannot recreate those bytes. A usable backup therefore needs the file state and blob directory together, as well as any application history that refers to the files.

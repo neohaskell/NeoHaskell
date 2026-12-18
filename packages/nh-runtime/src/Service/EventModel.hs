@@ -49,7 +49,6 @@ module Service.EventModel (
   withCapabilities,
   appName,
   withConfig,
-  withIntegration,
   withSecretStore,
   withEventStore,
   withQueryObjectStore,
@@ -150,8 +149,6 @@ import Service.EventModel.Types (
  )
 import Service.EventModel.Types qualified as Types
 import Service.EventStore (EventStoreConfig)
-import Service.Integration.Adapter (Integration)
-import Service.Integration.Adapter qualified as Adapter
 import Service.InboundIntegration.Core (InboundIntegration (..))
 import Service.Integration.Dispatcher (DispatcherConfig)
 import Service.OutboundIntegration.Core (OutboundIntegration (..))
@@ -374,24 +371,13 @@ withConfig :: forall config. (HasParser config, Typeable config) => EventModelAc
 withConfig = Writer.tell [ModelConfigRegistration (Application.withConfig @config)]
 
 
--- | Configure a backend or transport with builders from its capability package.
+-- | Register a backend, transport or typed adapter, or configure its settings.
 withCapabilities :: (CapabilityBuilder -> CapabilityBuilder) -> EventModelAction
 withCapabilities configure = withApplicationConfiguration (Application.applyCapabilities configure)
 
 
 withApplicationConfiguration :: (Application -> Application) -> EventModelAction
 withApplicationConfiguration configure = Writer.tell [ModelConfiguration configure]
-
-
-withIntegration ::
-  forall request.
-  ( Integration request,
-    Typeable request,
-    Typeable (Adapter.Response request),
-    TypeName.Inspectable request
-  ) =>
-  EventModelAction
-withIntegration = withApplicationConfiguration (Application.withIntegration @request)
 
 
 withSecretStore :: forall config. (Typeable config) => (config -> SecretStore) -> EventModelAction

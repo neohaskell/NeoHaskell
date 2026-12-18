@@ -324,10 +324,33 @@ fn walk_hs(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 pub(super) fn has_single_web_transport(app: &str) -> bool {
-    let mut registrations = app.lines()
-        .map(|line| line.split("--").next().unwrap_or("").trim())
-        .filter_map(|line| line.split_once("withTransport ").map(|(_, value)| value.trim()));
-    matches!(registrations.next(), Some("WebTransport.server")) && registrations.next().is_none()
+    let mut found_web = false;
+    for line in app.lines() {
+        let code = line.split("--").next().unwrap_or("");
+        let mut words = code.split_whitespace();
+        while let Some(word) = words.next() {
+            let function = word.trim_start_matches('(');
+            let default_server = match function {
+                "Web.attach" => "Web.server",
+                "Transport.Web.attach" => "Transport.Web.server",
+                "Cli.attach" | "Transport.Cli.attach" | "Mcp.attach" | "Transport.Mcp.attach" => {
+                    return false;
+                }
+                _ if function.rsplit('.').next() == Some("withTransport") => "WebTransport.server",
+                _ => continue,
+            };
+            let server = words.next().map(|server| server.trim_end_matches(')'));
+            if found_web
+                || server != Some(default_server)
+                || !words.all(|word| word.chars().all(|character| character == ')'))
+            {
+                return false;
+            }
+            found_web = true;
+            break;
+        }
+    }
+    found_web
 }
 
 fn parse_command_file(path: &Path, known_events: &[String], web_only: bool) -> Option<CommandInfo> {

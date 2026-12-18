@@ -7,7 +7,7 @@ import Auth.OAuth2.Types (ClientId (..), Provider (..), Scope (..), mkClientSecr
 import Auth.SecretStore (TokenKey (..))
 import Integration qualified
 import Result qualified as Result
-import Service.Transport.Web.Application (ApiInfo (..))
+import Transport.Web (ApiInfo (..))
 import Service.EventStore.Postgres (PostgresEventStore (..))
 import Testbed.AccountConnection.Commands.RecordAccountConnection (
   RecordAccountConnection (..),

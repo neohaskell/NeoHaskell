@@ -42,7 +42,7 @@ cartFlow = feature "Cart flow" do
 
 ## Compose the application Event Model
 
-Import the Feature action, `Service.EventModel.Authoring`, `Service.Transport.Web qualified as WebTransport` and `Service.Transport.Web.Application qualified as WebApp` into the model module. Register shared configuration before the Features so each integration receives the loaded configuration at startup.
+Import the Feature action, `Service.EventModel.Authoring`, `Transport.Web qualified as Web` into the model module. Register shared configuration before the Features so each integration receives the loaded configuration at startup.
 
 ```haskell ignore
 appEventModel :: EventModel
@@ -50,9 +50,9 @@ appEventModel = eventModel do
 	appName "Cart"
 	withConfig @AppConfig
 	withEventStore makeEventStoreConfig
-	WebApp.withTransport WebTransport.server
-	withCapabilities (WebApp.withHost "127.0.0.1")
-	withCapabilities (WebApp.withPort 8080)
+	withCapabilities (Web.attach Web.server)
+	withCapabilities (Web.withHost "127.0.0.1")
+	withCapabilities (Web.withPort 8080)
 	features do
 		cartFlow
 
@@ -73,7 +73,7 @@ The compiler requires an `Entity` instance, a `Command` instance, and a `Query` 
 
 The entity declaration generates its Event ADT. The launcher validates the application before starting it. The model registers every declared command, query, outbound handler, and typed inbound worker. A query subscribes only to its declared `readsFrom` entities and `onEvent` payloads. A query with multiple sources receives updates from each declared entity. Distinct outbound handler types may subscribe to the same payload and both run.
 
-The model also accepts `withQueryObjectStore`, `withSecretStore`, `withIntegration @Request` and `withDispatcherConfig`. Use `withCapabilities` for [file uploads](storage.md#file-uploads) and Web settings. The Web module provides `withApiInfo`, `withAuth`, `withAuthOverrides`, `withCors`, `withHealthCheck`, `withoutHealthCheck`, `useReadinessEndpoint`, `withOAuth2StateKey` and `withOAuth2Provider`. Use the named builders for configuration. The Event Model exposes no arbitrary `Application -> Application` callback because it could register a command or bypass the duplicate `withConfig` check. Put `withQueryObjectStore` before query Features and `withOAuth2StateKey` before `withOAuth2Provider`. Attach a lifecycle worker to its outbound Slice with `outboundLifecycle`.
+The model also accepts `withQueryObjectStore`, `withSecretStore`, `withCapabilities (Adapter.attach @Request)` (import `Service.Integration qualified as Adapter`) and `withDispatcherConfig`. Use `withCapabilities` for [file uploads](storage.md#file-uploads) and Web settings. The Web module provides `withApiInfo`, `withAuth`, `withAuthOverrides`, `withCors`, `withHealthCheck`, `withoutHealthCheck`, `useReadinessEndpoint`, `withOAuth2StateKey` and `withOAuth2Provider`. Use the named builders for configuration. The Event Model exposes no arbitrary `Application -> Application` callback because it could register a command or bypass the duplicate `withConfig` check. Put `withQueryObjectStore` before query Features and `withOAuth2StateKey` before `withOAuth2Provider`. Attach a lifecycle worker to its outbound Slice with `outboundLifecycle`.
 
 Direct `Application` assembly remains a supported legacy path. Its manual registration builders, including `withService`, `withQuery`, and `withOutbound`, are not deprecated and have no announced removal schedule. A model-backed executable needs no separate authored registration list.
 

@@ -54,7 +54,6 @@ library
   hs-source-dirs: src
   exposed-modules:
     Service.QueryObjectStore.Postgres
-    Service.QueryObjectStore.Postgres.Application
   build-depends:
     base,
     hasql < 1.10,

@@ -1,16 +1,19 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
--- | Configure HTTP transport, binding, health checks and authentication for
--- a 'Application.Application'. Register a server with 'withWebTransport' and
--- apply the optional settings before or after registration.
-module Service.Transport.Web.Application (
+-- | Register an HTTP server with 'attach'. Configure its address, health
+-- checks and authentication before or after registration.
+module Transport.Web (
+  WebTransport (..),
+  server,
+  CorsConfig (..),
+  TrustedProxyAddress,
+  trustedProxyAddressFromText,
   WebSettings (..),
   OAuth2Setup (..),
   ApiInfo (..),
   defaultApiInfo,
   settings,
-  withWebTransport,
-  withTransport,
+  attach,
   withHost,
   withPort,
   withPortFromConfig,
@@ -59,13 +62,12 @@ import Service.Application.Capability (Capability (..), ConfigValue, LoadedConfi
 import Service.Application.Capability qualified as Capability
 import Service.Application.Transports (guardQueryByIdEndpoint, guardQueryEndpoint)
 import Service.Application.Types (ApiInfo (..), defaultApiInfo)
-import Service.EventModel qualified as EventModel
 import Service.FileUpload.Core (InternalFileUploadConfig (..))
 import Service.FileUpload.Web (FileUploadSetup (..))
 import Service.FileUpload.Web qualified as FileUpload
 import Service.Query.Subscriber qualified as Subscriber
 import Service.Transport (Endpoints (..), QueryByIdEndpoint (..), Transport (..))
-import Service.Transport.Web (WebTransport (..))
+import Service.Transport.Web (CorsConfig (..), TrustedProxyAddress, WebTransport (..), server, trustedProxyAddressFromText)
 import Service.Transport.Web qualified as Web
 import Service.Transport.Web.Readiness (ReadinessConfig (..))
 import Task (Task)
@@ -127,14 +129,9 @@ configure update app =
   Application.withCapability webCapability (\existing -> update (Maybe.withDefault defaultSettings existing)) app
 
 
--- | Register the server and its Web settings in an Event Model.
-withTransport :: WebTransport -> EventModel.EventModelAction
-withTransport transport = EventModel.withCapabilities (withWebTransport transport)
-
-
 -- | Register the HTTP server and apply Application's Web-specific settings.
-withWebTransport :: (CapabilityTarget target) => WebTransport -> target -> target
-withWebTransport transport app =
+attach :: (CapabilityTarget target) => WebTransport -> target -> target
+attach transport app =
   app
     |> Application.withTransport transport
     |> configure (\current -> current {registeredTransport = Just transport})
@@ -228,8 +225,8 @@ webCapability web = Capability
 validateStaticBindings :: WebSettings -> Task Text Unit
 validateStaticBindings web =
   Task.when (web.registeredTransport |> Maybe.map (always True) |> Maybe.withDefault False) do
-    rejectInvalid "Application.withHost" (web.bindHost |> Maybe.andThen Web.validateBindHost)
-    rejectInvalid "Application.withPort" (web.bindPort |> Maybe.andThen Web.validateBindPort)
+    rejectInvalid "Web.withHost" (web.bindHost |> Maybe.andThen Web.validateBindHost)
+    rejectInvalid "Web.withPort" (web.bindPort |> Maybe.andThen Web.validateBindPort)
 
 
 rejectInvalid :: Text -> Maybe Text -> Task Text Unit
@@ -373,8 +370,8 @@ runWebTransport transport resources subscriber endpoints = do
                 }
             , maxBodySize = max ready.maxBodySize (fromIntegral setup.config.maxFileSizeBytes)
             }
-  rejectInvalid "Application.withHost" (Web.validateBindHost configured.host)
-  rejectInvalid "Application.withPort" (Web.validateBindPort configured.port)
+  rejectInvalid "Web.withHost" (Web.validateBindHost configured.host)
+  rejectInvalid "Web.withPort" (Web.validateBindPort configured.port)
   let bound = Endpoints
         { transport = configured
         , commandEndpoints = endpoints.commandEndpoints

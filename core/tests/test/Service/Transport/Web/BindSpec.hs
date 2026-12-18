@@ -1,6 +1,5 @@
 module Service.Transport.Web.BindSpec where
 
-import Service.Transport.Web.Application qualified as WebApp
 import Array qualified
 import AtomicVar (AtomicVar)
 import AtomicVar qualified
@@ -34,6 +33,7 @@ import Task qualified
 import Test
 import Text qualified
 import Uuid qualified
+import Transport.Web qualified as Web
 
 
 data CleanupProbeCommand = CleanupProbeCommand
@@ -137,40 +137,40 @@ spec = do
 
     describe "Application builders" do
       it "withHost records the bind host" \_ -> do
-        let app = Application.new |> WebApp.withHost "127.0.0.1"
-        (WebApp.settings app).bindHost |> shouldBe (Just "127.0.0.1")
+        let app = Application.new |> Web.withHost "127.0.0.1"
+        (Web.settings app).bindHost |> shouldBe (Just "127.0.0.1")
 
       it "withPort records the bind port" \_ -> do
-        let app = Application.new |> WebApp.withPort 9090
-        (WebApp.settings app).bindPort |> shouldBe (Just 9090)
+        let app = Application.new |> Web.withPort 9090
+        (Web.settings app).bindPort |> shouldBe (Just 9090)
 
       it "bind host and port are unset on a new Application" \_ -> do
-        (WebApp.settings Application.new).bindHost |> shouldBe Nothing
-        (WebApp.settings Application.new).bindPort |> shouldBe Nothing
+        (Web.settings Application.new).bindHost |> shouldBe Nothing
+        (Web.settings Application.new).bindPort |> shouldBe Nothing
 
     describe "EventModel builders" do
       it "EventModel.withHost and EventModel.withPort lower onto Application" \_ -> do
         let assembled = EventModel.eventModel do
               EventModel.appName "BindFixture"
-              EventModel.withCapabilities (WebApp.withWebTransport server)
-              EventModel.withCapabilities (WebApp.withHost "127.0.0.1")
-              EventModel.withCapabilities (WebApp.withPort 9192)
+              EventModel.withCapabilities (Web.attach server)
+              EventModel.withCapabilities (Web.withHost "127.0.0.1")
+              EventModel.withCapabilities (Web.withPort 9192)
               EventModel.features do
                 bindFixtureFeatures
         case EventModel.validate assembled of
           Err problem -> fail [fmt|unexpected EventModel error: #{problem}|]
           Ok model -> do
             let app = EventModel.toApplication model
-            (WebApp.settings app).bindHost |> shouldBe (Just "127.0.0.1")
-            (WebApp.settings app).bindPort |> shouldBe (Just 9192)
+            (Web.settings app).bindHost |> shouldBe (Just "127.0.0.1")
+            (Web.settings app).bindPort |> shouldBe (Just 9192)
 
       it "binds loopback and custom port assembled through EventModel" \_ -> do
         freePort <- getOwnedFreePort
         let assembled = EventModel.eventModel do
               EventModel.appName "BindRuntimeFixture"
-              EventModel.withCapabilities (WebApp.withWebTransport server)
-              EventModel.withCapabilities (WebApp.withHost "127.0.0.1")
-              EventModel.withCapabilities (WebApp.withPort freePort)
+              EventModel.withCapabilities (Web.attach server)
+              EventModel.withCapabilities (Web.withHost "127.0.0.1")
+              EventModel.withCapabilities (Web.withPort freePort)
               EventModel.features do
                 bindFixtureFeatures
         case EventModel.validate assembled of
@@ -205,15 +205,15 @@ spec = do
       it "withHost and withPort apply whether they come before or after withTransport" \_ -> do
         let before =
               Application.new
-                |> WebApp.withHost "127.0.0.1"
-                |> WebApp.withPort 9191
-                |> WebApp.withWebTransport server
+                |> Web.withHost "127.0.0.1"
+                |> Web.withPort 9191
+                |> Web.attach server
         let after =
               Application.new
-                |> WebApp.withWebTransport server
-                |> WebApp.withHost "127.0.0.1"
-                |> WebApp.withPort 9191
-        let bound app = applyBindOverrides (WebApp.settings app).bindHost (WebApp.settings app).bindPort server
+                |> Web.attach server
+                |> Web.withHost "127.0.0.1"
+                |> Web.withPort 9191
+        let bound app = applyBindOverrides (Web.settings app).bindHost (Web.settings app).bindPort server
         (bound before).host |> shouldBe "127.0.0.1"
         (bound before).port |> shouldBe 9191
         (bound after).host |> shouldBe "127.0.0.1"
@@ -311,9 +311,9 @@ spec = do
           freePort <- getOwnedFreePort
           (app, hits, body) <- newIdentityApplication
             (Application.new
-              |> WebApp.withWebTransport server
-              |> WebApp.withHost host
-              |> WebApp.withPort freePort)
+              |> Web.attach server
+              |> Web.withHost host
+              |> Web.withPort freePort)
           let probe = do
                 owned <- probeOwnedInstanceAt "[::1]" hits body freePort 50
                 owned |> shouldBe True
@@ -329,9 +329,9 @@ spec = do
           freePort <- getDifferentFreePort occupiedPort
           let custom = server {host = "*4", port = occupiedPort}
           let app = Application.new
-                |> WebApp.withHost "127.0.0.1"
-                |> WebApp.withPort freePort
-                |> WebApp.withWebTransport custom
+                |> Web.withHost "127.0.0.1"
+                |> Web.withPort freePort
+                |> Web.attach custom
           withOwnedBindAt freePort app
 
       it "applies host and port set after withTransport at runtime" \_ -> do
@@ -339,23 +339,23 @@ spec = do
           freePort <- getDifferentFreePort occupiedPort
           let custom = server {host = "*4", port = occupiedPort}
           let app = Application.new
-                |> WebApp.withWebTransport custom
-                |> WebApp.withHost "127.0.0.1"
-                |> WebApp.withPort freePort
+                |> Web.attach custom
+                |> Web.withHost "127.0.0.1"
+                |> Web.withPort freePort
           withOwnedBindAt freePort app
 
       it "preserves a custom registered host and port with absent overrides at runtime" \_ -> do
         freePort <- getOwnedFreePort
         let custom = server {host = "127.0.0.1", port = freePort}
-        let app = Application.new |> WebApp.withWebTransport custom
+        let app = Application.new |> Web.attach custom
         withOwnedBindAt freePort app
 
       it "preserves a custom registered port with a host-only override at runtime" \_ -> do
         freePort <- getOwnedFreePort
         let custom = server {host = "*4", port = freePort}
         let app = Application.new
-              |> WebApp.withWebTransport custom
-              |> WebApp.withHost "127.0.0.1"
+              |> Web.attach custom
+              |> Web.withHost "127.0.0.1"
         withOwnedBindAt freePort app
 
       it "preserves a custom registered host with a port-only override at runtime" \_ -> do
@@ -363,8 +363,8 @@ spec = do
           freePort <- getDifferentFreePort occupiedPort
           let custom = server {host = "127.0.0.1", port = occupiedPort}
           let app = Application.new
-                |> WebApp.withWebTransport custom
-                |> WebApp.withPort freePort
+                |> Web.attach custom
+                |> Web.withPort freePort
           withOwnedBindAt freePort app
 
     describe "owned runtime probe controls" do
@@ -372,9 +372,9 @@ spec = do
         _ <- ownedNonLoopbackAddress
         freePort <- getOwnedFreePort
         let app = Application.new
-              |> WebApp.withWebTransport server
-              |> WebApp.withHost "127.0.0.1"
-              |> WebApp.withPort freePort
+              |> Web.attach server
+              |> Web.withHost "127.0.0.1"
+              |> Web.withPort freePort
         withOwnedBindAt freePort app
 
       it "a wildcard listener defeats the owned-interface bind probe" \_ -> do
@@ -383,8 +383,8 @@ spec = do
         freePort <- getOwnedFreePort
         (app, hits, body) <- newIdentityApplication
           (Application.new
-            |> WebApp.withWebTransport server
-            |> WebApp.withPort freePort)
+            |> Web.attach server
+            |> Web.withPort freePort)
         let probe = do
               owned <- probeOwnedInstance hits body freePort 50
               owned |> shouldBe True
@@ -411,9 +411,9 @@ spec = do
               outcome <- Task.fromIO do
                 GhcWarp.testWithApplication (pure competitor) \port -> Task.runResult do
                   let app = identified
-                        |> WebApp.withWebTransport server
-                        |> WebApp.withHost "127.0.0.1"
-                        |> WebApp.withPort port
+                        |> Web.attach server
+                        |> Web.withHost "127.0.0.1"
+                        |> Web.withPort port
                   -- First prove the intended Application cannot bind. Do not
                   -- assume task failure merely because a probe rejected it.
                   result <- Application.runWith eventStore app |> Task.asResult
@@ -446,9 +446,9 @@ spec = do
                 let app = Application.new
                       |> Application.withInbound @() (\_ -> ownedInbound fixture)
                       |> Application.withTransport (ABindCleanupBarrier fixture)
-                      |> WebApp.withWebTransport server
-                      |> WebApp.withHost "127.0.0.1"
-                      |> WebApp.withPort occupiedPort
+                      |> Web.attach server
+                      |> Web.withHost "127.0.0.1"
+                      |> Web.withPort occupiedPort
                 result <-
                   Application.runWith callerStore app
                     |> Task.asResult
@@ -484,10 +484,10 @@ spec = do
         healthPath <- uniqueHealthPath
         let app =
               Application.new
-                |> WebApp.withWebTransport server
-                |> WebApp.withHost "127.0.0.1"
-                |> WebApp.withPort freePort
-                |> WebApp.withHealthCheck @() (\_ -> healthPath)
+                |> Web.attach server
+                |> Web.withHost "127.0.0.1"
+                |> Web.withPort freePort
+                |> Web.withHealthCheck @() (\_ -> healthPath)
         (ownedApp, hits, body) <- newIdentityApplication app
         running <- AsyncTask.run (Application.runWith eventStore ownedApp)
         let cancelApp = AsyncTask.cancel running |> Task.ignoreError
@@ -509,9 +509,9 @@ spec = do
         healthPath <- uniqueHealthPath
         let app =
               Application.new
-                |> WebApp.withWebTransport server
-                |> WebApp.withPort freePort
-                |> WebApp.withHealthCheck @() (\_ -> healthPath)
+                |> Web.attach server
+                |> Web.withPort freePort
+                |> Web.withHealthCheck @() (\_ -> healthPath)
         (ownedApp, hits, body) <- newIdentityApplication app
         running <- AsyncTask.run (Application.runWith eventStore ownedApp)
         let cancelApp = AsyncTask.cancel running |> Task.ignoreError
@@ -528,10 +528,10 @@ spec = do
       it "rejects invalid static bind before run acquires an event store" \_ -> do
         let app =
               Application.new
-                |> WebApp.withWebTransport server
-                |> WebApp.withPort 0
+                |> Web.attach server
+                |> Web.withPort 0
         result <- Application.run app |> Task.asResult
-        result |> shouldBe (Err "Application.withPort: bind port 0 asks the OS for a random port that nothing reports back; choose a fixed port between 1 and 65535")
+        result |> shouldBe (Err "Web.withPort: bind port 0 asks the OS for a random port that nothing reports back; choose a fixed port between 1 and 65535")
 
       it "rejects invalid static bind before owned auth discovery" \_ -> do
         requests <- AtomicVar.containing (0 :: Int)
@@ -547,9 +547,9 @@ spec = do
             eventStore <- InMemory.new |> Task.mapError toText
             let app =
                   Application.new
-                    |> WebApp.withWebTransport server
-                    |> WebApp.withHost "http://127.0.0.1"
-                    |> WebApp.withAuth @() (\_ -> [fmt|http://127.0.0.1:#{authPort}|])
+                    |> Web.attach server
+                    |> Web.withHost "http://127.0.0.1"
+                    |> Web.withAuth @() (\_ -> [fmt|http://127.0.0.1:#{authPort}|])
             outcome <- Application.runWith eventStore app |> Task.asResult |> Task.asResultSafe @Text
             observed <- AtomicVar.peek requests
             Task.yield (outcome, observed)
@@ -560,38 +560,38 @@ spec = do
           Err err -> fail [fmt|unexpected startup exception: #{err}|]
           Ok appResult -> case appResult of
             Ok _ -> fail "runWith accepted an invalid host"
-            Err err -> err |> shouldBe "Application.withHost: bind host \"http://127.0.0.1\" looks like a URL or path; use a bare address such as \"127.0.0.1\", not \"http://127.0.0.1\""
+            Err err -> err |> shouldBe "Web.withHost: bind host \"http://127.0.0.1\" looks like a URL or path; use a bare address such as \"127.0.0.1\", not \"http://127.0.0.1\""
 
       it "an invalid host fails before any socket is opened" \_ -> do
         eventStore <- InMemory.new |> Task.mapError toText
         let app =
               Application.new
-                |> WebApp.withWebTransport server
-                |> WebApp.withHost "http://127.0.0.1"
+                |> Web.attach server
+                |> Web.withHost "http://127.0.0.1"
         result <- Application.runWith eventStore app |> Task.asResult
         case result of
           Ok _ -> fail "runWith accepted a URL as the bind host"
-          Err err -> err |> shouldSatisfy (Text.startsWith "Application.withHost:")
+          Err err -> err |> shouldSatisfy (Text.startsWith "Web.withHost:")
 
       it "an invalid port fails before any socket is opened" \_ -> do
         eventStore <- InMemory.new |> Task.mapError toText
         let app =
               Application.new
-                |> WebApp.withWebTransport server
-                |> WebApp.withPort 0
+                |> Web.attach server
+                |> Web.withPort 0
         result <- Application.runWith eventStore app |> Task.asResult
         case result of
           Ok _ -> fail "runWith accepted port 0"
-          Err err -> err |> shouldSatisfy (Text.startsWith "Application.withPort:")
+          Err err -> err |> shouldSatisfy (Text.startsWith "Web.withPort:")
 
       it "a port already in use fails with an error naming the host and port" \_ -> do
         eventStore <- InMemory.new |> Task.mapError toText
         (occupied, occupiedPort) <- occupyLoopbackPort
         let app =
               Application.new
-                |> WebApp.withWebTransport server
-                |> WebApp.withHost "127.0.0.1"
-                |> WebApp.withPort occupiedPort
+                |> Web.attach server
+                |> Web.withHost "127.0.0.1"
+                |> Web.withPort occupiedPort
         let attempt = do
               result <- Application.runWith eventStore app |> Task.asResult
               case result of

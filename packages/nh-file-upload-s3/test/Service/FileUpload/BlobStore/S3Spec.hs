@@ -1,9 +1,8 @@
--- | Verify 'Service.FileUpload.BlobStore.S3' configuration validation, SigV4 wire behavior, and @withFileUpload@ integration.
+-- | Verify 'Service.FileUpload.BlobStore.S3' configuration validation, SigV4 wire behavior, and @FileUpload.attach@ integration.
 -- Run 'spec' with @cabal test nh-file-upload-s3-test@.
 module Service.FileUpload.BlobStore.S3Spec where
 
-import Service.FileUpload.Application qualified as FileUploadApp
-import Service.Transport.Web.Application qualified as WebApp
+import FileUpload qualified
 import Array qualified
 import AsyncTask qualified
 import Bytes qualified
@@ -24,12 +23,12 @@ import Service.FileUpload.BlobStore.S3 qualified as S3
 import Service.FileUpload.BlobStore.S3.FakeS3 (FakeS3 (..), Mode (..), withFakeS3)
 import Service.FileUpload.BlobStore.S3.FakeS3 qualified as FakeS3
 import Service.FileUpload.Core (BlobKey (..), FileStateStoreBackend (..), FileUploadConfig (..))
-import Service.Transport.Web qualified as Web
 import Task qualified
 import Test
 import Test.Service.FileUpload.BlobStore qualified as Conformance
 import Text qualified
 import Uuid qualified
+import Transport.Web qualified as Web
 
 
 spec :: Spec Unit
@@ -37,10 +36,10 @@ spec = do
   Conformance.spec (\action -> withS3BlobStore (\_ store -> action store))
   describe "Service.FileUpload.BlobStore.S3" do
     describe "Application selection" do
-      it "uploads and downloads through FileUploadApp.withFileUpload using signed S3 requests" \_ -> do
+      it "uploads and downloads through FileUpload.attach using signed S3 requests" \_ -> do
         withS3BlobStore \fake _ -> do
           let app = Application.new
-                |> FileUploadApp.withFileUpload @() (\_ -> applicationUploadConfig (validConfig fake.endpoint))
+                |> FileUpload.attach @() (\_ -> applicationUploadConfig (validConfig fake.endpoint))
           withUploadApplication app \endpoint -> do
             assertUploadRoundtrip fake endpoint
 
@@ -376,8 +375,8 @@ withUploadApplication app action = do
     Task.yield assignedPort
   let endpoint = [fmt|http://127.0.0.1:#{port}|]
   let configured = app
-        |> WebApp.withWebTransport (Web.server {Web.port = port})
-        |> WebApp.withHealthCheck @() (\_ -> healthPath)
+        |> Web.attach (Web.server {Web.port = port})
+        |> Web.withHealthCheck @() (\_ -> healthPath)
   let serve = do
         Application.runWith eventStore configured
         Task.throw "Application stopped before its upload checks completed"

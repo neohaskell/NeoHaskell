@@ -343,10 +343,10 @@ instance Show FileCreationError where
 --     }
 -- @
 --
--- For config-dependent values, pass a factory function to 'Application.withFileUpload':
+-- For config-dependent values, pass a factory function to @FileUpload.attach@:
 --
 -- @
--- Application.withFileUpload makeFileUploadConfig
+-- FileUpload.attach makeFileUploadConfig
 -- @
 --
 -- The config type is inferred from the factory signature.
@@ -418,7 +418,7 @@ instance Json.ToJSON FileStateStoreBackend where
 -- @
 -- app = Application.new
 --   |> Application.withEventStore \@() (\\_ -> postgresConfig)
---   |> Application.withFileUpload \@() (\\_ -> FileUploadConfig
+--   |> FileUpload.attach \@() (\\_ -> FileUploadConfig
 --       { blobStore = LocalBlobStoreConfig { rootDir = [Path.path|./uploads|] }
 --       , stateStoreBackend = InMemoryStateStore
 --       , maxFileSizeBytes = 10485760
@@ -460,7 +460,7 @@ instance Json.ToJSON FileStateStoreBackend where
 -- app = Application.new
 --   |> Application.withConfig \@AppConfig
 --   |> Application.withEventStore makePostgresConfig
---   |> Application.withFileUpload makeFileUploadConfig
+--   |> FileUpload.attach makeFileUploadConfig
 -- @
 data FileUploadConfig blobStore = FileUploadConfig
   { blobStore :: blobStore

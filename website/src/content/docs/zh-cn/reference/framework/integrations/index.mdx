@@ -47,13 +47,14 @@ HTTP 配置中的 `onSuccess` 回调表示收到了响应。应用或封装必�
 
 ## 已注册的请求适配器 <a id="adapters" />
 
-[`Service.Integration.Adapter`](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/core/service/Service/Integration/Adapter.hs) 定义了另一条路径。请使用限定导入，以区分它的 `Integration` 类型类和门面模块中的同名类型类：
+[`Service.Integration.Adapter`](https://github.com/neohaskell/NeoHaskell/blob/main/packages/nh-contracts/src/Service/Integration/Adapter.hs) 定义了另一条路径。请使用限定导入，以区分它的 `Integration` 类型类和门面模块中的同名类型类：
 
 ```haskell
-import Service.Integration.Adapter qualified as Adapter
+import Service.Integration qualified as Adapter
+import Service.Integration.Adapter qualified as RequestAdapter
 ```
 
-`Adapter.Integration request` 实例会选择 `Adapter.Response request`，并实现以下方法：
+`RequestAdapter.Integration request` 实例会选择 `RequestAdapter.Response request`，并实现以下方法：
 
 ```haskell
 runReal :: request -> Task IntegrationError (Response request)
@@ -66,7 +67,7 @@ runFake :: request -> Task IntegrationError (Response request)
 
 ```haskell
 Application.new
-  |> Application.withIntegration @ShippingRequest
+  |> Adapter.attach @ShippingRequest
 ```
 
 `ShippingRequest` 表示适配器的请求类型。注册需要适配器实例、请求和响应的运行时类型信息，以及 `TypeName.Inspectable request`。它会在应用启动时构建一个分发注册表项，但不会注册事件处理器、将订单映射到该请求，也不会安排接收命令。

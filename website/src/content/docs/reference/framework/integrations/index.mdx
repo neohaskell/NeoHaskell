@@ -47,13 +47,13 @@ The HTTP configuration's `onSuccess` callback means a response arrived. The appl
 
 ## Registered request adapters <a id="adapters" />
 
-[`Service.Integration.Adapter`](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/core/service/Service/Integration/Adapter.hs) defines another route. Import it qualified so its `Integration` class is distinct from the facade module:
+[`Service.Integration.Adapter`](https://github.com/neohaskell/NeoHaskell/blob/main/packages/nh-contracts/src/Service/Integration/Adapter.hs) defines another route. Import it qualified so its `Integration` class is distinct from the facade module:
 
 ```haskell
-import Service.Integration.Adapter qualified as Adapter
+import Service.Integration.Adapter qualified as RequestAdapter
 ```
 
-An `Adapter.Integration request` instance chooses `Adapter.Response request` and implements these methods:
+A `RequestAdapter.Integration request` instance chooses `RequestAdapter.Response request` and implements these methods:
 
 ```haskell
 runReal :: request -> Task IntegrationError (Response request)
@@ -62,14 +62,14 @@ runFake :: request -> Task IntegrationError (Response request)
 
 Here `IntegrationError` belongs to `Service.Integration.IntegrationError`, not the facade. The adapter class imposes no JSON codec or schema superclass. Each implementation owns whatever encoding, decoding and validation its protocol needs. [JSON and schemas](../../core/json/) distinguishes those responsibilities from structural metadata and from handwritten test fixtures.
 
-Register the request type in application composition:
+To register the request type, import `Service.Integration` qualified as `Adapter`:
 
 ```haskell
 Application.new
-  |> Application.withIntegration @ShippingRequest
+  |> Adapter.attach @ShippingRequest
 ```
 
-`ShippingRequest` stands for your adapter's request type. Registration requires the adapter instance, runtime type information for the request and response, and `TypeName.Inspectable request`. It builds a dispatch registry entry at application startup. It does not register an event handler, map an order to that request, or arrange a receiving command.
+You can use the same registration in an Event Model with `EventModel.withCapabilities (Adapter.attach @ShippingRequest)`. `ShippingRequest` stands for your adapter's request type. Registration requires the adapter instance, runtime type information for the request and response, and `TypeName.Inspectable request`. It builds a dispatch registry entry at application startup. It does not register an event handler, map an order to that request, or arrange a receiving command.
 
 `Service.Integration.ShimEmit.emit` takes that registry followed by the request and returns `Task IntegrationError (Response request)`. A missing registration returns `PermanentFailure`; it does not silently call the real provider. The action context makes the application's registry available to an action implementation.
 

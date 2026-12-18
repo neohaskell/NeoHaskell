@@ -33,7 +33,7 @@ module Service.Application (
   withOutboundLifecycle,
   withInbound,
   withInboundHandler,
-  withIntegration,
+  registerIntegration,
   withSecretStore,
   withDispatcherConfig,
   useQueryObjectStore,
@@ -77,8 +77,6 @@ import System.IO qualified as GhcIO
 import Default (Default (..))
 import GHC.TypeLits qualified as GHC
 import Integration qualified
-import Service.Integration.Adapter (Integration, mkDispatcher)
-import Service.Integration.Adapter qualified as Adapter
 import Service.Integration.DispatchRegistry (DispatchRegistry)
 import Service.Integration.DispatchRegistry qualified as DispatchRegistry
 import Service.Integration.Selection (Selection (..))
@@ -112,7 +110,7 @@ import Service.OutboundIntegration.Core (OutboundIntegration (..))
 import Service.InboundIntegration.Core (InboundIntegration (..))
 import EventVariantOf (EventVariantOf)
 import Service.Integration.Types (OutboundRunner, OutboundLifecycleRunner)
-import Service.Transport (DispatchHandler, Transport, QueryEndpointHandler)
+import Service.Transport (DispatchHandler, Transport, QueryEndpointHandler, TransportTarget (..))
 import Config qualified
 import Config.Global qualified as ConfigGlobal
 import Data.Dynamic (Dynamic)
@@ -531,6 +529,14 @@ instance CapabilityTarget Application where
 instance CapabilityTarget CapabilityBuilder where
   configureCapability (CapabilityBuilder configure) (CapabilityBuilder previous) =
     CapabilityBuilder (\app -> configure (previous app))
+
+
+instance TransportTarget Application where
+  attachTransport transport app = withTransport transport app
+
+
+instance TransportTarget CapabilityBuilder where
+  attachTransport transport builder = withTransport transport builder
 
 
 applyCapabilities :: (CapabilityBuilder -> CapabilityBuilder) -> Application -> Application
@@ -1294,36 +1300,11 @@ withInboundHandler app =
       (\config -> workerImplFor @handler config |> Integration.asInbound)
 
 
--- | Register an ADR-0055 outbound integration type.
---
--- At startup, 'Application.run' parses the @--integrations=@ flag, builds a
--- pre-bound closure for each registered type, and stores them in a
--- 'DispatchRegistry'. Domain code then calls 'Service.Integration.ShimEmit.emit'
--- (or the global wrapper) to dispatch without knowing whether real or fake ran.
---
--- Example:
---
--- @
--- app = Application.new
---   |> Application.withIntegration \@SendEmail
---   |> Application.withIntegration \@ChargeIntent
--- @
-withIntegration ::
-  forall request.
-  ( Integration request
-  , Typeable request
-  , Typeable (Adapter.Response request)
-  , TypeName.Inspectable request
-  ) =>
-  Application ->
-  Application
-withIntegration app = do
-  let name = TypeName.reflect @request
-  let registerInto_ selection registry =
-        let closure = mkDispatcher @request selection
-        in DispatchRegistry.register @request closure registry
-  let entry = IntegrationRegistrationEntry { integrationName = name, registerInto = registerInto_ }
-  app {integrationRegistrations = app.integrationRegistrations |> Array.push entry}
+-- | Append an integration registration in application declaration order.
+registerIntegration :: (CapabilityTarget target) => IntegrationRegistrationEntry -> target -> target
+registerIntegration entry target = do
+  let register app = app {integrationRegistrations = app.integrationRegistrations |> Array.push entry}
+  configureCapability (CapabilityBuilder register) target
 
 
 -- | Validate dispatcher configuration fields are positive.
@@ -1388,15 +1369,15 @@ withDispatcherConfig mkConfig app = do
 -- @
 -- -- Development (default - in-memory):
 -- app = Application.new
---   |> Application.withOAuth2StateKey "OAUTH2_STATE_KEY"
---   |> Application.withOAuth2Provider \@() (\\_ -> ouraConfig)
+--   |> Web.withOAuth2StateKey "OAUTH2_STATE_KEY"
+--   |> Web.withOAuth2Provider \@() (\\_ -> ouraConfig)
 --
 -- -- Production (custom implementation):
 -- vaultStore <- MyVault.newSecretStore vaultConfig
 -- app = Application.new
 --   |> Application.withSecretStore vaultStore
---   |> Application.withOAuth2StateKey "OAUTH2_STATE_KEY"
---   |> Application.withOAuth2Provider \@() (\\_ -> ouraConfig)
+--   |> Web.withOAuth2StateKey "OAUTH2_STATE_KEY"
+--   |> Web.withOAuth2Provider \@() (\\_ -> ouraConfig)
 -- @
 withSecretStore ::
   forall config.

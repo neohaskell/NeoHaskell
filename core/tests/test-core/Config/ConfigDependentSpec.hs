@@ -1,4 +1,4 @@
--- | Tests for Application.withEventStore, withFileUpload, and withAuth unified API.
+-- | Tests for Application.withEventStore, FileUpload.attach, and withAuth unified API.
 --
 -- These tests verify that the unified factory-based API works correctly,
 -- allowing users to wire config-dependent components without hitting the
@@ -13,8 +13,7 @@
 -- builder API surface and basic behavior.
 {-# LANGUAGE TemplateHaskell #-}
 module Config.ConfigDependentSpec where
-import Service.FileUpload.Application qualified as FileUploadApp
-import Service.Transport.Web.Application qualified as WebApp
+import FileUpload qualified
 import Array qualified
 import Auth.SecretStore (SecretStore (..))
 import Auth.SecretStore.InMemory qualified as InMemorySecretStore
@@ -34,11 +33,11 @@ import Service.FileUpload.BlobStore.S3 (S3Config (..))
 import Service.FileUpload.Core (FileStateStoreBackend (..), FileUploadConfig (..))
 import Service.Integration.Dispatcher qualified as Dispatcher
 import Service.OutboundIntegration.TH (outboundIntegrationFullEvent)
-import Service.Transport.Web qualified as Web
 import Task qualified
 import Test
 import Text qualified
 import Uuid qualified
+import Transport.Web qualified as Web
 
 
 data TestEventStore = TestEventStore
@@ -291,37 +290,37 @@ spec = do
             |> Application.withEventStore @() (\_ -> directPostgresConfig)
       Application.hasEventStore app |> shouldBe True
 
-  describe "FileUploadApp.withFileUpload (unified API)" do
-    it "stores Local factory and sets hasFileUpload to True" \_ -> do
+  describe "FileUpload.attach (unified API)" do
+    it "stores Local factory and sets FileUpload.isAttached to True" \_ -> do
       let app = Application.new
-            |> FileUploadApp.withFileUpload makeFileUploadFactory
-      FileUploadApp.hasFileUpload app |> shouldBe True
+            |> FileUpload.attach makeFileUploadFactory
+      FileUpload.isAttached app |> shouldBe True
 
-    it "stores S3 factory and sets hasFileUpload to True" \_ -> do
+    it "stores S3 factory and sets FileUpload.isAttached to True" \_ -> do
       let app = Application.new
-            |> FileUploadApp.withFileUpload makeS3FileUploadFactory
-      FileUploadApp.hasFileUpload app |> shouldBe True
+            |> FileUpload.attach makeS3FileUploadFactory
+      FileUpload.isAttached app |> shouldBe True
 
     it "works with static Local and S3 configs using @() pattern" \_ -> do
       let localApp = Application.new
-            |> FileUploadApp.withFileUpload @() (\_ -> directFileUploadConfig)
-      FileUploadApp.hasFileUpload localApp |> shouldBe True
+            |> FileUpload.attach @() (\_ -> directFileUploadConfig)
+      FileUpload.isAttached localApp |> shouldBe True
       let s3App = Application.new
-            |> FileUploadApp.withFileUpload @() (\_ -> directS3FileUploadConfig)
-      FileUploadApp.hasFileUpload s3App |> shouldBe True
+            |> FileUpload.attach @() (\_ -> directS3FileUploadConfig)
+      FileUpload.isAttached s3App |> shouldBe True
 
-  describe "WebApp.withAuth (unified API)" do
+  describe "Web.withAuth (unified API)" do
     it "stores factory and sets hasAuth to True" \_ -> do
       -- Same pattern as EventStore/FileUpload: factory is stored, not evaluated at build time
       let app = Application.new
-            |> WebApp.withAuth makeAuthUrlFactory
-      WebApp.hasAuth app |> shouldBe True
+            |> Web.withAuth makeAuthUrlFactory
+      Web.hasAuth app |> shouldBe True
 
     it "works with static config using @() pattern" \_ -> do
       -- For static configs that don't depend on app config, use @() pattern
       let app = Application.new
-            |> WebApp.withAuth @() (\_ -> directAuthServerUrl)
-      WebApp.hasAuth app |> shouldBe True
+            |> Web.withAuth @() (\_ -> directAuthServerUrl)
+      Web.hasAuth app |> shouldBe True
 
   describe "last-write-wins semantics" do
     it "second withEventStore call overwrites first" \_ -> do
@@ -349,36 +348,36 @@ spec = do
             |> Application.withEventStore @() (\_ -> directPostgresConfig)
       Application.hasEventStore app |> shouldBe True
 
-    it "second withFileUpload call overwrites first across blob store backends" \_ -> do
+    it "second FileUpload.attach call overwrites first across blob store backends" \_ -> do
       let app = Application.new
-            |> FileUploadApp.withFileUpload @() (\_ -> directFileUploadConfig)
-            |> FileUploadApp.withFileUpload makeS3FileUploadFactory
-      FileUploadApp.hasFileUpload app |> shouldBe True
+            |> FileUpload.attach @() (\_ -> directFileUploadConfig)
+            |> FileUpload.attach makeS3FileUploadFactory
+      FileUpload.isAttached app |> shouldBe True
 
     it "static config overwrites dynamic factory for FileUpload" \_ -> do
       let app = Application.new
-            |> FileUploadApp.withFileUpload makeS3FileUploadFactory
-            |> FileUploadApp.withFileUpload @() (\_ -> directFileUploadConfig)
-      FileUploadApp.hasFileUpload app |> shouldBe True
+            |> FileUpload.attach makeS3FileUploadFactory
+            |> FileUpload.attach @() (\_ -> directFileUploadConfig)
+      FileUpload.isAttached app |> shouldBe True
 
     it "second withAuth call overwrites first" \_ -> do
       -- When withAuth is called multiple times, the last one wins.
       let differentFactory :: MockConfig -> Text
           differentFactory cfg = cfg.mockAuthServerUrl
       let app = Application.new
-            |> WebApp.withAuth @() (\_ -> directAuthServerUrl)
-            |> WebApp.withAuth differentFactory
+            |> Web.withAuth @() (\_ -> directAuthServerUrl)
+            |> Web.withAuth differentFactory
       -- Both set hasAuth to True
-      WebApp.hasAuth app |> shouldBe True
+      Web.hasAuth app |> shouldBe True
       -- The second call wins (we can't easily verify which one
       -- without running the app, but we document the behavior)
 
     it "static config overwrites dynamic factory for Auth" \_ -> do
       -- Reverse order: static config after dynamic factory
       let app = Application.new
-            |> WebApp.withAuth makeAuthUrlFactory
-            |> WebApp.withAuth @() (\_ -> directAuthServerUrl)
-      WebApp.hasAuth app |> shouldBe True
+            |> Web.withAuth makeAuthUrlFactory
+            |> Web.withAuth @() (\_ -> directAuthServerUrl)
+      Web.hasAuth app |> shouldBe True
 
   describe "type safety" do
     -- NOTE: These are compile-time guarantees that we document here.
@@ -408,16 +407,16 @@ spec = do
     it "DeferredFileUpload requires withConfig" \_ -> do
       let app = Application.new
             |> Application.withEventStore @() (\_ -> TestEventStore)
-            |> FileUploadApp.withFileUpload (\(_ :: MockConfig) -> panic "DeferredFileUpload evaluated without withConfig" :: FileUploadConfig S3Config)
+            |> FileUpload.attach (\(_ :: MockConfig) -> panic "DeferredFileUpload evaluated without withConfig" :: FileUploadConfig S3Config)
       result <- Application.run app |> Task.asResult
       case result of
         Ok _ -> fail "Expected error but got Ok"
-        Err err -> err |> shouldSatisfy (Text.contains "withFileUpload requires withConfig")
+        Err err -> err |> shouldSatisfy (Text.contains "FileUpload.attach requires withConfig")
 
     it "runWith rejects DeferredFileUpload" \_ -> do
       eventStore <- InMemory.new |> Task.mapError toText
       let app = Application.new
-            |> FileUploadApp.withFileUpload (\(_ :: MockConfig) -> panic "DeferredFileUpload evaluated by runWith" :: FileUploadConfig S3Config)
+            |> FileUpload.attach (\(_ :: MockConfig) -> panic "DeferredFileUpload evaluated by runWith" :: FileUploadConfig S3Config)
       result <- Application.runWith eventStore app |> Task.asResult
       case result of
         Ok _ -> fail "Expected error but got Ok"
@@ -438,13 +437,13 @@ spec = do
       -- rejects DeferredWebAuth with a clear error message.
       eventStore <- InMemory.new |> Task.mapError toText
       let app = Application.new
-            |> WebApp.withAuth makeAuthUrlFactory
+            |> Web.withAuth makeAuthUrlFactory
       result <- Application.runWith eventStore app |> Task.asResult
       case result of
         Ok _ -> fail "Expected error but got Ok"
         Err err -> err |> shouldSatisfy (Text.contains "runWith does not support config-dependent Auth")
 
-  describe "WebApp.withCors (config-dependent)" do
+  describe "Web.withCors (config-dependent)" do
     it "works with static config using @() pattern" \_ -> do
       let corsConfig = Web.CorsConfig
             { allowedOrigins = Array.fromLinkedList ["*"]
@@ -453,14 +452,14 @@ spec = do
             , maxAge = Nothing
             }
       let app = Application.new
-            |> WebApp.withCors @() (\_ -> corsConfig)
+            |> Web.withCors @() (\_ -> corsConfig)
       -- App builds without error (factory stored as EvaluatedCors)
       let _ = app
       shouldBe True True
 
     it "stores factory with dynamic config" \_ -> do
       let app = Application.new
-            |> WebApp.withCors makeCorsFactory
+            |> Web.withCors makeCorsFactory
       -- App builds without error (factory stored as DeferredCors)
       let _ = app
       shouldBe True True
@@ -468,13 +467,13 @@ spec = do
     it "runWith rejects DeferredCors" \_ -> do
       eventStore <- InMemory.new |> Task.mapError toText
       let app = Application.new
-            |> WebApp.withCors makeCorsFactory
+            |> Web.withCors makeCorsFactory
       result <- Application.runWith eventStore app |> Task.asResult
       case result of
         Ok _ -> fail "Expected error but got Ok"
         Err err -> err |> shouldSatisfy (Text.contains "runWith does not support config-dependent CORS")
 
-  describe "WebApp.withApiInfo (config-dependent)" do
+  describe "Web.withApiInfo (config-dependent)" do
     it "works with static config using @() pattern" \_ -> do
       let info = ApiInfo
             { apiTitle = "Test"
@@ -482,14 +481,14 @@ spec = do
             , apiDescription = "Test API"
             }
       let app = Application.new
-            |> WebApp.withApiInfo @() (\_ -> info)
+            |> Web.withApiInfo @() (\_ -> info)
       -- App builds without error (factory stored as EvaluatedApiInfo)
       let _ = app
       shouldBe True True
 
     it "stores factory with dynamic config" \_ -> do
       let app = Application.new
-            |> WebApp.withApiInfo makeApiInfoFactory
+            |> Web.withApiInfo makeApiInfoFactory
       -- App builds without error (factory stored as DeferredApiInfo)
       let _ = app
       shouldBe True True
@@ -497,23 +496,23 @@ spec = do
     it "runWith rejects DeferredApiInfo" \_ -> do
       eventStore <- InMemory.new |> Task.mapError toText
       let app = Application.new
-            |> WebApp.withApiInfo makeApiInfoFactory
+            |> Web.withApiInfo makeApiInfoFactory
       result <- Application.runWith eventStore app |> Task.asResult
       case result of
         Ok _ -> fail "Expected error but got Ok"
         Err err -> err |> shouldSatisfy (Text.contains "runWith does not support config-dependent ApiInfo")
 
-  describe "WebApp.withHealthCheck (config-dependent)" do
+  describe "Web.withHealthCheck (config-dependent)" do
     it "works with static config using @() pattern" \_ -> do
       let app = Application.new
-            |> WebApp.withHealthCheck @() (\_ -> "_health")
+            |> Web.withHealthCheck @() (\_ -> "_health")
       -- App builds without error (factory stored as EvaluatedHealthCheck)
       let _ = app
       shouldBe True True
 
     it "stores factory with dynamic config" \_ -> do
       let app = Application.new
-            |> WebApp.withHealthCheck makeHealthCheckFactory
+            |> Web.withHealthCheck makeHealthCheckFactory
       -- App builds without error (factory stored as DeferredHealthCheck)
       let _ = app
       shouldBe True True
@@ -521,7 +520,7 @@ spec = do
     it "runWith rejects DeferredHealthCheck" \_ -> do
       eventStore <- InMemory.new |> Task.mapError toText
       let app = Application.new
-            |> WebApp.withHealthCheck makeHealthCheckFactory
+            |> Web.withHealthCheck makeHealthCheckFactory
       result <- Application.runWith eventStore app |> Task.asResult
       case result of
         Ok _ -> fail "Expected error but got Ok"
@@ -683,8 +682,8 @@ spec = do
       -- would re-enable health check during resolution.
       eventStore <- InMemory.new |> Task.mapError toText
       let app = Application.new
-            |> WebApp.withHealthCheck @() (\_ -> "custom-health")
-            |> WebApp.withoutHealthCheck
+            |> Web.withHealthCheck @() (\_ -> "custom-health")
+            |> Web.withoutHealthCheck
       -- runWith should succeed without health check (not re-enable it from factory)
       result <- Application.runWith eventStore app |> Task.asResult
       case result of
@@ -705,7 +704,7 @@ spec = do
             , maxAge = Nothing
             }
       let app = Application.new
-            |> WebApp.withCors @() (\_ -> corsConfig)
+            |> Web.withCors @() (\_ -> corsConfig)
       result <- Application.runWith eventStore app |> Task.asResult
       case result of
         Ok _ -> pass
@@ -719,7 +718,7 @@ spec = do
             , apiDescription = "Test"
             }
       let app = Application.new
-            |> WebApp.withApiInfo @() (\_ -> info)
+            |> Web.withApiInfo @() (\_ -> info)
       result <- Application.runWith eventStore app |> Task.asResult
       case result of
         Ok _ -> pass
@@ -728,7 +727,7 @@ spec = do
     it "runWith accepts EvaluatedHealthCheck" \_ -> do
       eventStore <- InMemory.new |> Task.mapError toText
       let app = Application.new
-            |> WebApp.withHealthCheck @() (\_ -> "_health")
+            |> Web.withHealthCheck @() (\_ -> "_health")
       result <- Application.runWith eventStore app |> Task.asResult
       case result of
         Ok _ -> pass
@@ -797,7 +796,7 @@ spec = do
       -- When the user passes an empty string, normalizeHealthPath converts it to "health"
       eventStore <- InMemory.new |> Task.mapError toText
       let app = Application.new
-            |> WebApp.withHealthCheck @() (\_ -> "")
+            |> Web.withHealthCheck @() (\_ -> "")
       -- The app stores EvaluatedHealthCheck with path "health" (not "")
       result <- Application.runWith eventStore app |> Task.asResult
       case result of
