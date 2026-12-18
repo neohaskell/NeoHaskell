@@ -267,21 +267,37 @@ jobs:
           plan=dist-newstyle/cache/plan.json
           compiler=$(jq -er '."compiler-id"' "$plan")
           libdir=$(ghc --print-libdir)
-          for cabal_file in core/nhcore.cabal integrations/nhintegrations.cabal testbed/nhtestbed.cabal; do
+          for cabal_file in core/nhcore.cabal integrations/nhintegrations.cabal testbed/nhtestbed.cabal packages/*/*.cabal; do
             package=$(basename "$cabal_file" .cabal)
             package_dir=$(dirname "$cabal_file")
+            mapfile -d '' -t examples < <(git grep -lz '>>>' -- "$package_dir/**/*.hs" | grep -zvE '/(test|test-[^/]+|launcher|spec-demo)/')
+            if (( ${#examples[@]} == 0 )); then
+              case "$package_dir" in
+                packages/*) continue ;;
+                *) echo "::error::Missing doctests in $package_dir"; exit 1 ;;
+              esac
+            fi
             flags=("-package-db=$libdir/package.conf.d")
             installed_packages="$CABAL_DIR/store/$compiler/package.db"
             if [[ -d "$installed_packages" ]]; then flags+=("-package-db=$installed_packages"); fi
-            flags+=("-package-db=dist-newstyle/packagedb/$compiler" -hide-all-packages -package base -w -XGHC2021)
+            flags+=("-package-db=dist-newstyle/packagedb/$compiler" -hide-all-packages -w -XGHC2021)
             extensions=$(awk '/^  default-extensions:/ { active=1; next } active && /^    [[:alnum:]]+[[:space:]]*$/ { print $1; next } active { exit }' "$cabal_file")
             for extension in $extensions; do flags+=("-X$extension"); done
             dependencies=$(jq -er --arg package "$package" '."install-plan"[] | select(."pkg-name" == $package and ."component-name" == "lib" and .style == "local") | .depends[]' "$plan")
-            for dependency in $dependencies; do flags+=(-package-id "$dependency"); done
+            for dependency in $dependencies; do
+              # Respect the application Prelude mixin when loading the testbed in GHCi.
+              case "$package:$dependency" in
+                nhtestbed:base-[0-9]*)
+                  modules=$(ghc-pkg field base exposed-modules --simple-output | tr ',' '\n' |
+                    awk '$1 != "Prelude" {print $1}' | paste -sd, -)
+                  flags+=(-package-id "$dependency ($modules)")
+                  ;;
+                nhtestbed:nhcore-*) flags+=(-package-id "$dependency (Core as Prelude)") ;;
+                *) flags+=(-package-id "$dependency") ;;
+              esac
+            done
             source_dirs=$(awk '/^library$/ { library=1; next } library && /^  hs-source-dirs:/ { sub(/^  hs-source-dirs:[[:space:]]*/, ""); print; active=1; next } active && /^    / { print; next } active { exit }' "$cabal_file")
             for directory in $source_dirs; do flags+=("-i$package_dir/$directory"); done
-            mapfile -d '' -t examples < <(git grep -lz '>>>' -- "$package_dir/**/*.hs" | grep -zvE '/(test|test-[^/]+|launcher|spec-demo)/')
-            test "${#examples[@]}" -gt 0
             "$doctest/bin/doctest" "${flags[@]}" "${examples[@]}" 2>&1 | tee "$RUNNER_TEMP/$package-doctest.log"
             grep -Eq '^Examples: [1-9][0-9]* +Tried: [1-9][0-9]* +Errors: 0 +Failures: 0$' "$RUNNER_TEMP/$package-doctest.log"
           done
