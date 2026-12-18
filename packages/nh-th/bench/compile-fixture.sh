@@ -4,8 +4,7 @@
 set -euo pipefail
 
 bench=$(cd "$(dirname "$0")" && pwd)
-mkdir -p .agents-state/nh-th
-work=$(mktemp -d .agents-state/nh-th/compile.XXXXXXXX)
+work=$(mktemp -d "${TMPDIR:-/tmp}/nh-th-compile.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 python3 "$bench/generate-fixture.py" "$work/src"
 mkdir "$work/objects"
