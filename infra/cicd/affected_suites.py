@@ -14,10 +14,10 @@ def git_paths(*args):
 
 
 def manifests():
-    # The dual-runtime smoke uses its own project outside the workspace plan.
-    return set(git_paths("ls-files", "-z", "--", "*.cabal")) - {
-        Path("testbed/scripts/event-model-runtime/counter-runtime.cabal")
-    }
+    # These standalone fixtures build their own projects outside the workspace.
+    return set(git_paths("ls-files", "-z", "--", "*.cabal",
+                         ":(exclude)testbed/scripts/event-model-runtime/**",
+                         ":(exclude)nix/tests/video-runtime/**"))
 
 
 def classify(paths, files):

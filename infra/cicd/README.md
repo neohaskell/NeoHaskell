@@ -24,6 +24,22 @@ python3 infra/cicd/affected_suites.py origin/main --scope-only
 
 For `affected`, run `python3 infra/cicd/affected_suites.py origin/main --output /dev/stdout` to build and execute the selected suites. The selector reports `full=true` to the workflow if the plan is incomplete, ownership is ambiguous or a changed package reaches no suite. Changes to package manifests also request full verification so moves and deletions cannot disappear from the current plan. A Markdown-only change selects no framework tests. Changes to shared build inputs, workflows, the starter or testbed scenarios select the full gate. Unknown paths or missing owners fall back to full verification. The merge queue and `run-full-ci` keep all suites and composite checks whenever the framework is selected. The generated consumer still has a separate gate.
 
+## Packaged application tools
+
+Applications returned by `mkNeoProject.package` get their declared runtime tools on a
+private `PATH`. For example, an app that depends on `nh-integration-video` through
+another library can extract audio without a system FFmpeg installation. With no
+runtime tools, the package is the original derivation. The workspace shell also
+provides tools for the capabilities it selects.
+
+Raw flake outputs, standalone Cabal builds and `neo run` through the starter's
+Haskell.nix project do not use that wrapper. Provide FFmpeg on `PATH` or set
+`ffmpegPath` for these entry points.
+
+Run `nix build --impure --no-link --print-out-paths --file nix/tests/video-runtime/default.nix`
+to extract audio with an empty ambient `PATH` and check that the packaged `neoctl`
+closure excludes FFmpeg.
+
 ## Release verification
 
 GitHub builds Linux x86 and ARM packages. The workflow ends when both packages and the frozen release inputs are available. No GitHub job waits for a Mac.

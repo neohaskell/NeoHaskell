@@ -139,8 +139,10 @@
 --
 -- == Requirements
 --
--- Nix builds use @ffmpeg@ from the Nix store. Other builds look up @ffmpeg@
--- on @PATH@. Set 'ffmpegPath' to choose an explicit executable.
+-- The default command is @ffmpeg@. Applications packaged with
+-- @mkNeoProject.package@ get it on the executable's private @PATH@ when
+-- they depend on this integration. For a raw Cabal build, @neo run@ or a
+-- different packager, provide @ffmpeg@ on @PATH@ or set 'ffmpegPath'.
 --
 -- To install @ffmpeg@ for a build using @PATH@:
 --

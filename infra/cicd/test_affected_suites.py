@@ -71,7 +71,7 @@ class SuiteSelection(unittest.TestCase):
         self.assertEqual(classify(docs, self.files)[0], "none")
 
     def test_standalone_fixtures_require_their_workflow_steps(self):
-        for path in ["testbed/tests/files/fixtures/binary.bin", "testbed/scripts/run-tests.sh",
+        for path in ["nix/tests/video-runtime/app/Main.hs", "testbed/tests/files/fixtures/binary.bin", "testbed/scripts/run-tests.sh",
                      "neo/starter/src/App.hs", self.source("nhcore-tests", "test/Http/transport_fixture.py"),
                      self.source("nhcore-tests", "test/Service/Event/Compile/ValidPayload.hs")]:
             with self.subTest(path=path):
