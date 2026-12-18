@@ -14,7 +14,7 @@ module Testbed.Cart.Commands.RegisterCartByKey (
   ownerNamespace,
   getEntityId,
   decide,
-) where -- HOOK-ALLOW: module declaration `where`, not a let-substitute
+) where
 
 import Decider qualified
 import Maybe qualified
