@@ -249,7 +249,12 @@ fn generate_regenerates_project_defaults_without_a_build_toolchain() {
             .success();
         let cabal = std::fs::read_to_string(project.join("generated-project.cabal")).unwrap();
         assert!(cabal.contains(&format!("version: {version}")));
-        assert!(cabal.contains("    NoImplicitPrelude\n"));
+        assert!(!cabal.contains("    NoImplicitPrelude\n"));
+        for component in ["library", "test-suite generated-project-test"] {
+            let (_, section) = cabal.split_once(&format!("\n{component}\n")).unwrap();
+            let stanza = section.split("\n\n").next().unwrap();
+            assert!(stanza.contains("    base hiding (Prelude),\n    nhcore (Core as Prelude)"));
+        }
         assert!(cabal.contains("    OverloadedRecordDot\n"));
         assert!(cabal.contains("autogen-modules: Paths_generated_project"));
         assert!(cabal.contains("    App\n"));
