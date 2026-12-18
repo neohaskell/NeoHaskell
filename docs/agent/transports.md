@@ -8,7 +8,7 @@ Set `transports` on the command declaration to select specific public adapters. 
 
 `Service.Transport.Web.server` supplies the default Web configuration with `port = 8080` and `host = "*4"` (IPv4 preferred with IPv6 fallback). Commands use `POST /commands/{kebab-case-name}`. Registered queries provide collection reads at `GET /queries/{kebab-case-name}` and keyed reads at `GET /queries/{kebab-case-name}/{id}`. See [queries](queries.md) for authorization and response behavior.
 
-Use `EventModel.withHost` and `EventModel.withPort`, or `Application.withHost` and `Application.withPort` in direct `Application` assembly, to override the registered Web listener. Overrides apply whether they appear before or after `withTransport`. Omitting an override preserves the `WebTransport` record's own `host` or `port`.
+Import `Service.Transport.Web.Application qualified as WebApp`. Register the listener with `WebApp.withTransport`. Apply `WebApp.withHost` and `WebApp.withPort` through `EventModel.withCapabilities` to override the listener settings. For direct `Application` assembly, use `WebApp.withWebTransport` and apply the overrides directly. Overrides apply whether they appear before or after `withTransport`. Omitting an override preserves the `WebTransport` record's own `host` or `port`.
 
 `WebTransport.host` accepts `"*"`, the family preferences `"*4"` and `"*6"`, strict-family `"!4"` and `"!6"`, a bare address or hostname such as `"127.0.0.1"`, `"::1"`, or `"localhost"`, or a bracketed IPv6 literal such as `"[::1]"`. Loopback (`"127.0.0.1"` or `"::1"`) accepts connections only from the same network namespace. Keep a non-loopback bind when a reverse proxy runs in a separate container or host.
 

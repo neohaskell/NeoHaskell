@@ -231,6 +231,8 @@ class AgentDocsCheckTests(unittest.TestCase):
             {"pkg-name": "nhcore", "style": "local", "component-name": "lib", "id": "core-main"},
             {"pkg-name": "nhcore", "style": "local", "component-name": "lib:launcher", "id": "launcher"},
             {"pkg-name": "nhintegrations", "style": "local", "component-name": "lib", "id": "integrations-main"},
+            *({"pkg-name": name, "style": "local", "component-name": "lib", "id": name + "-main"}
+              for name in ("nh-runtime", "nh-file-upload", "nh-file-upload-web", "nh-file-upload-s3")),
         ]}))
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
@@ -238,7 +240,9 @@ class AgentDocsCheckTests(unittest.TestCase):
         cabal.write_text(
             '#!/bin/sh\n'
             'if [ "$1" = exec ]; then\n'
-            '  case "$*" in *"-package-id core-main -package-id integrations-main"*) exit 0 ;; *) exit 1 ;; esac\n'
+            '  case "$*" in *"-package-id core-main -package-id integrations-main '
+            '-package-id nh-runtime-main -package-id nh-file-upload-main '
+            '-package-id nh-file-upload-web-main -package-id nh-file-upload-s3-main"*) exit 0 ;; *) exit 1 ;; esac\n'
             'fi\n'
         )
         cabal.chmod(0o755)

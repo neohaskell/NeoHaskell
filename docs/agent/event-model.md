@@ -42,7 +42,7 @@ cartFlow = feature "Cart flow" do
 
 ## Compose the application Event Model
 
-Import the Feature action into a named model module, then compose it as a bare action. Register shared configuration before the Features so each integration receives the loaded configuration at startup.
+Import the Feature action, `Service.EventModel.Authoring`, `Service.Transport.Web qualified as WebTransport` and `Service.Transport.Web.Application qualified as WebApp` into the model module. Register shared configuration before the Features so each integration receives the loaded configuration at startup.
 
 ```haskell ignore
 appEventModel :: EventModel
@@ -50,16 +50,16 @@ appEventModel = eventModel do
 	appName "Cart"
 	withConfig @AppConfig
 	withEventStore makeEventStoreConfig
-	withTransport WebTransport.server
-	withHost "127.0.0.1"
-	withPort 8080
+	WebApp.withTransport WebTransport.server
+	withCapabilities (WebApp.withHost "127.0.0.1")
+	withCapabilities (WebApp.withPort 8080)
 	features do
 		cartFlow
 
 main = appEventModel |> EventModel.run |> Task.runOrPanic
 ```
 
-Import `Core` in the application module and `Service.EventModel.Launcher qualified as EventModel` in the launcher. Import `Service.EventModel` in Feature modules. Each Slice has one primary declaration. Use `entity` for one initiating `command`, `query` for a view, `outboundIntegration` for one payload trigger, or `inboundIntegration` for a worker. An inbound Slice lists every command and target entity pair in the worker's `InboundOutputsOf` type exactly once. `readsFrom` may repeat for each entity listed in the query's `EntitiesOf` type family. A query source lists each subscribed payload with `onEvent`.
+In the launcher, import `Service.EventModel.Launcher qualified as EventModel` and `Task qualified`. Import `Service.EventModel` in Feature modules. Each Slice has one primary declaration. Use `entity` for one initiating `command`, `query` for a view, `outboundIntegration` for one payload trigger, or `inboundIntegration` for a worker. An inbound Slice lists every command and target entity pair in the worker's `InboundOutputsOf` type exactly once. `readsFrom` may repeat for each entity listed in the query's `EntitiesOf` type family. A query source lists each subscribed payload with `onEvent`.
 
 State-change and state-view Slices accept zero or more direct `rule "..." do` children. Translation Slices reject rules at compilation. In a rule, `givenNothing` starts with no history. `given do` lists concrete historical events in order. `when` accepts the Slice's command or a payload subscribed by its query. Use `requestValue @Type` to bind a typed value for the rule runner to supply, then reuse it in later statements.
 
@@ -73,7 +73,7 @@ The compiler requires an `Entity` instance, a `Command` instance, and a `Query` 
 
 The entity declaration generates its Event ADT. The launcher validates the application before starting it. The model registers every declared command, query, outbound handler, and typed inbound worker. A query subscribes only to its declared `readsFrom` entities and `onEvent` payloads. A query with multiple sources receives updates from each declared entity. Distinct outbound handler types may subscribe to the same payload and both run.
 
-The model also accepts `withHost`, `withPort`, `withQueryObjectStore`, `withApiInfo`, `withFileUpload`, `withAuth`, `withAuthOverrides`, `withSecretStore`, `withCors`, `withHealthCheck`, `withoutHealthCheck`, `useReadinessEndpoint`, `withIntegration @Request`, `withOAuth2StateKey`, `withOAuth2Provider`, and `withDispatcherConfig`. Use the named builders for configuration. The Event Model exposes no arbitrary `Application -> Application` callback because it could register a command or bypass the duplicate `withConfig` check. Put `withQueryObjectStore` before query Features and `withOAuth2StateKey` before `withOAuth2Provider`. Attach a lifecycle worker to its outbound Slice with `outboundLifecycle`.
+The model also accepts `withQueryObjectStore`, `withSecretStore`, `withIntegration @Request` and `withDispatcherConfig`. Use `withCapabilities` for [file uploads](storage.md#file-uploads) and Web settings. The Web module provides `withApiInfo`, `withAuth`, `withAuthOverrides`, `withCors`, `withHealthCheck`, `withoutHealthCheck`, `useReadinessEndpoint`, `withOAuth2StateKey` and `withOAuth2Provider`. Use the named builders for configuration. The Event Model exposes no arbitrary `Application -> Application` callback because it could register a command or bypass the duplicate `withConfig` check. Put `withQueryObjectStore` before query Features and `withOAuth2StateKey` before `withOAuth2Provider`. Attach a lifecycle worker to its outbound Slice with `outboundLifecycle`.
 
 Direct `Application` assembly remains a supported legacy path. Its manual registration builders, including `withService`, `withQuery`, and `withOutbound`, are not deprecated and have no announced removal schedule. A model-backed executable needs no separate authored registration list.
 

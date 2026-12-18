@@ -383,8 +383,12 @@ def validate(root: Path, prepare_reviews: bool = False) -> tuple[list[str], dict
 def compile_pages(root: Path, runnable_pages: list[str]) -> None:
     if not os.environ.get("NEOHASKELL_SHELL_FP"):
         raise CorpusError("run this gate through nix develop --command from the repository root")
+    libraries = (
+        "nhcore", "nhintegrations", "nh-runtime", "nh-file-upload",
+        "nh-file-upload-web", "nh-file-upload-s3",
+    )
     build = subprocess.run(
-        ["cabal", "build", "lib:nhcore", "lib:nhintegrations", "--disable-documentation"],
+        ["cabal", "build", *(f"lib:{name}" for name in libraries), "--disable-documentation"],
         cwd=root,
         text=True,
         capture_output=True,
@@ -398,8 +402,10 @@ def compile_pages(root: Path, runnable_pages: list[str]) -> None:
         for unit in plan["install-plan"]
         if unit.get("component-name") == "lib" and unit.get("style") == "local"
     }
-    if not {"nhcore", "nhintegrations"}.issubset(main_libraries):
-        raise CorpusError("the Cabal plan must contain the framework and integration main libraries")
+    missing = set(libraries) - main_libraries.keys()
+    if missing:
+        raise CorpusError(f"the Cabal plan lacks local guide libraries: {sorted(missing)}")
+    package_flags = [flag for name in libraries for flag in ("-package-id", main_libraries[name])]
     with tempfile.TemporaryDirectory(prefix="agent-docs-") as temporary:
         temp = Path(temporary)
         for page in runnable_pages:
@@ -408,8 +414,7 @@ def compile_pages(root: Path, runnable_pages: list[str]) -> None:
             literate.symlink_to(source)
             command = [
                 "cabal", "exec", "--", "ghc", "-fno-code", "-fforce-recomp", "-v0",
-                "-pgmL", "markdown-unlit", "-package-id", main_libraries["nhcore"],
-                "-package-id", main_libraries["nhintegrations"], str(literate),
+                "-pgmL", "markdown-unlit", *package_flags, str(literate),
             ]
             result = subprocess.run(command, cwd=root, text=True, capture_output=True, timeout=300)
             if result.returncode:

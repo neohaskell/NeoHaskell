@@ -32,9 +32,11 @@ A snapshot cache supports entity reconstruction. It does not replace the event h
 
 ## File uploads
 
-`EventModel.withFileUpload` and `Application.withFileUpload` accept a `config -> FileUploadConfig blobStore` factory for any `blobStore` type with a `BlobStoreConfig` instance from `Service.FileUpload.BlobStore`. Use `@()` when the configuration is static, or register `withConfig @AppConfig` so the factory receives the loaded application configuration at startup.
+Use `Service.FileUpload.Application` from `nh-file-upload-web`. Apply its `withFileUpload` builder through `EventModel.withCapabilities` or directly to an `Application` for in-memory file state. For PostgreSQL file state, supply the state store opener to `withFileUploadUsing`. Both builders accept a `config -> FileUploadConfig blobStore` factory for any `blobStore` type with a `BlobStoreConfig` instance from `Service.FileUpload.BlobStore`. Use `@()` when the configuration is static, or register `withConfig @AppConfig` so the factory receives the loaded application configuration at startup.
 
 `FileUploadConfig` from `Service.FileUpload.Core` has `blobStore`, `stateStoreBackend`, `maxFileSizeBytes`, `pendingTtlSeconds`, `cleanupIntervalSeconds`, `allowedContentTypes`, and `storeOriginalFilename`. Startup validates `maxFileSizeBytes`, `pendingTtlSeconds`, and `cleanupIntervalSeconds` as positive integers with `cleanupIntervalSeconds < pendingTtlSeconds` before calling `BlobStoreConfig.createBlobStore`. Backend initialization failures stop startup without falling back to local disk.
+
+For this example, add `nh-file-upload`, `nh-file-upload-web` and `nh-file-upload-s3` to the [project dependencies](project-and-cli.md) in `neo.json`.
 
 Shipped `BlobStoreConfig` implementations:
 
@@ -43,6 +45,7 @@ Shipped `BlobStoreConfig` implementations:
 
 ```haskell
 {-# LANGUAGE BlockArguments #-}
+{-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE NoImplicitPrelude #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
@@ -55,6 +58,7 @@ import Service.Application (Application)
 import Service.Application qualified as Application
 import Service.EventModel (EventModelAction)
 import Service.EventModel qualified as EventModel
+import Service.FileUpload.Application qualified as FileUpload
 import Service.FileUpload.BlobStore.Local (LocalBlobStoreConfig (..))
 import Service.FileUpload.BlobStore.S3 (S3Config (..))
 import Service.FileUpload.Core (FileStateStoreBackend (..), FileUploadConfig (..))
@@ -92,10 +96,10 @@ s3UploadConfig =
 
 s3UploadConfiguration :: EventModelAction
 s3UploadConfiguration =
-  EventModel.withFileUpload @() (\_ -> s3UploadConfig)
+  EventModel.withCapabilities (FileUpload.withFileUpload @() (\_ -> s3UploadConfig))
 
 localUploadApplication :: Application
 localUploadApplication =
   Application.new
-    |> Application.withFileUpload @() (\_ -> localUploadConfig)
+    |> FileUpload.withFileUpload @() (\_ -> localUploadConfig)
 ```

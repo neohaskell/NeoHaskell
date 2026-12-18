@@ -1,3 +1,4 @@
+-- | Run the PDF extraction suite or its subprocess fixture.
 module Main (main) where
 
 import Array qualified
