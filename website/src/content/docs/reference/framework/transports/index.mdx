@@ -16,7 +16,7 @@ This reference builds on [Event models and features](../), [Commands and decisio
 
 ## Command permission and application registration <a id="registration" />
 
-Two declarations determine whether a command is available. Its `TransportsOf` instance lists the transport types it permits. The application's Event Model supplies a configuration for every declared transport. Merely importing a command, or installing another transport, doesn't expose that command through it. The command must also belong to a registered Feature.
+A command's `TransportsOf` instance lists the transport types it permits. The command must belong to a feature in the Event Model, and the application must attach each declared transport.
 
 <TransportContract />
 
@@ -26,11 +26,12 @@ The retained mug-shop command permits Web:
 type instance TransportsOf PlaceMugOrder = '[WebTransport]
 ```
 
-The command module imports `WebTransport` from `Service.Transport.Web`. Import `Transport.Web` qualified as `Web` in `App.hs`. In the surrounding `EventModel.eventModel do` block, the application attaches Web before its Features:
+The command module imports `WebTransport` from `Service.Transport.Web`. In `App.hs`, import `Application` qualified and `Transport.Web` qualified as `Web`. The Event Model includes `shopFlow`. The application attaches Web when it composes that model.
 
 ```haskell wrap
-EventModel.withCapabilities (Web.attach Web.server)
-EventModel.features shopFlow
+application =
+  Application.fromEventModel appEventModel
+    |> Web.attach Web.server
 ```
 
 `Web.server` is the configuration value, while `WebTransport` is the type permitted by the command. `shopFlow` registers the shop's command and query slices. A missing declared transport stops handler setup with a diagnostic that names the command and unregistered transport.
@@ -41,19 +42,23 @@ For a new command that genuinely needs several interfaces, its type list can con
 
 Web uses `Web.server`. Commands have kebab-case HTTP routes, and queries have collection and keyed reads. The application CLI uses `Cli.cli` to generate entity groups, command names and field flags. It has no query commands. MCP stdio uses original command type names as tools and exposes collection resources.
 
-The CLI registration is:
+To run the application as a CLI, attach the CLI transport to the application.
 
 ```haskell wrap
-EventModel.withCapabilities (Cli.attach Cli.cli)
+application =
+  Application.fromEventModel appEventModel
+    |> Cli.attach Cli.cli
 ```
 
-MCP takes a server identity instead of supplying a default configuration value:
+MCP takes a server name and version.
 
 ```haskell wrap
-EventModel.withCapabilities (Mcp.attach Mcp.McpTransport {
-  Mcp.serverName = "mug-shop",
-  Mcp.serverVersion = "0.1.0"
-})
+application =
+  Application.fromEventModel appEventModel
+    |> Mcp.attach Mcp.McpTransport {
+      Mcp.serverName = "mug-shop",
+      Mcp.serverVersion = "0.1.0"
+    }
 ```
 
 For CLI, add `nh-transport-cli` to the [project dependencies](../../configuration/project/) and import `Transport.Cli` qualified as `Cli`. For MCP, add `nh-transport-mcp` and import `Transport.Mcp` qualified as `Mcp`. Choose the registrations for the process you intend to run. A long-running transport can keep the next one from starting.
@@ -64,23 +69,26 @@ The supplied CLI and MCP command paths use trusted local execution, bypassing th
 
 ## Web settings
 
-Attaching Web selects the transport. Configure its options with separate builders in the same model. The starter registers `StarterConfig` and reads its `httpPort` field this way:
+Attaching Web selects the transport. Use separate builders on the application for its options. The starter registers `StarterConfig` and reads its `httpPort` field.
 
 ```haskell wrap
-EventModel.withConfig @StarterConfig
-EventModel.withCapabilities (Web.withPortFromConfig @StarterConfig (.httpPort))
-EventModel.withCapabilities (Web.attach Web.server)
+application =
+  Application.fromEventModel appEventModel
+    |> Application.withConfig @StarterConfig
+    |> Web.withPortFromConfig @StarterConfig (.httpPort)
+    |> Application.withEventStore Application.inMemory
+    |> Web.attach Web.server
 ```
 
-For a separate browser application, add a CORS policy using `Web.withCors`:
+For a separate browser application, add this CORS policy to the application pipeline.
 
 ```haskell wrap
-EventModel.withCapabilities (Web.withCors @() (\_ -> Web.CorsConfig {
+|> Web.withCors @() (\_ -> Web.CorsConfig {
   Web.allowedOrigins = ["http://127.0.0.1:3000"],
   Web.allowedMethods = ["GET", "POST", "OPTIONS"],
   Web.allowedHeaders = ["Content-Type", "Authorization"],
   Web.maxAge = Just 600
-}))
+})
 ```
 
 Use the browser application's actual origin. `@()` selects a policy that needs no application configuration value. The [HTTP guide's origin checks](../../../guides/transports/#a-separate-browser-application) apply to this policy too.

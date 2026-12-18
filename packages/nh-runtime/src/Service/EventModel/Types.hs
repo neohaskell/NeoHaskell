@@ -41,32 +41,33 @@ module Service.EventModel.Types (
 import Basics
 import Data.Kind (Constraint)
 import Data.Proxy (Proxy (..))
+import Default (Default)
 import EventVariantOf (EventVariantOf)
 import GHC.TypeLits qualified as GHC
 import Json qualified
 import Map (Map)
 import Maybe (Maybe)
-import Service.Application (Application)
+import Schema qualified
 import Service.Command.Core (Command, NameOf)
 import Service.Entity.Core (Entity (..), EntityOf, Event (..), EventOf)
 import Service.Event.StreamId qualified as StreamId
 import Service.InboundIntegration.Core (InboundIntegration (..))
 import Service.OutboundIntegration.Core (OutboundIntegration (..))
 import Service.Query.Core (EntitiesOf, Query, QueryAction, QueryOf)
-import Service.Query.Definition (WireEntities)
-import Service.ServiceDefinition.Core (RunnableCommand, ServiceRunner)
+import Service.Query.Definition (QueryRoute, WireEntities)
+import Service.ServiceDefinition.Core (RunnableCommand)
 import Text (Text)
 import Text qualified
 import Type.Reflection (Typeable)
 import Type.Reflection qualified as Reflection
+import TypeName qualified
 import Uuid (Uuid)
 import Prelude (Applicative (..), Functor (..), Monad (..))
 
 
 data ValidatedEventModel = ValidatedEventModel
   { modelName :: Text,
-    modelFeatures :: [Feature],
-    modelConfiguration :: [Application -> Application]
+    modelFeatures :: [Feature]
   }
 
 
@@ -93,20 +94,30 @@ data Primary context where
   StateChange ::
     (Entity entity, Typeable entity) => Proxy entity -> CommandRoot entity command -> Primary ('Change entity command)
   StateView ::
-    (Query query, Typeable query, Json.ToJSON query, Json.FromJSON query, GHC.KnownSymbol (NameOf query), WireEntities (EntitiesOf query) query) =>
-    Proxy query -> [ReadSource query] -> (Application -> Application) -> Primary ('View query)
+    (Query query, Typeable query, Schema.ToSchema query, Json.ToJSON query, Json.FromJSON query, GHC.KnownSymbol (NameOf query), WireEntities (EntitiesOf query) query) =>
+    Proxy query -> [ReadSource query] -> [QueryRoute] -> Primary ('View query)
   OutboundTranslation ::
-    (OutboundIntegration handler, Typeable handler) =>
-    Proxy handler -> [OutboundPart handler] -> (Application -> Application) -> Primary ('Outbound handler)
+    ( OutboundIntegration handler,
+      Typeable handler,
+      entity ~ EntityOf handler,
+      event ~ EventOf entity,
+      EventVariantOf event (HandledEvent handler),
+      Json.FromJSON entity,
+      Json.FromJSON event,
+      TypeName.Inspectable entity,
+      Default entity,
+      Entity entity
+    ) =>
+    Proxy handler -> [OutboundPart handler] -> Primary ('Outbound handler)
   InboundTranslation ::
-    (InboundIntegration handler, KnownInboundTargets (InboundOutputsOf handler), Typeable handler) =>
-    Proxy handler -> [InboundPart handler] -> (Application -> Application) -> Primary ('Inbound handler)
+    (InboundIntegration handler, KnownInboundTargets (InboundOutputsOf handler), Typeable handler, Typeable (InboundConfigOf handler)) =>
+    Proxy handler -> [InboundPart handler] -> Primary ('Inbound handler)
 
 
 data CommandRoot entity command where
   CommandRoot ::
     (RunnableCommand command, EntityOf command ~ entity, Json.ToJSON (EventOf entity), Typeable command) =>
-    Proxy command -> [Produced entity] -> ServiceRunner -> CommandRoot entity command
+    Proxy command -> [Produced entity] -> CommandRoot entity command
 
 
 data Produced entity where
@@ -166,7 +177,6 @@ data OutboundPart handler where
     ) =>
     Proxy payload -> OutboundPart handler
   OutboundCommand :: CommandTarget -> OutboundPart handler
-  OutboundLifecycle :: (Application -> Application) -> OutboundPart handler
 
 
 data InboundPart handler where
@@ -340,16 +350,14 @@ data OutcomePart context mode where
 data ModelPart
   = ModelName Text
   | ModelFeatures [([Text], Feature)]
-  | ModelConfigRegistration (Application -> Application)
-  | ModelConfiguration (Application -> Application)
 
 
 primaryKind :: Primary context -> Text
 primaryKind primary = case primary of
   StateChange _ _ -> "state-change"
   StateView _ _ _ -> "state-view"
-  OutboundTranslation _ _ _ -> "outbound"
-  InboundTranslation _ _ _ -> "inbound"
+  OutboundTranslation _ _ -> "outbound"
+  InboundTranslation _ _ -> "inbound"
 
 
 typeName :: forall value. (Typeable value) => Proxy value -> Text

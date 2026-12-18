@@ -24,9 +24,7 @@ module Service.Application (
   withServiceRunner,
   withService,
   withTransport,
-  CapabilityBuilder,
-  CapabilityTarget,
-  applyCapabilities,
+  CapabilityTarget (..),
   withCapability,
   capabilitySettings,
   withOutbound,
@@ -513,8 +511,7 @@ withTransport transport target = do
   configureCapability (CapabilityBuilder register) target
 
 
--- | Accumulate backend and transport settings without access to application
--- configuration registration or the rest of Event Model assembly.
+-- | A backend or transport setting that can be applied during assembly.
 newtype CapabilityBuilder = CapabilityBuilder (Application -> Application)
 
 
@@ -526,22 +523,8 @@ instance CapabilityTarget Application where
   configureCapability (CapabilityBuilder configure) app = configure app
 
 
-instance CapabilityTarget CapabilityBuilder where
-  configureCapability (CapabilityBuilder configure) (CapabilityBuilder previous) =
-    CapabilityBuilder (\app -> configure (previous app))
-
-
 instance TransportTarget Application where
   attachTransport transport app = withTransport transport app
-
-
-instance TransportTarget CapabilityBuilder where
-  attachTransport transport builder = withTransport transport builder
-
-
-applyCapabilities :: (CapabilityBuilder -> CapabilityBuilder) -> Application -> Application
-applyCapabilities configure app =
-  configureCapability (configure (CapabilityBuilder (\value -> value))) app
 
 
 -- | Store one capability and its settings under the settings' type.

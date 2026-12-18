@@ -1,5 +1,3 @@
-{-# LANGUAGE CPP #-}
-
 {-| Start the local HTTP service or print neoctl usage and version information.
 Service startup failures and invalid arguments exit with code 2.
 -}
@@ -8,15 +6,10 @@ module Main where
 import Basics (Unit, fmt, (|>))
 import Result (Result (..))
 import Text (Text)
-import App (appSettings)
+import App (application)
 import IO qualified
 import Paths_neoctl qualified
-import Service.EventModel qualified as EventModel
-#ifdef NHCORE_EVENT_MODEL_LAUNCHER
-import Service.EventModel.Launcher qualified as Launcher
-#else
-import Service.EventModel qualified as Launcher
-#endif
+import Application.Launcher qualified as Launcher
 import System.Environment qualified as GhcEnvironment
 import System.Exit qualified as GhcExit
 import System.IO qualified as GhcIO
@@ -51,7 +44,7 @@ runService = do
   case configuredLogLevel of
     Nothing -> GhcEnvironment.setEnv "LOG_LEVEL" "Error"
     Just _ -> IO.yield ()
-  let runApp = EventModel.eventModel appSettings |> Launcher.run
+  let runApp = application |> Launcher.run
   outcome <- runApp |> Task.runResult
   case outcome of
     Ok _ -> IO.yield ()

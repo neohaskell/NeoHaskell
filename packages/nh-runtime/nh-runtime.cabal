@@ -53,6 +53,7 @@ library
   default-language: GHC2021
   hs-source-dirs: src
   exposed-modules:
+    Application
     Command
     Config
     Config.Global

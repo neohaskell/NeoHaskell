@@ -1,10 +1,10 @@
 module Main where
 
+import Application.Launcher qualified as Launcher
 import Environment qualified
-import Service.EventModel.Launcher qualified as EventModel
 import Task qualified
 import Testbed.Config (readPort)
-import Testbed.OAuth2.EventModel (oauthEventModel)
+import Testbed.OAuth2.Application (oauthApplication)
 
 
 main :: IO ()
@@ -19,4 +19,4 @@ run = do
   let queueTimeoutMode = case timeoutMode of
         Ok "1" -> True
         _ -> False
-  EventModel.run (oauthEventModel oauthPort fixturePort queueTimeoutMode)
+  oauthApplication oauthPort fixturePort queueTimeoutMode |> Launcher.run

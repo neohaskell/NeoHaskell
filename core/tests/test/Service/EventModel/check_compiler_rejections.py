@@ -34,7 +34,7 @@ FLAGS = (
 CASES = (
     ("ValidModel.hs", None),
     ("ValidRuleForms.hs", None),
-    ("UndeclaredApplicationConfiguration.hs", r"Couldn't match type.*(?:Application.*CapabilityBuilder|CapabilityBuilder.*Application)"),
+    ("UndeclaredApplicationConfiguration.hs", r"Couldn't match type.*(?:Application.*(?:Writer|EventModelAction)|(?:Writer|EventModelAction).*Application)"),
     ("TwoCommands.hs", r"No instance for.*Monad.*CommandRoot|Couldn't match.*CommandRoot"),
     ("DuplicateCommandName.hs", r'Duplicate record field "AddItem"'),
     ("InboundEvent.hs", r"EventPart.*InboundPart"),

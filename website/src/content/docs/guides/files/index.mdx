@@ -55,10 +55,10 @@ The factory receives `()`, meaning it needs no application configuration value. 
 
 A pending upload expires after 120 seconds. That deliberately short interval lets us observe expiry during the exercise. `cleanupIntervalSeconds` is a cleanup-worker setting, but ordinary application startup does not launch that worker. Expiry prevents retrieval; it does not establish that bytes have been removed from disk.
 
-With `Transport.Web`, add `nh-file-upload` and `nh-file-upload-web` to the [project dependencies](../../reference/configuration/project/) in `neo.json`. Import `FileUpload` qualified and import `LocalBlobStoreConfig (..)` from `Service.FileUpload.BlobStore.Local`. Keep the `Service.FileUpload.Core` imports and use the same policy with the local blob store:
+With `Transport.Web`, add `nh-file-upload` and `nh-file-upload-web` to the [project dependencies](../../reference/configuration/project/) in `neo.json`. Import `FileUpload` qualified and import `LocalBlobStoreConfig (..)` from `Service.FileUpload.BlobStore.Local`. Keep the `Service.FileUpload.Core` imports. Add the policy to the `application` pipeline in `App.hs`.
 
 ```haskell wrap
-EventModel.withCapabilities (FileUpload.attach @() (\_ -> FileUploadConfig {
+|> FileUpload.attach @() (\_ -> FileUploadConfig {
   blobStore = LocalBlobStoreConfig {rootDir = ".neo/uploads"},
   stateStoreBackend = InMemoryStateStore,
   maxFileSizeBytes = 1048576,
@@ -66,7 +66,7 @@ EventModel.withCapabilities (FileUpload.attach @() (\_ -> FileUploadConfig {
   cleanupIntervalSeconds = 15,
   allowedContentTypes = Just ["text/plain"],
   storeOriginalFilename = True
-}))
+})
 ```
 
 Start the application using `neo --ci run`. The new configuration enables `POST /files/upload` and `GET /files/<reference>` alongside the existing command and query routes. The visual IDE models application behavior; use the HTTP requests below to exercise file transfer.
@@ -107,6 +107,6 @@ The [file lifecycle implementation](https://github.com/neohaskell/NeoHaskell/blo
 
 For durable file metadata, select `PostgresStateStore` in the file-upload configuration. Its fields are `pgHost`, `pgPort`, `pgDatabase`, `pgUser`, `pgPassword`, `pgSslMode`, and `pgSslRootCert`. Supply them from application configuration and preserve the database along with the blob directory. The event-store and query-store settings remain separate choices, even when all three use the same PostgreSQL server.
 
-With `Transport.Web`, also add `nh-file-upload-postgres` to `neo.json`. Import `Service.FileUpload.FileStateStore.Postgres` qualified as `PostgresFileStore` and apply the configuration factory with `FileUpload.attachUsing PostgresFileStore.openStateStore` inside `EventModel.withCapabilities`.
+With `Transport.Web`, also add `nh-file-upload-postgres` to `neo.json`. Import `Service.FileUpload.FileStateStore.Postgres` qualified as `PostgresFileStore` and apply the configuration factory with `FileUpload.attachUsing PostgresFileStore.openStateStore` on the application.
 
 A reference whose metadata exists but whose blob is missing returns HTTP 500 with `File content missing`. Recovering event history or query rows cannot recreate those bytes. A usable backup therefore needs the file state and blob directory together, as well as any application history that refers to the files.

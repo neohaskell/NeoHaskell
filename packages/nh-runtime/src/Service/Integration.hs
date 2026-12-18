@@ -1,6 +1,6 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
--- | Attach typed outbound adapters to an application or Event Model.
+-- | Attach typed outbound adapters to an application.
 module Service.Integration (attach) where
 
 import Data.Typeable (Typeable)

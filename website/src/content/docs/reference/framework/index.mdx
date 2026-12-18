@@ -11,7 +11,7 @@ This reference follows the generated Counter feature in `src/Starter/Counter/Fea
 
 ## From declaration to application <a id="event-model" />
 
-`EventModel.eventModel` collects a declaration in an `EventModel`. Validating it produces `Ok model` or an `Err problem` with the structural diagnostic. Declaring and validating the model do not start a server or write events.
+`EventModel.eventModel` collects the application's name and features in an `EventModel`. Validating it produces `Ok model` or an `Err problem` with the structural diagnostic. Application configuration such as storage and transports belongs to the `Application` built from that model.
 
 <ModelAssembly />
 
@@ -20,15 +20,18 @@ The top path is application assembly. The lower path shows what the assembled ap
 With `counterFlow` imported from `Starter.Counter.Feature`, a minimal model declaration is:
 
 ```haskell
-appEventModel :: EventModel.EventModel
+import Service.EventModel (EventModel)
+import Service.EventModel qualified as EventModel
+
+appEventModel :: EventModel
 appEventModel = EventModel.eventModel do
   EventModel.appName "Counter reference"
   EventModel.features counterFlow
 ```
 
-Here `EventModel` is a qualified import of `Service.EventModel`. The app name is chosen for this example. A running application's `src/App.hs` also supplies its configuration, storage and transports. Keep those settings when reviewing a feature addition. The `features` call includes the feature; merely importing its module does not register it.
+The app name is chosen for this example. A running application's `src/App.hs` also supplies its configuration, storage and transports. Keep those settings when reviewing a feature addition. The `features` call includes the feature; merely importing its module does not register it.
 
-`Service.EventModel.Launcher.run :: EventModel -> Task Text Unit` validates the declaration, then assembles and runs the application. Structural validation failures fail the task with the diagnostic. `EventModel.toApplication :: ValidatedEventModel -> Application` applies configuration before it registers features.
+`Application.fromEventModel appEventModel` provides the application to configure with builders such as `Application.withEventStore` and `Web.attach`. The starter calls `Application.Launcher.run` with the configured application. A structural validation failure reports the diagnostic before application startup.
 
 ## The Counter feature <a id="features" />
 
@@ -65,7 +68,7 @@ The nesting in the example is part of the API. These call shapes summarize the b
 
 <dl class="builder-shapes">
   <dt><code>eventModel :: EventModelAction -&gt; EventModel</code></dt>
-  <dd>Collects application settings and features for validation before startup.</dd>
+  <dd>Collects the application's name and features for structural validation.</dd>
   <dt><code>features :: FeatureAction -&gt; EventModelAction</code></dt>
   <dd>Adds the features built by its argument to the application declaration.</dd>
   <dt><code>feature name chapters</code> and <code>chapter name slices</code></dt>
@@ -84,7 +87,7 @@ Source order preserves the feature, chapter and slice order in the model and its
 
 ## Structural validation <a id="validation" />
 
-A model needs exactly one `appName`, at least one feature, at least one chapter per feature, and at least one slice per chapter. Each slice needs exactly one primary. There may be at most one `withConfig` declaration. `run` validates these requirements before it starts application effects.
+A model needs exactly one `appName`, at least one feature, at least one chapter per feature, and at least one slice per chapter. Each slice needs exactly one primary. The launcher validates these requirements before it starts application effects.
 
 For example, validating a declaration containing only `appName "Empty"` reports:
 
@@ -98,9 +101,9 @@ When adding a slice, inspect both its declaration and the modules it names. A co
 
 ## Direct application assembly <a id="application" />
 
-`Service.Application` remains a public API for assembling an application directly. `Application.new` creates the starting value; builders such as `withService`, `withQuery` and `withTransport` register its capabilities, and `Application.run` starts it. The Event Model route uses this same runtime, registering command runners and query subscriptions from the declared slices.
+`Service.Application` remains a public API for assembling an application directly. Its `new` creates the starting value. Builders such as `withService`, `withQuery`, and `withTransport` register its capabilities, and its `run` starts it. The Event Model route uses this same runtime, registering command runners and query subscriptions from the declared slices.
 
-For a starter-based app, keep the feature declaration as the normal entry point. Use `EventModel.withCapabilities` with the configuration functions from each capability's module. Direct assembly is useful when explicitly composing the lower-level runtime, but independently registering the same behavior through both routes can duplicate registrations. [Transport contracts](./transports/) shows how to attach Web, CLI and MCP.
+For a starter-based app, declare features in the Event Model and apply configuration to the value from `Application.fromEventModel`. [Transport contracts](./transports/) shows how to attach Web, CLI, and MCP to that value.
 
 <style>{`
 .builder-shapes {font-size: 1rem;}

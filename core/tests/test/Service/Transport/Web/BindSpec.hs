@@ -1,5 +1,6 @@
 module Service.Transport.Web.BindSpec where
 
+import Application qualified as ModelApplication
 import Array qualified
 import AtomicVar (AtomicVar)
 import AtomicVar qualified
@@ -148,34 +149,37 @@ spec = do
         (Web.settings Application.new).bindHost |> shouldBe Nothing
         (Web.settings Application.new).bindPort |> shouldBe Nothing
 
-    describe "EventModel builders" do
-      it "EventModel.withHost and EventModel.withPort lower onto Application" \_ -> do
-        let assembled = EventModel.eventModel do
+    describe "Application assembly" do
+      it "Web.withHost and Web.withPort configure the listener" \_ -> do
+        let model = EventModel.eventModel do
               EventModel.appName "BindFixture"
-              EventModel.withCapabilities (Web.attach server)
-              EventModel.withCapabilities (Web.withHost "127.0.0.1")
-              EventModel.withCapabilities (Web.withPort 9192)
-              EventModel.features do
-                bindFixtureFeatures
-        case EventModel.validate assembled of
+              EventModel.features bindFixtureFeatures
+        let assembled =
+              ModelApplication.fromEventModel model
+                |> Web.attach server
+                |> Web.withHost "127.0.0.1"
+                |> Web.withPort 9192
+                |> ModelApplication.assemble
+        case assembled of
           Err problem -> fail [fmt|unexpected EventModel error: #{problem}|]
-          Ok model -> do
-            let app = EventModel.toApplication model
+          Ok app -> do
             (Web.settings app).bindHost |> shouldBe (Just "127.0.0.1")
             (Web.settings app).bindPort |> shouldBe (Just 9192)
 
-      it "binds loopback and custom port assembled through EventModel" \_ -> do
+      it "binds loopback and custom port on an assembled application" \_ -> do
         freePort <- getOwnedFreePort
-        let assembled = EventModel.eventModel do
+        let model = EventModel.eventModel do
               EventModel.appName "BindRuntimeFixture"
-              EventModel.withCapabilities (Web.attach server)
-              EventModel.withCapabilities (Web.withHost "127.0.0.1")
-              EventModel.withCapabilities (Web.withPort freePort)
-              EventModel.features do
-                bindFixtureFeatures
-        case EventModel.validate assembled of
+              EventModel.features bindFixtureFeatures
+        let assembled =
+              ModelApplication.fromEventModel model
+                |> Web.attach server
+                |> Web.withHost "127.0.0.1"
+                |> Web.withPort freePort
+                |> ModelApplication.assemble
+        case assembled of
           Err problem -> fail [fmt|unexpected EventModel error: #{problem}|]
-          Ok model -> withOwnedBindAt freePort (EventModel.toApplication model)
+          Ok app -> withOwnedBindAt freePort app
 
     describe "hostPreference" do
       it "maps a literal IPv4 address to that host" \_ -> do

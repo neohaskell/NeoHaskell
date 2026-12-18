@@ -1,6 +1,7 @@
 module Service.ApplicationSpec where
 
 import FileUpload qualified
+import Application qualified as ModelApplication
 import Array qualified
 import AsyncTask qualified
 import ConcurrentVar qualified
@@ -409,19 +410,20 @@ spec = do
         let app = Application.new |> Cli.attach Cli.cli
         app.transports |> Map.contains "CliTransport" |> shouldBe True
 
-      it "registers the MCP transport through an Event Model capability builder" \_ -> do
+      it "registers the MCP transport while assembling an application" \_ -> do
         let model = EventModel.eventModel do
               EventModel.appName "MCP attachment"
-              EventModel.withCapabilities
-                (Mcp.attach Mcp.McpTransport {Mcp.serverName = "Test", Mcp.serverVersion = "1"})
               EventModel.features do
                 EventModel.feature "Test" do
                   EventModel.chapter "Registration" do
                     EventModel.slice "Route" do
                       EventModel.entity (EventModel.command @RoutedCommand pass)
-        case EventModel.validate model of
-          Ok validated -> do
-            let app = EventModel.toApplication validated
+        let assembled =
+              ModelApplication.fromEventModel model
+                |> Mcp.attach Mcp.McpTransport {Mcp.serverName = "Test", Mcp.serverVersion = "1"}
+                |> ModelApplication.assemble
+        case assembled of
+          Ok app -> do
             app.transports |> Map.contains "McpTransport" |> shouldBe True
           Err problem -> fail problem
 

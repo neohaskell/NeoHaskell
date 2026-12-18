@@ -73,6 +73,7 @@ common common_cfg
 library
   import: common_cfg
   exposed-modules:
+    Testbed.Application
     Testbed.EventModel
     Testbed.Config
     Testbed.RequestOrigin
@@ -136,6 +137,7 @@ library
     Testbed.AccountConnection.Outbound
     Testbed.AccountConnection.RemovalOutbound
     Testbed.AccountConnection.Query
+    Testbed.OAuth2.Application
     Testbed.OAuth2.Configuration
     Testbed.OAuth2.EventModel
     Testbed.GeneratedPdf.Core

@@ -1,9 +1,9 @@
-<div class="model-assembly" role="img" aria-label="Feature declarations are validated, then assembled into an application. At runtime accepted counter events form history, entity state is derived, and separate query rows are maintained.">
+<div class="model-assembly" role="img" aria-label="The Counter feature is composed into an application. The launcher checks the model before startup. At runtime accepted counter events form history, entity state is derived, and separate query rows are maintained.">
   <div class="assembly-stage">Counter feature<br/><code>FeatureAction</code></div>
   <div class="connector" aria-hidden="true"></div>
-  <div class="assembly-stage">Structural validation<br/><code>Ok model</code></div>
+  <div class="assembly-stage">Application composition<br/><code>Application.fromEventModel</code></div>
   <div class="connector" aria-hidden="true"></div>
-  <div class="assembly-stage">Runtime assembly<br/><code>toApplication</code></div>
+  <div class="assembly-stage">Validation and startup<br/><code>Launcher.run</code></div>
   <div class="runtime-path">
     <div data-diagram-role="event">Accepted counter events<br/><strong>Retained history</strong></div>
     <div class="connector" aria-hidden="true"></div>

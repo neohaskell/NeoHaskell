@@ -1,42 +1,11 @@
-{-# LANGUAGE UndecidableInstances #-}
-
--- | Compose an application from configuration, stores, transports and Features.
+-- | Name the domain model and compose its Features.
 module Service.EventModel.Authoring (
-  module Model,
-  withEventStore,
-  inMemory,
-  jsonLines,
-) where
-
-import Service.EventModel as Model (
   EventModel,
   EventModelAction,
   FeatureAction,
   eventModel,
   appName,
-  withConfig,
-  withCapabilities,
-  withSecretStore,
-  withQueryObjectStore,
-  withTransport,
-  withDispatcherConfig,
-  outboundLifecycle,
   features,
- )
-import Service.EventModel qualified as EventModel
-import Service.EventStore (EventStoreConfig)
-import Service.EventStore.Simple (inMemory, jsonLines)
-import Type.Reflection (Typeable)
+) where
 
-
--- | Select a ready-to-use store or a factory that uses application configuration.
-class EventStoreSelection selection where
-  withEventStore :: selection -> EventModelAction
-
-
-instance {-# OVERLAPPABLE #-} (EventStoreConfig store) => EventStoreSelection store where
-  withEventStore store = EventModel.withEventStore @() (\_ -> store)
-
-
-instance (Typeable config, EventStoreConfig store) => EventStoreSelection (config -> store) where
-  withEventStore = EventModel.withEventStore
+import Service.EventModel (EventModel, EventModelAction, FeatureAction, appName, eventModel, features)

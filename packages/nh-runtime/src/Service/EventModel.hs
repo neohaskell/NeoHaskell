@@ -45,16 +45,7 @@ module Service.EventModel (
   QueryDiff (..),
   ViewObservation (..),
   eventModel,
-  toApplication,
-  withCapabilities,
   appName,
-  withConfig,
-  withSecretStore,
-  withEventStore,
-  withQueryObjectStore,
-  withTransport,
-  withDispatcherConfig,
-  outboundLifecycle,
   features,
   feature,
   chapter,
@@ -89,7 +80,6 @@ module Service.EventModel (
 ) where
 
 import Array qualified
-import Auth.SecretStore (SecretStore)
 import Basics
 import Control.Monad.Trans.Writer.Strict (Writer)
 import Control.Monad.Trans.Writer.Strict qualified as Writer
@@ -100,16 +90,12 @@ import Default (Default)
 import EventVariantOf (EventVariantOf (..))
 import GHC.TypeLits qualified as GHC
 import Integration qualified
-import Integration.Lifecycle qualified as Lifecycle
 import Json qualified
 import Language.Haskell.TH.Quote (QuasiQuoter (..))
 import Map qualified
 import Maybe (Maybe (..))
-import OptEnvConf (HasParser)
 import Result (Result (..))
 import Schema qualified
-import Service.Application (Application, CapabilityBuilder)
-import Service.Application qualified as Application
 import Service.Command.Core (Command, NameOf)
 import Service.Entity.Core (Entity (..), EntityOf, Event (..), EventOf)
 import Service.Event.StreamId qualified as StreamId
@@ -148,15 +134,11 @@ import Service.EventModel.Types (
   WhenValue (..),
  )
 import Service.EventModel.Types qualified as Types
-import Service.EventStore (EventStoreConfig)
 import Service.InboundIntegration.Core (InboundIntegration (..))
-import Service.Integration.Dispatcher (DispatcherConfig)
 import Service.OutboundIntegration.Core (OutboundIntegration (..))
 import Service.Query.Core (EntitiesOf, Query, QueryAction (..), QueryOf)
 import Service.Query.Definition (EventSubscription (..), QueryRoute (..), WireEntities, defaultQueryRoutes)
-import Service.QueryObjectStore.Core (QueryObjectStoreConfig)
 import Service.ServiceDefinition.Core (RunnableCommand (..))
-import Service.Transport (Transport)
 import Text (Text)
 import Text qualified
 import Type.Reflection (Typeable)
@@ -216,7 +198,7 @@ sampleSliceRules valueLists (Slice name primary rules) =
 
 sampleRules :: Primary context -> [([Dynamic], Rule context)] -> [Result Text RuleSample]
 sampleRules primary suppliedRules = case primary of
-  StateChange entityProxy (CommandRoot commandProxy _ _) ->
+  StateChange entityProxy (CommandRoot commandProxy _) ->
     [ do
         selectedCase <- sampleRule values selected
         Ok (ChangeSample entityProxy commandProxy selected.ruleName selectedCase)
@@ -229,8 +211,8 @@ sampleRules primary suppliedRules = case primary of
         Ok (ViewSample queryProxy sources selected.ruleName selectedCase)
     | (values, selected) <- suppliedRules
     ]
-  OutboundTranslation _ _ _ -> []
-  InboundTranslation _ _ _ -> []
+  OutboundTranslation _ _ -> []
+  InboundTranslation _ _ -> []
 
 
 sampleRule :: [Dynamic] -> Rule context -> Result Text (RuleCase context)
@@ -339,86 +321,19 @@ validate (EventModel builder) =
   let parts = Writer.execWriter builder
       names = [name | ModelName name <- parts]
       featureResults = Prelude.concat [found | ModelFeatures found <- parts]
-      configRegistrations = [configure | ModelConfigRegistration configure <- parts]
-      configuration = configRegistrations Prelude.++ [configure | ModelConfiguration configure <- parts]
-      configProblems =
-        if Prelude.length configRegistrations > 1
-          then ["eventModel allows at most one withConfig"]
-          else []
       featureProblems = [problem | (problems, _) <- featureResults, problem <- problems]
       validFeatures = [selected | (_, selected) <- featureResults]
   in  case names of
         [name] ->
-          let model = ValidatedEventModel {modelName = name, modelFeatures = validFeatures, modelConfiguration = configuration}
+          let model = ValidatedEventModel {modelName = name, modelFeatures = validFeatures}
               modelProblems = case validateModel model of
                 Ok _ -> []
                 Err problem -> [problem]
-              problems = featureProblems Prelude.++ configProblems Prelude.++ modelProblems
+              problems = featureProblems Prelude.++ modelProblems
           in  case problems of
                 [] -> Ok model
                 _ -> Err (Text.joinWith "\n" (Array.fromLinkedList problems))
-        _ -> Err (Text.joinWith "\n" (Array.fromLinkedList ("eventModel requires exactly one appName" : featureProblems Prelude.++ configProblems)))
-
-
--- | Register every validated Slice with the existing Application runtime.
-toApplication :: ValidatedEventModel -> Application
-toApplication model = do
-  let configured = Prelude.foldl (\application configure -> configure application) Application.new model.modelConfiguration
-  Prelude.foldl registerFeature configured model.modelFeatures
-
-
-withConfig :: forall config. (HasParser config, Typeable config) => EventModelAction
-withConfig = Writer.tell [ModelConfigRegistration (Application.withConfig @config)]
-
-
--- | Register a backend, transport or typed adapter, or configure its settings.
-withCapabilities :: (CapabilityBuilder -> CapabilityBuilder) -> EventModelAction
-withCapabilities configure = withApplicationConfiguration (Application.applyCapabilities configure)
-
-
-withApplicationConfiguration :: (Application -> Application) -> EventModelAction
-withApplicationConfiguration configure = Writer.tell [ModelConfiguration configure]
-
-
-withSecretStore :: forall config. (Typeable config) => (config -> SecretStore) -> EventModelAction
-withSecretStore makeStore = withApplicationConfiguration (Application.withSecretStore makeStore)
-
-
-withEventStore ::
-  forall config eventStoreConfig.
-  (Typeable config, EventStoreConfig eventStoreConfig) => (config -> eventStoreConfig) -> EventModelAction
-withEventStore makeConfig = Writer.tell [ModelConfiguration (Application.withEventStore makeConfig)]
-
-
-withQueryObjectStore :: forall config. (QueryObjectStoreConfig config) => config -> EventModelAction
-withQueryObjectStore config = Writer.tell [ModelConfiguration (Application.withQueryObjectStore config)]
-
-
-withTransport ::
-  forall transport transportName.
-  (Transport transport, transportName ~ NameOf transport, GHC.KnownSymbol transportName) =>
-  transport -> EventModelAction
-withTransport transport = Writer.tell [ModelConfiguration (Application.withTransport transport)]
-
-
-withDispatcherConfig :: forall config. (Typeable config) => (config -> DispatcherConfig) -> EventModelAction
-withDispatcherConfig makeConfig = Writer.tell [ModelConfiguration (Application.withDispatcherConfig makeConfig)]
-
-
-registerFeature :: Application -> Feature -> Application
-registerFeature application selected = Prelude.foldl registerChapter application selected.featureChapters
-
-
-registerChapter :: Application -> Chapter -> Application
-registerChapter application selected = Prelude.foldl registerSlice application selected.chapterSlices
-
-
-registerSlice :: Application -> Slice -> Application
-registerSlice application (Slice _ primary _) = case primary of
-  StateChange _ (CommandRoot _ _ runner) -> Application.withServiceRunner runner application
-  StateView _ _ register -> register application
-  OutboundTranslation _ _ register -> register application
-  InboundTranslation _ _ register -> register application
+        _ -> Err (Text.joinWith "\n" (Array.fromLinkedList ("eventModel requires exactly one appName" : featureProblems)))
 
 
 appName :: Text -> EventModelAction
@@ -480,7 +395,7 @@ command ::
   forall command entity.
   (RunnableCommand command, EntityOf command ~ entity, Json.ToJSON (EventOf entity), Typeable command) =>
   Writer [Produced entity] () -> CommandRoot entity command
-command builder = CommandRoot (Proxy @command) (Writer.execWriter builder) (commandRunner @command)
+command builder = CommandRoot (Proxy @command) (Writer.execWriter builder)
 
 
 produces ::
@@ -512,8 +427,7 @@ query builder = do
   let sources = [source | QuerySource source <- parts]
   let restrictions = [routes | OnlyRoutes routes <- parts]
   let published = [route | route <- defaultQueryRoutes, Prelude.all (Prelude.elem route) restrictions]
-  let subscriptions = Prelude.map sourceSubscription sources
-  Writer.tell [SlicePrimary (StateView (Proxy @query) sources (Application.withQuerySourcesOnly @query published subscriptions))]
+  Writer.tell [SlicePrimary (StateView (Proxy @query) sources published)]
 
 
 -- | Publish only these query reads. Repeated declarations keep their intersection.
@@ -594,25 +508,8 @@ outboundIntegration ::
     Entity entity
   ) =>
   Writer [OutboundPart handler] () -> Writer [SlicePart ('Outbound handler)] ()
-outboundIntegration builder = do
-  let parts = Writer.execWriter builder
-  let register application = Prelude.foldl registerLifecycle (Application.withOutbound @handler application) parts
-  Writer.tell [SlicePrimary (OutboundTranslation (Proxy @handler) parts register)]
-
-
-registerLifecycle :: Application -> OutboundPart handler -> Application
-registerLifecycle application part = case part of
-  OutboundLifecycle register -> register application
-  OutboundEvent _ -> application
-  OutboundCommand _ -> application
-
-
--- | Attach a configured lifecycle worker to the owning outbound Slice.
-outboundLifecycle ::
-  forall config (entity :: Type) state handler.
-  (Typeable config, entity ~ EntityOf handler, TypeName.Inspectable entity) =>
-  (config -> Lifecycle.OutboundConfig state) -> Writer [OutboundPart handler] ()
-outboundLifecycle makeConfig = Writer.tell [OutboundLifecycle (Application.withOutboundLifecycle @config @entity makeConfig)]
+outboundIntegration builder =
+  Writer.tell [SlicePrimary (OutboundTranslation (Proxy @handler) (Writer.execWriter builder))]
 
 
 inboundIntegration ::
@@ -624,9 +521,7 @@ inboundIntegration ::
   ) =>
   Writer [InboundPart handler] () -> Writer [SlicePart ('Inbound handler)] ()
 inboundIntegration builder =
-  Writer.tell
-    [ SlicePrimary (InboundTranslation (Proxy @handler) (Writer.execWriter builder) (Application.withInboundHandler @handler))
-    ]
+  Writer.tell [SlicePrimary (InboundTranslation (Proxy @handler) (Writer.execWriter builder))]
 
 
 class CommandPart part command where
@@ -661,18 +556,18 @@ sliceKind (Slice _ primary _) = Types.primaryKind primary
 
 sliceEventTypes :: Slice -> [Text]
 sliceEventTypes (Slice _ primary _) = case primary of
-  StateChange _ (CommandRoot _ produced _) -> [Types.typeName payload | Produced payload <- produced]
+  StateChange _ (CommandRoot _ produced) -> [Types.typeName payload | Produced payload <- produced]
   StateView _ sources _ -> Prelude.concat [eventNames events | ReadSource _ events <- sources]
-  OutboundTranslation _ parts _ -> [Types.typeName payload | OutboundEvent payload <- parts]
-  InboundTranslation _ _ _ -> []
+  OutboundTranslation _ parts -> [Types.typeName payload | OutboundEvent payload <- parts]
+  InboundTranslation _ _ -> []
 
 
 sliceCommandTargets :: Slice -> [(Text, Text)]
 sliceCommandTargets (Slice _ primary _) = case primary of
-  StateChange entityProxy (CommandRoot commandProxy _ _) -> [(Types.typeName commandProxy, Types.typeName entityProxy)]
+  StateChange entityProxy (CommandRoot commandProxy _) -> [(Types.typeName commandProxy, Types.typeName entityProxy)]
   StateView _ _ _ -> []
-  OutboundTranslation _ parts _ -> [targetNames target | OutboundCommand target <- parts]
-  InboundTranslation _ parts _ -> [targetNames target | InboundCommand target <- parts]
+  OutboundTranslation _ parts -> [targetNames target | OutboundCommand target <- parts]
+  InboundTranslation _ parts -> [targetNames target | InboundCommand target <- parts]
 
 
 sliceEventSources :: Slice -> [(Text, [Text])]
@@ -719,7 +614,7 @@ validateSlice :: Text -> Slice -> [(Reflection.SomeTypeRep, Text)] -> ([Text], [
 validateSlice path (Slice _ primary _) seen = case primary of
   StateChange _ _ -> ([], seen)
   StateView _ _ _ -> ([], seen)
-  InboundTranslation (_ :: Proxy handler) parts _ ->
+  InboundTranslation (_ :: Proxy handler) parts ->
     let handlerName = Types.typeName (Proxy @handler)
         expected = Types.inboundTargets (Proxy @(InboundOutputsOf handler))
         declared = [targetTypes target | InboundCommand target <- parts]
@@ -734,7 +629,7 @@ validateSlice path (Slice _ primary _) seen = case primary of
             Prelude.length (Prelude.filter (== (commandType, entityType)) declared) > 1
           ]
     in  (missing Prelude.++ repeated, seen)
-  OutboundTranslation (proxy :: Proxy handler) parts _ ->
+  OutboundTranslation (proxy :: Proxy handler) parts ->
     let triggerCount = countOutboundEvents parts
         triggerProblems = if triggerCount == 1 then [] else [[fmt|#{path} requires exactly one outbound onEvent; found #{triggerCount}|]]
         handlerType = Reflection.SomeTypeRep (Reflection.typeRep @handler)
@@ -759,7 +654,6 @@ countOutboundEvents parts = case parts of
   [] -> 0
   OutboundEvent _ : rest -> 1 + countOutboundEvents rest
   OutboundCommand _ : rest -> countOutboundEvents rest
-  OutboundLifecycle _ : rest -> countOutboundEvents rest
 
 
 -- | Keep each case as one typed script with shared bindings.

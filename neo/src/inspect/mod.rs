@@ -473,36 +473,31 @@ mod tests {
             "module App.Cart.Commands.AddItem where\nderive ''AddItem command\n",
         );
 
-        let web = "  withCapabilities (Web.attach Web.server)";
+        let web = "  |> Web.attach Web.server";
         for (registrations, expected) in [
             (web.to_string(), true),
             (
                 format!(
-                    "{web} -- withCapabilities (Cli.attach Cli.cli)\n  withCapabilities (Web.withCors makeCors)\n  withCapabilities (FileUpload.attach makeUpload)"
+                    "{web} -- |> Cli.attach Cli.cli\n  |> Web.withCors makeCors\n  |> FileUpload.attach makeUpload"
                 ),
                 true,
             ),
-            (
-                format!("{web}\n  withCapabilities (Cli.attach Cli.cli)"),
-                false,
-            ),
-            (format!("{web}\n  withCapabilities (Mcp.attach mcp)"), false),
+            (format!("{web}\n  |> Cli.attach Cli.cli"), false),
+            (format!("{web}\n  |> Mcp.attach mcp"), false),
             (format!("{web}\n{web}"), false),
-            (format!("{web}\n  EventModel.withTransport custom"), false),
+            (format!("{web}\n  |> Application.withTransport custom"), false),
             (
-                "  EventModel.withTransport WebTransport.server".to_string(),
+                "  |> Application.withTransport WebTransport.server".to_string(),
                 true,
             ),
             (
-                "  withCapabilities (Web.attach (Web.server { port = 9000 }))".to_string(),
+                "  |> Web.attach (Web.server { port = 9000 })".to_string(),
                 false,
             ),
-            (
-                "  withCapabilities (FileUpload.attach makeUpload)".to_string(),
-                false,
-            ),
+            ("  |> FileUpload.attach makeUpload".to_string(), false),
         ] {
-            let app = format!("appEventModel = eventModel do\n{registrations}\n");
+            let app =
+                format!("application = Application.fromEventModel appEventModel\n{registrations}\n");
             write(dir.path(), "src/App.hs", &app);
             let out = inspect_project(dir.path());
             assert_eq!(

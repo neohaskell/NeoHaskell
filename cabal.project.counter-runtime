@@ -1,0 +1,3 @@
+import: cabal.project
+
+packages: testbed/scripts/event-model-runtime/counter-runtime.cabal

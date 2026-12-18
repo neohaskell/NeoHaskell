@@ -12,7 +12,6 @@ import Testbed.Cart.Commands.RegisterCartByKey (RegisterCartByKey)
 import Testbed.Cart.Commands.SaveIBAN (SaveIBAN)
 import Testbed.Cart.Core (CartCreatedPayload (..), CartEntity, IBANSavedPayload, ItemAddedPayload (..))
 import Testbed.Cart.Integrations (PeriodicCartCreator)
-import Testbed.Cart.Integrations.EventCounter qualified as EventCounter
 import Testbed.Cart.Integrations.ReserveStockOnItemAdded (ReserveStockOnItemAdded)
 import Testbed.Cart.Queries.CartSummary (CartSummary (..))
 import Testbed.Integrations.TypedInboundExample (TypedInboundExample)
@@ -101,7 +100,6 @@ cartFlow = feature "Cart flow" do
         onEvent @ItemAddedPayload
         triggersCommand @ReserveStock do
           onTargetEntity @StockEntity
-        outboundLifecycle @() @CartEntity (\_ -> EventCounter.eventCounterIntegration)
 
     slice "Accept typed inbound commands" do
       EventModel.inboundIntegration @TypedInboundExample do

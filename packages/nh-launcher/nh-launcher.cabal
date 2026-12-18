@@ -53,7 +53,7 @@ library
   default-language: GHC2021
   hs-source-dirs: src
   exposed-modules:
-    Service.EventModel.Launcher
+    Application.Launcher
   build-depends:
     base,
     nh-foundations,

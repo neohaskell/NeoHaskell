@@ -30,12 +30,29 @@ src/
     Feature.hs
 ```
 
-These are actual starter paths, even if you chose a different project name. In `src/App.hs`, `appEventModel` assembles the application. The starter imports `Transport.Web` qualified as `Web`. Among the model's settings are the HTTP transport and the features to include:
+These are actual starter paths, even if you chose a different project name. In `src/App.hs`, `appEventModel` declares the Counter feature. A separate `application` starts from that model and supplies the configuration, storage, and HTTP transport. The starter imports `Transport.Web` qualified as `Web`.
 
 ```haskell wrap
-withCapabilities (Web.attach Web.server)
-features do
-  counterFlow
+import Application (Application)
+import Application qualified
+import Service.EventModel.Authoring
+import Starter.Config (StarterConfig (..))
+import Starter.Counter.Feature (counterFlow)
+import Transport.Web qualified as Web
+
+appEventModel :: EventModel
+appEventModel = eventModel do
+  appName "Counter"
+  features do
+    counterFlow
+
+application :: Application
+application =
+  Application.fromEventModel appEventModel
+    |> Application.withConfig @StarterConfig
+    |> Web.withPortFromConfig @StarterConfig (.httpPort)
+    |> Application.withEventStore Application.inMemory
+    |> Web.attach Web.server
 ```
 
 The `counterFlow` definition in `Feature.hs` groups the slices under the feature `Counter flow` and chapter `Manage counters`. The `Increment a counter` slice declares which event the command can produce:

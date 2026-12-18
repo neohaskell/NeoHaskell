@@ -10,11 +10,6 @@ build-type: Simple
 
 -- This file is managed by NeoCLI and should not be modified manually.
 
-flag event-model-launcher
-  description: Event Model launcher supplied by the resolved framework version.
-  default: True
-  manual: False
-
 common common_cfg
   ghc-options:
     -Wall
@@ -87,10 +82,8 @@ executable neoctl
   main-is: Launcher.hs
   autogen-modules: Paths_neoctl
   other-modules: Paths_neoctl
-  if flag(event-model-launcher)
-    build-depends: nh-launcher
-    cpp-options: -DNHCORE_EVENT_MODEL_LAUNCHER
   build-depends:
+    nh-launcher,
     base,
     neoctl
   hs-source-dirs: launcher

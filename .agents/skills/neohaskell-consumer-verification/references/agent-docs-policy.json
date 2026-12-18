@@ -53,7 +53,7 @@
     },
     "application-configuration": {
       "page": "configuration-and-wiring.md",
-      "source": "packages/nh-runtime/src/Service/Application.hs",
+      "source": "packages/nh-runtime/src/Application.hs",
       "scenario": "testbed/tests/scenarios/cold-start-readiness.hurl",
       "evidence": []
     },
@@ -200,7 +200,7 @@
     {
       "page": "advanced-oauth2.md",
       "ordinal": 1,
-      "source": "packages/nh-runtime/src/Service/EventModel.hs"
+      "source": "testbed/src/Testbed/OAuth2/Application.hs"
     },
     {
       "page": "advanced-oauth2.md",
