@@ -1,5 +1,3 @@
-{-# LANGUAGE AllowAmbiguousTypes #-}
-
 -- | Register an HTTP server with 'attach'. Configure its address, health
 -- checks and authentication before or after registration.
 module Transport.Web (

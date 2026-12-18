@@ -1,3 +1,4 @@
+-- The validation checks extract names from individual CLI and environment modifiers.
 {-# LANGUAGE LambdaCase #-}
 
 -- | Security tests for Config DSL input validation.

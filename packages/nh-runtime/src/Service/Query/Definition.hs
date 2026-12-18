@@ -1,4 +1,6 @@
+-- Select the entity list with a type application to wireEntities.
 {-# LANGUAGE AllowAmbiguousTypes #-}
+-- Resolve EventOf and NameOf in the recursive WireEntities instance.
 {-# LANGUAGE UndecidableInstances #-}
 
 module Service.Query.Definition (

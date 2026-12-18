@@ -1,4 +1,6 @@
+-- Select the event payload with a type application to onEvent.
 {-# LANGUAGE AllowAmbiguousTypes #-}
+-- Resolve event type families in EventPart and RuleEventPart instances.
 {-# LANGUAGE UndecidableInstances #-}
 
 -- | Build a named Event Model from source-local Features.

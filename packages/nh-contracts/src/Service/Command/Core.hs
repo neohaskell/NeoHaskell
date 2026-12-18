@@ -1,5 +1,5 @@
+-- Select allSymbolTexts by symbol list and canExecuteImpl by command type.
 {-# LANGUAGE AllowAmbiguousTypes #-}
-{-# LANGUAGE GADTs #-}
 
 module Service.Command.Core (
   -- * Command Abstraction

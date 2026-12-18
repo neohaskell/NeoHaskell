@@ -1,3 +1,4 @@
+-- The process-group imports and termination calls differ on Windows.
 {-# LANGUAGE CPP #-}
 
 module Subprocess (

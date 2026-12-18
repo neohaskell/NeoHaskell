@@ -1,3 +1,4 @@
+-- Select workerImplFor by handler through its associated types.
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
 -- | # Service.InboundIntegration.Core

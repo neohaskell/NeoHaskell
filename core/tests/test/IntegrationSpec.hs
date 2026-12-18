@@ -1,3 +1,4 @@
+-- The ToAction instance requires KnownSymbol (NameOf command), a type family constraint.
 {-# LANGUAGE UndecidableInstances #-}
 {-# OPTIONS_GHC -Wno-unused-imports #-}
 

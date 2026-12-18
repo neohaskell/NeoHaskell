@@ -1,5 +1,3 @@
-{-# LANGUAGE AllowAmbiguousTypes #-}
-
 module Service.Integration.Adapter
   ( Integration (..),
     mkDispatcher,

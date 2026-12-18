@@ -1,5 +1,3 @@
-{-# LANGUAGE ImplicitParams #-}
-
 module Integration.Acs.RequestSpec (spec) where
 
 import Array qualified

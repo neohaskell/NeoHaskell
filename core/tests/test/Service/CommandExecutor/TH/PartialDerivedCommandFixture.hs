@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 -- | Test fixture: PartialDerivedCommand has Show + Generic already in scope
 -- but NO FromJSON or ToJSON before the @command@ call.
 --

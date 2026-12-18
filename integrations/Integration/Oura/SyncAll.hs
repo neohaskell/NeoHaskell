@@ -1,4 +1,4 @@
-{-# LANGUAGE RankNTypes #-}
+-- The ToAction instance requires KnownSymbol (NameOf command), a type family constraint.
 {-# LANGUAGE UndecidableInstances #-}
 
 module Integration.Oura.SyncAll (

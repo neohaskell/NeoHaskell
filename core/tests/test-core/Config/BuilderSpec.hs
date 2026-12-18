@@ -1,3 +1,4 @@
+-- The builder assertions match individual FieldModifier constructors in predicates.
 {-# LANGUAGE LambdaCase #-}
 
 module Config.BuilderSpec where

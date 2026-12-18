@@ -1,3 +1,4 @@
+-- The isSecret predicates match ModSecret while ignoring the other field modifiers.
 {-# LANGUAGE LambdaCase #-}
 
 -- | Security tests for Config DSL secret handling.

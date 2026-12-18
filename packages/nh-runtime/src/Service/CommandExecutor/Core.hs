@@ -1,5 +1,3 @@
-{-# LANGUAGE AllowAmbiguousTypes #-}
-
 module Service.CommandExecutor.Core (
   ExecutionDependencies (..),
   CommandSource (..),

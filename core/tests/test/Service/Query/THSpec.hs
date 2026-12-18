@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 module Service.Query.THSpec where
 
 import Auth.Claims (UserClaims)

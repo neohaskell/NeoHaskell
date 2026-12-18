@@ -1,3 +1,4 @@
+-- reflect selects the type to reflect by visible type application.
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
 module TypeName (

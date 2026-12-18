@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 module Testbed.Cart.Queries.CartSummary (
   CartSummary (..),
   canAccess,

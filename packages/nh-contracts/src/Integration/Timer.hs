@@ -1,5 +1,3 @@
-{-# LANGUAGE UndecidableInstances #-}
-
 -- | # Integration.Timer
 --
 -- Timer-based inbound integrations for periodic command submission.

@@ -1,5 +1,3 @@
-{-# LANGUAGE ExistentialQuantification #-}
-
 -- | Core types for the Config DSL.
 --
 -- This module defines the data types used to represent configuration

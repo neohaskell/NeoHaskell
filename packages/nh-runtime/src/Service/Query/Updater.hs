@@ -1,5 +1,3 @@
-{-# LANGUAGE AllowAmbiguousTypes #-}
-
 module Service.Query.Updater (
   createUpdater,
   createUpdaterWithAction,

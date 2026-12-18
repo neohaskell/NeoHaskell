@@ -1,3 +1,4 @@
+-- Callers choose the command type for commandTool by visible type application.
 {-# LANGUAGE AllowAmbiguousTypes #-}
 -- | # Integration.Agent — Provider-Agnostic AI Agent via Tool Calling
 --

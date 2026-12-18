@@ -1,5 +1,3 @@
-{-# LANGUAGE AllowAmbiguousTypes #-}
-
 -- | Connect an optional capability to application startup and shutdown.
 -- Capability packages use this module to configure their own resources and
 -- transports without introducing backend dependencies into the application.

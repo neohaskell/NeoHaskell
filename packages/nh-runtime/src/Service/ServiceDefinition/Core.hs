@@ -1,5 +1,7 @@
 {- HLINT ignore "Use camelCase" -}
+-- Select the command type with a type application to commandRunner.
 {-# LANGUAGE AllowAmbiguousTypes #-}
+-- Reduce nested type families when validating command events and transports.
 {-# LANGUAGE UndecidableInstances #-}
 
 module Service.ServiceDefinition.Core (

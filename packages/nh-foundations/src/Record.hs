@@ -1,6 +1,6 @@
-{-# LANGUAGE GADTs #-}
-{-# LANGUAGE PolyKinds #-}
+-- Nominal roles protect how ContextRecord interprets its erased array.
 {-# LANGUAGE RoleAnnotations #-}
+-- FieldIndex adds to its recursive result, and HasField uses type families in its context.
 {-# LANGUAGE UndecidableInstances #-}
 
 -- | Heterogeneous records indexed by a row of named fields.

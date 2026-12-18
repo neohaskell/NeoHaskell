@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 -- | Configuration for the NeoHaskell testbed application.
 --
 -- This module defines the testbed's configuration using the declarative

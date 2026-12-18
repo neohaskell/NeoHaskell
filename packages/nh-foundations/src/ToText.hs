@@ -1,5 +1,3 @@
-{-# LANGUAGE UndecidableInstances #-}
-
 module ToText (
   Show (..),
   toPrettyText,

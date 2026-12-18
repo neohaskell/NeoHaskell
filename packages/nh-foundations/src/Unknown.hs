@@ -1,3 +1,4 @@
+-- getTypeName selects the Typeable instance by visible type application.
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
 module Unknown (

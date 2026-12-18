@@ -1,5 +1,3 @@
-{-# LANGUAGE AllowAmbiguousTypes #-}
-
 module Service.Entity.Core (
   Entity (..),
   Event (..),

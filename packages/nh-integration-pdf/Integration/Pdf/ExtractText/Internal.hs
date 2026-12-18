@@ -1,3 +1,4 @@
+-- The ToAction instance requires KnownSymbol for the NameOf command type family.
 {-# LANGUAGE UndecidableInstances #-}
 
 -- | Internal implementation for PDF text extraction integration.

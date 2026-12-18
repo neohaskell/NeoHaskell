@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 -- | Fixture: CommandWithAdminDelete
 -- Defines canAccess = requirePermission "admin:delete".
 module Service.Command.CanAccess.PermissionFixture (

@@ -1,3 +1,4 @@
+-- Select withConfig by config type and withInboundHandler by handler type.
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
 module Service.Application (

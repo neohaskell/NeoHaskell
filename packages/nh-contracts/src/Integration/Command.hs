@@ -1,3 +1,4 @@
+-- Allow the Emit instance to require KnownSymbol for NameOf command.
 {-# LANGUAGE UndecidableInstances #-}
 
 -- | # Integration.Command

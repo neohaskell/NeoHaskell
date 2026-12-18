@@ -46,13 +46,12 @@ Shipped `BlobStoreConfig` implementations:
 - `S3Config` from `Service.FileUpload.BlobStore.S3` has `endpoint`, `bucket`, `region`, `accessKeyId`, and `secretAccessKey`. Requests use path-style URLs signed with AWS Signature Version 4. The bucket must already exist and use a valid DNS-style bucket name of 3 to 63 lowercase letters, digits, hyphens, and dots. Endpoints must include only scheme, host, and optional port. HTTPS is required unless the host is `127.0.0.1`, `[::1]`, or `localhost`. `S3Config` omits `Show` so credentials are not printed to logs.
 
 ```haskell
-{-# LANGUAGE BlockArguments #-}
-{-# LANGUAGE ImportQualifiedPost #-}
+-- Use Core as the sole prelude in this standalone module.
 {-# LANGUAGE NoImplicitPrelude #-}
-{-# LANGUAGE OverloadedRecordDot #-}
+-- The S3 configuration fields take Text literals.
 {-# LANGUAGE OverloadedStrings #-}
+-- The path quasiquoter constructs the local upload directory.
 {-# LANGUAGE QuasiQuotes #-}
-{-# LANGUAGE TypeApplications #-}
 module AgentGuidance.FileUploadStorage where
 
 import Core

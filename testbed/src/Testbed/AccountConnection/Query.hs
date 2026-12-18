@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 module Testbed.AccountConnection.Query (
   AccountConnectionSummary (..),
   canAccess,

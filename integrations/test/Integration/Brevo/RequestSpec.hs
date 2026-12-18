@@ -1,5 +1,3 @@
-{-# LANGUAGE ImplicitParams #-}
-
 module Integration.Brevo.RequestSpec (spec) where
 
 import Array qualified

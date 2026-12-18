@@ -1,5 +1,3 @@
-{-# LANGUAGE ImplicitParams #-}
-
 -- | Request types for ACS transactional email integration.
 --
 -- Provides the 'Request' record and 'Body' sum type that Jess uses

@@ -1,3 +1,4 @@
+-- The fallback FieldSchemaType instance has a ToSchema constraint on the same type.
 {-# LANGUAGE UndecidableInstances #-}
 
 -- | Generate command and query schema instances from their datatype declarations.

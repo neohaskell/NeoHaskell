@@ -1,5 +1,3 @@
-{-# LANGUAGE ImplicitParams #-}
-
 module Integration.AzureAI.RequestSpec (spec) where
 
 import Array qualified

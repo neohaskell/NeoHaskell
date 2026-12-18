@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 -- | Test fixture: FreshCommand has NO pre-existing Show / Generic / FromJSON / ToJSON.
 -- The @command@ marker is expected (after phase 10) to emit all four.
 --

@@ -1,3 +1,4 @@
+-- field, enum, and nested select their configuration field type by visible type application.
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
 -- | Builder combinators for the Config DSL.

@@ -1,5 +1,3 @@
-{-# LANGUAGE GADTs #-}
-
 -- | Check typed record lookup, field order, and mapping with reflected dictionaries.
 module Core.RecordSpec (spec) where
 

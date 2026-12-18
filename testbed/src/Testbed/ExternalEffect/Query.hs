@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 module Testbed.ExternalEffect.Query (
   ExternalEffectSummary (..),
   canAccess,

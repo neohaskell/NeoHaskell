@@ -1,3 +1,4 @@
+-- Select outbound runner factories by their erased handler or entity type.
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
 -- | # Service.Application.Integrations

@@ -1,5 +1,3 @@
-{-# LANGUAGE ScopedTypeVariables #-}
-
 -- | Report command outcomes and retry progress. Build a 'ReportingConfig'
 -- from the executor's dependencies, then call 'run' for the final outcome.
 module Service.CommandExecutor.Reporting (

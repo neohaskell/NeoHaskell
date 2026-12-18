@@ -30,6 +30,7 @@ common common_cfg
     DataKinds
     DeriveDataTypeable
     DuplicateRecordFields
+    ImplicitParams
     ImportQualifiedPost
     ImpredicativeTypes
     NamedFieldPuns

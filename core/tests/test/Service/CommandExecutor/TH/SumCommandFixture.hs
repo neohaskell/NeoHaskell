@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 -- | Test fixture: SumCommand is a sum type with multiple constructors.
 -- Proves that the emitted Show instance handles all constructors correctly.
 module Service.CommandExecutor.TH.SumCommandFixture (

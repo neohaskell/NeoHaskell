@@ -1,5 +1,3 @@
-{-# LANGUAGE GADTs #-}
-
 -- | Compare direct query wire formats with their Generic defaults across ADT shapes.
 module Parity.Query (spec) where
 

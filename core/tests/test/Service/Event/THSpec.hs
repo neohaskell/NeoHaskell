@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 -- | Tests for Service.Event.TH (the @event@ marker).
 --
 -- Test-driving strategy

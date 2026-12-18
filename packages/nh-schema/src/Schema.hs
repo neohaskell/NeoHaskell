@@ -1,10 +1,7 @@
+-- Schema methods such as toSchema select the input type by visible type application.
 {-# LANGUAGE AllowAmbiguousTypes #-}
+-- The default toSchema adds Generic and GToSchema constraints.
 {-# LANGUAGE DefaultSignatures #-}
-{-# LANGUAGE FlexibleContexts #-}
-{-# LANGUAGE FlexibleInstances #-}
-{-# LANGUAGE ScopedTypeVariables #-}
-{-# LANGUAGE TypeOperators #-}
-{-# LANGUAGE UndecidableInstances #-}
 
 -- | Automatic schema generation for NeoHaskell types.
 --

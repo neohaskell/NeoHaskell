@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 -- | Fixture: CommandWithoutCanAccess
 -- No canAccess defined — typeclass default (error stub) applies.
 module Service.Command.CanAccess.NoCanAccessFixture (

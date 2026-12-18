@@ -1,5 +1,3 @@
-{-# LANGUAGE OverloadedStrings #-}
-
 -- | OpenAPI 3.0 spec generation from NeoHaskell Schema types.
 --
 -- This module converts library-agnostic Schema representations to OpenAPI

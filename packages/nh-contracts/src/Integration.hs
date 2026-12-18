@@ -1,4 +1,6 @@
+-- Select the command list with a type application to inboundOutputNames.
 {-# LANGUAGE AllowAmbiguousTypes #-}
+-- Let AllowedOutput and CheckOutput recurse over named command targets.
 {-# LANGUAGE UndecidableInstances #-}
 
 -- | # Integration

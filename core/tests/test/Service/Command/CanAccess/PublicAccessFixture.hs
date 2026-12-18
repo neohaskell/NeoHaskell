@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 -- | Fixture: CommandWithPublicAccess
 -- Defines canAccess = publicAccess so TH wires canAccessImpl to the stub.
 module Service.Command.CanAccess.PublicAccessFixture (

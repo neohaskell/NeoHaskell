@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 -- | Test fixture: AlreadyDerivedCommand already has Show / Generic / FromJSON /
 -- ToJSON in scope BEFORE the @command@ call.
 --

@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 module Testbed.Stock.Queries.StockLevel (
   StockLevel (..),
   canAccess,

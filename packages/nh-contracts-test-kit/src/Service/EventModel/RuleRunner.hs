@@ -1,3 +1,4 @@
+-- Select findGenerator by the requested type's runtime representation.
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
 -- | Generate concrete Event Model cases and run each against isolated service storage.

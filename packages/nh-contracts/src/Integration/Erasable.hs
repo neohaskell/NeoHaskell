@@ -1,3 +1,4 @@
+-- Allow the Erase instance to require KnownSymbol for NameOf command.
 {-# LANGUAGE UndecidableInstances #-}
 
 {-| Erase one protected reference through the built-in outbound action flow.

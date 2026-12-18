@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskellQuotes #-}
-
 -- | Template Haskell macro for the NeoHaskell Config DSL.
 --
 -- This module provides the 'defineConfig' macro that generates:

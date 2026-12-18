@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 module Test.Service.CommandHandler.Execute.Spec (spec) where
 
 import Array qualified

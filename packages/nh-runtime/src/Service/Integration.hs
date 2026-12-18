@@ -1,3 +1,4 @@
+-- Select the request type with a type application to attach.
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
 -- | Attach typed outbound adapters to an application.

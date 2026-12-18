@@ -1,3 +1,4 @@
+-- Select query methods such as canAccessImpl and maxResultsImpl by query type.
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
 module Service.Query.Core (

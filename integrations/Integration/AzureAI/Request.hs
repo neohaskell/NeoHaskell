@@ -1,5 +1,3 @@
-{-# LANGUAGE ImplicitParams #-}
-
 -- | Request types and endpoint validation for Azure AI chat completions.
 --
 -- Provides 'AzureEndpoint' (validated by construction), 'Config', 'Request',

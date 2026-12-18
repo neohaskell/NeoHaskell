@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 -- | Render a deterministic PDF and retain it through the application's file capability.
 -- Register this handler in a Feature that listens for GeneratedPdfRequested.
 module Testbed.GeneratedPdf.Outbound (

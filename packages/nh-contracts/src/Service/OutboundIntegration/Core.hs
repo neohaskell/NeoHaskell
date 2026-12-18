@@ -1,3 +1,4 @@
+-- Select handleEventImpl by handler through its type family arguments.
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
 module Service.OutboundIntegration.Core (

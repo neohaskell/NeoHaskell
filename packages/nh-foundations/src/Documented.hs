@@ -1,4 +1,6 @@
+-- name, description, and deprecated select the documented type by visible type application.
 {-# LANGUAGE AllowAmbiguousTypes #-}
+-- The Documented metadata methods declare explicit default signatures.
 {-# LANGUAGE DefaultSignatures #-}
 
 -- | Optional documentation metadata for types.

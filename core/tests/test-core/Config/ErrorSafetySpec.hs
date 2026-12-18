@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 -- | Security tests for Config DSL error message safety.
 --
 -- These tests verify that error messages from configuration loading

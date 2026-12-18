@@ -1,4 +1,6 @@
+-- Select the application config type with a type application to withConfig.
 {-# LANGUAGE AllowAmbiguousTypes #-}
+-- Delegate the default EventStoreSelection instance to EventStoreConfig.
 {-# LANGUAGE UndecidableInstances #-}
 
 -- | Assemble a runtime around an inspectable Event Model.

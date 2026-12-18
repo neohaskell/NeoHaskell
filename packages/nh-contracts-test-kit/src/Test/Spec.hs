@@ -1,5 +1,4 @@
 {- HLINT ignore "Use camelCase" -}
-{-# LANGUAGE FlexibleInstances #-}
 
 module Test.Spec (
   Spec,
