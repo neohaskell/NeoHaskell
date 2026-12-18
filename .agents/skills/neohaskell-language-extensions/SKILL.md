@@ -5,10 +5,15 @@ description: Keep established Haskell language-extension defaults consistent acr
 
 # Keep language extensions with their owner
 
-Keep established project-wide extensions in the Cabal configuration. Synchronize
-those shared defaults across the components that use the same dialect. Preserve
-intentional component-specific settings. Synchronizing defaults does not authorize
-adding a novel extension globally.
+Declare extensions used routinely by a component in its Cabal
+`default-extensions`. Share a common stanza only among components that need
+those defaults. Check the language edition and inherited settings before
+adding an extension. Require a concrete use in the component.
+
+A module that needs an extension for a specific construct can keep a local
+`LANGUAGE` pragma. Put a short comment immediately beside it naming the
+construct and explaining why it needs the extension. Apply the same rule to
+local opt-outs and fixtures with their own compiler invocation.
 
 1. Inventory the repository's Cabal files, imported common stanzas, component
    overrides, conditionals, source pragmas, and effective compiler flags. Include
@@ -21,7 +26,9 @@ adding a novel extension globally.
 3. Remove a redundant source pragma only after confirming that every supported
    build path for that module supplies the same setting. Retain a source pragma
    for a justified module-specific setting, a deliberate opt-out, or a standalone
-   compiler fixture's required tool contract. Record that reason in verification.
+   compiler fixture's required tool contract. For example, `TemplateHaskellQuotes`
+   enables quotation syntax. Executing a declaration splice requires
+   `TemplateHaskell`. Check which operation the module actually performs.
    A lint workaround alone does not justify repeating a Cabal default in source.
 4. Compare compiler settings with the parser settings used by HLint and other
    affected tools. Correct mismatches at the owning tool configuration or

@@ -11,7 +11,6 @@
 -- NOTE: Full integration testing (actual config loading + event store creation)
 -- is done via the testbed integration tests. These unit tests verify the
 -- builder API surface and basic behavior.
-{-# LANGUAGE TemplateHaskell #-}
 module Config.ConfigDependentSpec where
 import FileUpload qualified
 import Array qualified
