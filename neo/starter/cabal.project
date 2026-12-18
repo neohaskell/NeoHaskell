@@ -4,7 +4,7 @@ packages:
 source-repository-package
   type: git
   location: https://github.com/neohaskell/neohaskell.git
-  tag: ea75873fbd0da7da39124c82f328c2e70bdca629
+  tag: d732b49f8e11b91fe5421cc9a3840cba4ed2e7db
   subdir: core
           packages/nh-auth
           packages/nh-contracts
@@ -17,6 +17,14 @@ source-repository-package
           packages/nh-file-upload-web
           packages/nh-foundations
           packages/nh-http
+          packages/nh-integration-acs
+          packages/nh-integration-audio-transcribe
+          packages/nh-integration-azure-ai
+          packages/nh-integration-brevo
+          packages/nh-integration-command-router
+          packages/nh-integration-ocr-ai
+          packages/nh-integration-openrouter
+          packages/nh-integration-oura
           packages/nh-integration-pdf
           packages/nh-integration-video
           packages/nh-launcher
@@ -32,5 +40,5 @@ source-repository-package
 source-repository-package
   type: git
   location: https://github.com/neohaskell/neohaskell.git
-  tag: ea75873fbd0da7da39124c82f328c2e70bdca629
+  tag: d732b49f8e11b91fe5421cc9a3840cba4ed2e7db
   subdir: integrations
