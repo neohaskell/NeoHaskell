@@ -6,7 +6,7 @@
   hspec,
   hspec-discover,
   nh-contracts,
-  nh-contracts-tck,
+  nh-contracts-test-kit,
   nh-foundations,
   nh-postgres,
   nh-runtime,
@@ -24,7 +24,7 @@
     nh-runtime
     uuid
   ];
-  # The matching flake check runs the TCK with a private test environment.
+  # The matching flake check runs the test kit with a private test environment.
   doCheck = false;
   testHaskellDepends = [
     base
@@ -32,7 +32,7 @@
     hasql-pool
     hspec
     nh-contracts
-    nh-contracts-tck
+    nh-contracts-test-kit
     nh-foundations
     nh-postgres
     nh-runtime

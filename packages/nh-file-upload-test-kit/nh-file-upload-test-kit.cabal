@@ -1,7 +1,7 @@
 cabal-version: 3.4
-name: nh-file-upload-tck
+name: nh-file-upload-test-kit
 version: 0.20.3
-synopsis: NeoHaskell file upload tck
+synopsis: NeoHaskell file upload test kit
 description: NeoHaskell is a dialect of Haskell that is focused on newcomer-friendliness and productivity.
 homepage: https://neohaskell.org
 license: Apache-2.0
@@ -58,12 +58,12 @@ library
   build-depends:
     base,
     nh-contracts,
-    nh-contracts-tck,
+    nh-contracts-test-kit,
     nh-file-upload,
     nh-foundations,
     nhcore
 
-test-suite nh-file-upload-tck-test
+test-suite nh-file-upload-test-kit-test
   import: common_cfg
   type: exitcode-stdio-1.0
   hs-source-dirs: test
@@ -73,5 +73,5 @@ test-suite nh-file-upload-tck-test
     base,
     hspec >= 2.10,
     nh-file-upload,
-    nh-file-upload-tck,
+    nh-file-upload-test-kit,
     nh-foundations

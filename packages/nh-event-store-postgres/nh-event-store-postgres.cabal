@@ -89,7 +89,7 @@ test-suite nh-event-store-postgres-test
     hasql,
     hspec,
     nh-contracts,
-    nh-contracts-tck,
+    nh-contracts-test-kit,
     nh-event-store-postgres,
     nh-foundations,
     nh-postgres,

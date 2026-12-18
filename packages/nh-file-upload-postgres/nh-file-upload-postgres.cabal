@@ -78,10 +78,10 @@ test-suite nh-file-upload-postgres-test
     hasql-pool,
     hspec,
     nh-contracts,
-    nh-contracts-tck,
+    nh-contracts-test-kit,
     nh-file-upload,
     nh-file-upload-postgres,
-    nh-file-upload-tck,
+    nh-file-upload-test-kit,
     nh-foundations,
     nh-postgres,
     nhcore

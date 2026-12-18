@@ -76,7 +76,7 @@ test-suite nh-query-store-postgres-test
     base,
     hspec,
     nh-contracts,
-    nh-contracts-tck,
+    nh-contracts-test-kit,
     nh-foundations,
     nh-postgres,
     nh-query-store-postgres,

@@ -7,7 +7,7 @@
   hspec,
   hspec-discover,
   nh-contracts,
-  nh-contracts-tck,
+  nh-contracts-test-kit,
   nh-foundations,
   nh-launcher,
   nh-runtime,
@@ -44,7 +44,7 @@
     bytestring
     hspec
     nh-contracts
-    nh-contracts-tck
+    nh-contracts-test-kit
     nh-foundations
     nh-launcher
     nh-runtime

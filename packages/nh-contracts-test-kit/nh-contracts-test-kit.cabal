@@ -1,7 +1,7 @@
 cabal-version: 3.4
-name: nh-contracts-tck
+name: nh-contracts-test-kit
 version: 0.20.3
-synopsis: NeoHaskell contracts tck
+synopsis: NeoHaskell contracts test kit
 description: NeoHaskell is a dialect of Haskell that is focused on newcomer-friendliness and productivity.
 homepage: https://neohaskell.org
 license: Apache-2.0
@@ -129,7 +129,7 @@ library
     text,
     time
 
-test-suite nh-contracts-tck-test
+test-suite nh-contracts-test-kit-test
   import: common_cfg
   type: exitcode-stdio-1.0
   hs-source-dirs: test
@@ -138,5 +138,5 @@ test-suite nh-contracts-tck-test
   build-depends:
     base,
     hspec,
-    nh-contracts-tck,
+    nh-contracts-test-kit,
     nh-foundations

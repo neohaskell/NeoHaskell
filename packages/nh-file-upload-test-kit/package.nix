@@ -2,7 +2,7 @@
   base,
   hspec,
   nh-contracts,
-  nh-contracts-tck,
+  nh-contracts-test-kit,
   nh-file-upload,
   nh-foundations,
   nhcore,
@@ -11,7 +11,7 @@
   libraryHaskellDepends = [
     base
     nh-contracts
-    nh-contracts-tck
+    nh-contracts-test-kit
     nh-file-upload
     nh-foundations
     nhcore

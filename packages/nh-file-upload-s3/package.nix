@@ -8,9 +8,9 @@
   network,
   network-uri,
   nh-contracts,
-  nh-contracts-tck,
+  nh-contracts-test-kit,
   nh-file-upload,
-  nh-file-upload-tck,
+  nh-file-upload-test-kit,
   nh-file-upload-web,
   nh-foundations,
   nh-http,
@@ -29,7 +29,7 @@
     nh-foundations
     nh-http
   ];
-  # The matching flake check runs the TCK with a private test environment.
+  # The matching flake check runs the test kit with a private test environment.
   doCheck = false;
   testHaskellDepends = [
     base
@@ -40,9 +40,9 @@
     network
     network-uri
     nh-contracts
-    nh-contracts-tck
+    nh-contracts-test-kit
     nh-file-upload
-    nh-file-upload-tck
+    nh-file-upload-test-kit
     nh-file-upload-web
     nh-foundations
     nh-http

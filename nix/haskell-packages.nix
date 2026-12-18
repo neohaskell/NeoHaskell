@@ -55,8 +55,8 @@ pkgs.haskellPackages.extend (
       "src"
       "test"
     ];
-    nh-contracts-tck = package "nh-contracts-tck" ../packages/nh-contracts-tck [
-      "nh-contracts-tck.cabal"
+    nh-contracts-test-kit = package "nh-contracts-test-kit" ../packages/nh-contracts-test-kit [
+      "nh-contracts-test-kit.cabal"
       "src"
       "test"
     ];
@@ -80,8 +80,8 @@ pkgs.haskellPackages.extend (
       "src"
       "test"
     ];
-    nh-file-upload-tck = package "nh-file-upload-tck" ../packages/nh-file-upload-tck [
-      "nh-file-upload-tck.cabal"
+    nh-file-upload-test-kit = package "nh-file-upload-test-kit" ../packages/nh-file-upload-test-kit [
+      "nh-file-upload-test-kit.cabal"
       "src"
       "test"
     ];

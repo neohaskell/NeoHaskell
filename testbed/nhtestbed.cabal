@@ -180,7 +180,7 @@ test-suite nhtestbed-spec-demo
   main-is: SpecDemo.hs
   build-depends:
     base,
-    nh-contracts-tck,
+    nh-contracts-test-kit,
     hspec,
     nhcore,
     nh-launcher,
@@ -196,7 +196,7 @@ test-suite nhtestbed-datetime-schema
   default-language: GHC2021
   build-depends:
     base,
-    nh-contracts-tck,
+    nh-contracts-test-kit,
     hspec
 
 test-suite nhtestbed-erasure
@@ -207,7 +207,7 @@ test-suite nhtestbed-erasure
   default-language: GHC2021
   build-depends:
     base,
-    nh-contracts-tck,
+    nh-contracts-test-kit,
     hspec,
     nhcore,
     nhtestbed

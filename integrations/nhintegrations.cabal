@@ -155,7 +155,7 @@ test-suite nhintegrations-test
     http-types,
     wai,
     warp,
-    nh-contracts-tck,
+    nh-contracts-test-kit,
     nhintegrations
   default-language: GHC2021
   ghc-options:

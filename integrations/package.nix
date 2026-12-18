@@ -5,7 +5,7 @@
   http-types,
   nh-auth,
   nh-contracts,
-  nh-contracts-tck,
+  nh-contracts-test-kit,
   nh-foundations,
   nh-http,
   nh-schema,
@@ -21,7 +21,7 @@
     nh-http
     nh-schema
   ];
-  # The flake runs this suite separately so Warp and the TCK stay out of
+  # The flake runs this suite separately so Warp and the test kit stay out of
   # the production library's Darwin dynamic-library directory.
   doCheck = false;
   testHaskellDepends = [
@@ -30,7 +30,7 @@
     http-types
     nh-auth
     nh-contracts
-    nh-contracts-tck
+    nh-contracts-test-kit
     nh-foundations
     nh-http
     nh-schema

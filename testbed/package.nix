@@ -6,7 +6,7 @@
   hspec-discover,
   nh-auth,
   nh-contracts,
-  nh-contracts-tck,
+  nh-contracts-test-kit,
   nh-event-store-postgres,
   nh-file-upload,
   nh-file-upload-postgres,
@@ -52,7 +52,7 @@
     hspec
     nh-auth
     nh-contracts
-    nh-contracts-tck
+    nh-contracts-test-kit
     nh-event-store-postgres
     nh-file-upload
     nh-file-upload-postgres

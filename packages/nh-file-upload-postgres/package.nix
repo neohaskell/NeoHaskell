@@ -7,9 +7,9 @@
   hspec-discover,
   mtl,
   nh-contracts,
-  nh-contracts-tck,
+  nh-contracts-test-kit,
   nh-file-upload,
-  nh-file-upload-tck,
+  nh-file-upload-test-kit,
   nh-foundations,
   nh-postgres,
   nhcore,
@@ -25,7 +25,7 @@
     nh-foundations
     nh-postgres
   ];
-  # The matching flake check runs the TCK with a private test environment.
+  # The matching flake check runs the test kit with a private test environment.
   doCheck = false;
   testHaskellDepends = [
     base
@@ -34,9 +34,9 @@
     hspec
     mtl
     nh-contracts
-    nh-contracts-tck
+    nh-contracts-test-kit
     nh-file-upload
-    nh-file-upload-tck
+    nh-file-upload-test-kit
     nh-foundations
     nh-postgres
     nhcore

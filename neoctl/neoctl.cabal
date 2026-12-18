@@ -108,7 +108,7 @@ test-suite neoctl-test
   build-depends:
     base,
     neoctl,
-    nh-contracts-tck,
+    nh-contracts-test-kit,
     hspec,
     QuickCheck,
     quickcheck-instances

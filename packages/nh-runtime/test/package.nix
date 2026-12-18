@@ -3,7 +3,7 @@
   hspec,
   hspec-discover,
   nh-contracts,
-  nh-contracts-tck,
+  nh-contracts-test-kit,
   nh-foundations,
   nh-runtime,
   nhcore,
@@ -13,7 +13,7 @@
     base
     hspec
     nh-contracts
-    nh-contracts-tck
+    nh-contracts-test-kit
     nh-foundations
     nh-runtime
     nhcore
