@@ -31,20 +31,29 @@ jobs:
       adr-index: ${{ steps.paths.outputs.adr-index }}
       agent-tools: ${{ steps.paths.outputs.agent-tools }}
       dialect: ${{ steps.select.outputs.rehearse == 'true' || steps.paths.outputs.dialect == 'true' }}
-      framework: ${{ steps.select.outputs.rehearse == 'true' || (steps.select.outputs.full == 'true' && steps.paths.outputs.framework == 'true') }}
-      package: ${{ steps.select.outputs.rehearse == 'true' || (steps.select.outputs.full == 'true' && steps.paths.outputs.package == 'true') }}
-      consumer: ${{ steps.select.outputs.rehearse == 'true' || steps.paths.outputs.consumer == 'true' }}
-      publish-cache: ${{ steps.select.outputs.publish == 'true' && (steps.paths.outputs.framework == 'true' || steps.paths.outputs.package == 'true') }}
+      framework: ${{ steps.select.outputs.rehearse == 'true' || steps.scope.outputs.mode != 'none' || steps.paths.outputs.framework == 'true' }}
+      cabal-input: ${{ steps.scope.outputs.cabal-input }}
+      framework-mode: ${{ steps.scope.outputs.mode }}
+      full-framework: ${{ steps.select.outputs.full == 'true' || steps.scope.outputs.mode != 'affected' }}
+      package: ${{ steps.select.outputs.rehearse == 'true' || (steps.select.outputs.full == 'true' && (steps.paths.outputs.package == 'true' || steps.scope.outputs.cabal-input == 'package')) }}
+      consumer: ${{ steps.select.outputs.rehearse == 'true' || steps.paths.outputs.consumer == 'true' || steps.scope.outputs.cabal-input == 'package' }}
+      publish-cache: ${{ steps.select.outputs.publish == 'true' && (steps.scope.outputs.cabal-input != 'none' || steps.paths.outputs.framework == 'true' || steps.paths.outputs.package == 'true') }}
       trusted-queue: ${{ steps.select.outputs.publish }}
       source-evidence: ${{ steps.select.outputs.evidence }}
       ide: ${{ steps.select.outputs.rehearse == 'true' || steps.paths.outputs.ide == 'true' }}
       installer: ${{ steps.select.outputs.rehearse == 'true' || steps.paths.outputs.installer == 'true' }}
       rust: ${{ steps.select.outputs.rehearse == 'true' || (steps.select.outputs.full == 'true' && steps.paths.outputs.rust == 'true') }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '1' }}
+          fetch-depth: 0
           persist-credentials: false
+      - id: scope
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+        run: |
+          python3 infra/cicd/affected_suites.py "$BASE_SHA" --scope-only --output "$GITHUB_OUTPUT"
       - id: paths
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
@@ -190,7 +199,7 @@ jobs:
           --health-timeout 5s
           --health-retries 15
     steps:
-      - *checkout
+      - *checkout-history
       - &nix
         uses: DeterminateSystems/determinate-nix-action@dc616ff0f765e3d16f5719801515cdfbddd37cd2 # v3.24.4
         with:
@@ -222,11 +231,24 @@ jobs:
             echo "FILE_UPLOAD_TEST_DB=$file_upload_db"
             echo "CRYPTOERASURE_TEST_DB=$cryptoerasure_db"
           } >> "$GITHUB_ENV"
+      - name: Resolve the local component graph
+        run: |
+          nix develop "$RUNNER_TEMP/ci-profile" --command cabal configure --enable-tests --disable-documentation
+          nix develop "$RUNNER_TEMP/ci-profile" --command cabal build all --dry-run
+      - name: Build and test affected components
+        id: affected
+        if: needs.changes.outputs.full-framework != 'true'
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          LOG_LEVEL: Warn
+        run: |
+          nix develop "$RUNNER_TEMP/ci-profile" --command python3 infra/cicd/affected_suites.py \
+            "$BASE_SHA" --output "$GITHUB_OUTPUT" | tee "$RUNNER_TEMP/cabal-tests.log"
       - name: Build once and test every Cabal suite
+        if: &full-framework needs.changes.outputs.full-framework == 'true' || steps.affected.outputs.full == 'true'
         env:
           LOG_LEVEL: Warn
         run: |
-          nix develop "$RUNNER_TEMP/ci-profile" --command cabal configure --enable-tests --disable-documentation
           nix develop "$RUNNER_TEMP/ci-profile" --command cabal build all
           nix develop "$RUNNER_TEMP/ci-profile" --command cabal test all --jobs=1 \
             --test-show-details=direct | tee "$RUNNER_TEMP/cabal-tests.log"
@@ -235,61 +257,87 @@ jobs:
             --test-show-details=direct --test-option=--no-color --test-option=--match \
             --test-option='Erasable key store' | tee "$RUNNER_TEMP/erasable-service.log"
           grep -Ex '12 examples, 0 failures' "$RUNNER_TEMP/erasable-service.log"
+      - name: Check suite selection against the tested plan
+        run: nix develop "$RUNNER_TEMP/ci-profile" --command python3 -B infra/cicd/test_affected_suites.py
       - name: Run doctest examples from the compiled package plan
+        if: *full-framework
         run: |
           nix develop "$RUNNER_TEMP/ci-profile" --command bash -euo pipefail <<'DOCTEST'
           doctest=$(nix build --no-link --print-out-paths .#legacyPackages.x86_64-linux.haskellPackages.doctest)
           plan=dist-newstyle/cache/plan.json
           compiler=$(jq -er '."compiler-id"' "$plan")
           libdir=$(ghc --print-libdir)
-          for cabal_file in core/nhcore.cabal integrations/nhintegrations.cabal testbed/nhtestbed.cabal; do
+          for cabal_file in core/nhcore.cabal integrations/nhintegrations.cabal testbed/nhtestbed.cabal packages/*/*.cabal; do
             package=$(basename "$cabal_file" .cabal)
             package_dir=$(dirname "$cabal_file")
+            mapfile -d '' -t examples < <(git grep -lz '>>>' -- "$package_dir/**/*.hs" | grep -zvE '/(test|test-[^/]+|launcher|spec-demo)/')
+            if (( ${#examples[@]} == 0 )); then
+              case "$package_dir" in
+                packages/*) continue ;;
+                *) echo "::error::Missing doctests in $package_dir"; exit 1 ;;
+              esac
+            fi
             flags=("-package-db=$libdir/package.conf.d")
             installed_packages="$CABAL_DIR/store/$compiler/package.db"
             if [[ -d "$installed_packages" ]]; then flags+=("-package-db=$installed_packages"); fi
-            flags+=("-package-db=dist-newstyle/packagedb/$compiler" -hide-all-packages -package base -w -XGHC2021)
+            flags+=("-package-db=dist-newstyle/packagedb/$compiler" -hide-all-packages -w -XGHC2021)
             extensions=$(awk '/^  default-extensions:/ { active=1; next } active && /^    [[:alnum:]]+[[:space:]]*$/ { print $1; next } active { exit }' "$cabal_file")
             for extension in $extensions; do flags+=("-X$extension"); done
             dependencies=$(jq -er --arg package "$package" '."install-plan"[] | select(."pkg-name" == $package and ."component-name" == "lib" and .style == "local") | .depends[]' "$plan")
-            for dependency in $dependencies; do flags+=(-package-id "$dependency"); done
+            for dependency in $dependencies; do
+              # Respect the application Prelude mixin when loading the testbed in GHCi.
+              case "$package:$dependency" in
+                nhtestbed:base-[0-9]*)
+                  modules=$(ghc-pkg field base exposed-modules --simple-output | tr ',' '\n' |
+                    awk '$1 != "Prelude" {print $1}' | paste -sd, -)
+                  flags+=(-package-id "$dependency ($modules)")
+                  ;;
+                nhtestbed:nhcore-*) flags+=(-package-id "$dependency (Core as Prelude)") ;;
+                *) flags+=(-package-id "$dependency") ;;
+              esac
+            done
             source_dirs=$(awk '/^library$/ { library=1; next } library && /^  hs-source-dirs:/ { sub(/^  hs-source-dirs:[[:space:]]*/, ""); print; active=1; next } active && /^    / { print; next } active { exit }' "$cabal_file")
             for directory in $source_dirs; do flags+=("-i$package_dir/$directory"); done
-            mapfile -d '' -t examples < <(git grep -lz '>>>' -- "$package_dir/**/*.hs" | grep -zvE '/(test|test-[^/]+|launcher|spec-demo)/')
-            test "${#examples[@]}" -gt 0
             "$doctest/bin/doctest" "${flags[@]}" "${examples[@]}" 2>&1 | tee "$RUNNER_TEMP/$package-doctest.log"
             grep -Eq '^Examples: [1-9][0-9]* +Tried: [1-9][0-9]* +Errors: 0 +Failures: 0$' "$RUNNER_TEMP/$package-doctest.log"
           done
           DOCTEST
       - name: Check compiler diagnostics
+        if: *full-framework
         run: |
-          for fixture in core/test/Service/{OutboundIntegration,EventModel,Event}/check_compiler_rejections.py; do
+          for fixture in core/tests/test/Service/{OutboundIntegration,InboundIntegration,EventModel,Event}/check_compiler_rejections.py; do
             nix develop "$RUNNER_TEMP/ci-profile" --command python3 "$fixture"
           done
       - name: Test the HTTP transport fixtures
+        if: *full-framework
         run: |
           yaml=$(nix build --no-link --print-out-paths .#legacyPackages.x86_64-linux.python3Packages.pyyaml)
           site=$(nix eval --raw .#legacyPackages.x86_64-linux.python3.sitePackages)
           nix develop "$RUNNER_TEMP/ci-profile" --command env PYTHONPATH="$yaml/$site" \
-            python3 -B -m unittest discover -s core/test/Http -p 'test_transport_fixture.py' -v
+            python3 -B -m unittest discover -s core/tests/test/Http -p 'test_transport_fixture.py' -v
       - name: Run byte transport fixtures
+        if: *full-framework
         run: |
           mkdir -p "$RUNNER_TEMP/transport-evidence"
           for mode in tls proxy body secure-internal-body public-trust public-body; do
             evidence="$RUNNER_TEMP/transport-evidence/$mode"
-            nix develop "$RUNNER_TEMP/ci-profile" --command core/test/Http/transport_fixture.py "$mode" \
+            nix develop "$RUNNER_TEMP/ci-profile" --command core/tests/test/Http/transport_fixture.py "$mode" \
               --evidence-dir "$evidence" | tee "$evidence.report"
-            test "$(grep -cFx "PASS script:core/test/Http/transport_fixture.py#$mode" "$evidence.report")" -eq 1
+            test "$(grep -cFx "PASS script:core/tests/test/Http/transport_fixture.py#$mode" "$evidence.report")" -eq 1
             test "$(grep -c '^PASS script:' "$evidence.report")" -eq 1
             grep -qFx 'fixture: Http.Client.syntheticTransport' "$evidence.report"
           done
       - name: Run the maintained testbed and readiness checks
+        if: *full-framework
         run: |
           nix develop "$RUNNER_TEMP/ci-profile" --command bash testbed/scripts/run-tests.sh 2>&1 | tee "$RUNNER_TEMP/hurl.log"
           diff -u \
             <(git ls-files 'testbed/tests/*.hurl' | sed 's@^testbed/tests/@@' | LC_ALL=C sort) \
             <(sed -nE 's@^Success .*/([^/]+/[^/]+\.hurl) \(.*@\1@p' "$RUNNER_TEMP/hurl.log" | LC_ALL=C sort)
           nix develop "$RUNNER_TEMP/ci-profile" --command bash testbed/scripts/cold-start-readiness.sh
+      - name: Exercise one model through PostgreSQL Web and in-memory CLI
+        if: *full-framework
+        run: nix develop "$RUNNER_TEMP/ci-profile" --command python3 testbed/scripts/verify-event-model-runtime.py
       - name: Record the tested framework profile
         if: needs.changes.outputs.trusted-queue == 'true'
         run: nix path-info "$RUNNER_TEMP/ci-profile" > "$RUNNER_TEMP/verified-roots"
@@ -580,11 +628,18 @@ jobs:
             | ($full == "true" and ($paths | index("ci-implementation") != null)
                and .["source-evidence"] == "true") as $rehearsal
             | . as $out
-            | all("framework", "package", "rust";
+            | (.["cabal-input"] == "package") as $cabal
+            | (.["framework-mode"] | IN("none", "affected", "full"))
+            and (.["cabal-input"] | IN("none", "framework", "package"))
+            and (.framework == (($rehearsal or .["framework-mode"] != "none" or
+                ($paths | index("framework") != null)) | tostring))
+            and all("package", "rust";
                 . as $job | $out[$job] == (($rehearsal or
-                  (($queue or $full == "true") and ($paths | index($job) != null))) | tostring))
+                  (($queue or $full == "true") and
+                   (($job == "package" and $cabal) or ($paths | index($job) != null)))) | tostring))
+            and (.consumer == (($rehearsal or $cabal or ($paths | index("consumer") != null)) | tostring))
             and (.["publish-cache"] == (($queue and
-              ($paths | any(. == "framework" or . == "package"))) | tostring))
+              (.["cabal-input"] != "none" or ($paths | any(. == "framework" or . == "package")))) | tostring))
           ' <<< "$OUTPUTS"
 
   ci-gate:

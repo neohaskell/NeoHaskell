@@ -1,7 +1,6 @@
 module Decider.Counter.IncrementCounterSpec (spec) where
 
 import Array qualified
-import Core
 import Decider qualified
 import Service.Auth qualified as Auth
 import Service.Command.Core (DecisionContext (..))

@@ -1,0 +1,69 @@
+cabal-version: 3.4
+name: nh-th-tests
+version: 0.20.3
+synopsis: Template Haskell wire-format parity tests
+description: Compare NeoHaskell-generated JSON and OpenAPI with their legacy codecs.
+homepage: https://neohaskell.org
+license: Apache-2.0
+author: Nikita Tchayka
+maintainer: nhlib@nickseagull.dev
+copyright:
+category: Development
+build-type: Simple
+
+common common_cfg
+  ghc-options:
+    -Wall
+    -Wno-orphans
+    -fno-warn-partial-type-signatures
+    -fno-warn-name-shadowing
+    -Werror
+    -threaded
+
+  default-extensions:
+    ApplicativeDo
+    BlockArguments
+    DataKinds
+    DeriveDataTypeable
+    DerivingStrategies
+    DuplicateRecordFields
+    ImportQualifiedPost
+    ImplicitParams
+    ImpredicativeTypes
+    NamedFieldPuns
+    NoFieldSelectors
+    NoImplicitPrelude
+    OverloadedLabels
+    OverloadedLists
+    OverloadedRecordDot
+    OverloadedStrings
+    PackageImports
+    PartialTypeSignatures
+    QualifiedDo
+    QuasiQuotes
+    StandaloneDeriving
+    Strict
+    TemplateHaskell
+    TypeApplications
+    TypeFamilies
+    TypeOperators
+
+test-suite nh-th-test
+  import: common_cfg
+  type: exitcode-stdio-1.0
+  default-language: GHC2021
+  hs-source-dirs: .
+  main-is: Main.hs
+  other-modules:
+    Parity.CommandSpec
+    Parity.ConfigSpec
+    Parity.QuerySpec
+    Parity.QueryTypeAliasSpec
+  build-depends:
+    base,
+    hspec,
+    nh-contracts,
+    nh-foundations,
+    nh-schema,
+    nh-th,
+    nh-transport-web

@@ -6,20 +6,18 @@ External OAuth2 connects an authenticated application user to a provider API. In
 
 Configure inbound authentication first. `withAuth` needs an identity provider with `/.well-known/openid-configuration` and a reachable JWKS endpoint. The external API's authorization and token endpoints do not supply those identity requirements by themselves.
 
-This explanatory fragment adds OAuth2 builders to the named model that owns the event store, Features, and Web transport. `persistentStore` is a consumer-supplied `SecretStore`. `providerConfig` is an `OAuth2ProviderConfig`.
+Import `Transport.Web qualified as Web` and `Application qualified`. Start from the application that already has the event store and Web transport. `persistentStore` is a consumer-supplied `SecretStore` and `providerConfig` is an `OAuth2ProviderConfig`.
 
 ```haskell ignore
-appEventModel = EventModel.eventModel do
-	EventModel.appName "Connected app"
-	EventModel.withAuth @() (\_ -> "https://identity.example.com")
-	EventModel.withSecretStore @() (\_ -> persistentStore)
-	EventModel.withOAuth2StateKey "OAUTH2_STATE_KEY"
-	EventModel.withOAuth2Provider @() (\_ -> providerConfig)
-	EventModel.features do
-		connectedAccountFlow
+connectedApplication =
+  application
+    |> Web.withAuth @() (\_ -> "https://identity.example.com")
+    |> Application.withSecretStore @() (\_ -> persistentStore)
+    |> Web.withOAuth2StateKey "OAUTH2_STATE_KEY"
+    |> Web.withOAuth2Provider @() (\_ -> providerConfig)
 ```
 
-`withSecretStore` takes a `config -> SecretStore` factory. It does not take a `Task` factory. Initialize effectful store resources in the consumer's owning startup code, then supply the resulting record. The config-dependent form requires the registered config type.
+`Application.withSecretStore` takes a `config -> SecretStore` factory. It does not take a `Task` factory. Initialize effectful store resources in the consumer's owning startup code, then supply the resulting record. The config-dependent form requires the registered config type.
 
 `withOAuth2StateKey` names the environment variable holding the HMAC secret. The key must contain at least 32 bytes. The builder must precede `withOAuth2Provider`. Provider registration without the state-key setup fails.
 

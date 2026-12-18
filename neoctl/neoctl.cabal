@@ -10,11 +10,6 @@ build-type: Simple
 
 -- This file is managed by NeoCLI and should not be modified manually.
 
-flag event-model-launcher
-  description: Event Model launcher supplied by the resolved framework version.
-  default: True
-  manual: False
-
 common common_cfg
   ghc-options:
     -Wall
@@ -35,7 +30,6 @@ common common_cfg
     ImpredicativeTypes
     NamedFieldPuns
     NoFieldSelectors
-    NoImplicitPrelude
     OverloadedLabels
     OverloadedLists
     OverloadedRecordDot
@@ -53,6 +47,12 @@ common common_cfg
   build-depends:
     base,
     nhcore,
+    nh-foundations,
+    nh-contracts,
+    nh-schema,
+    nh-th,
+    nh-runtime,
+    nh-transport-web,
     nhintegrations,
     aeson,
     bytestring,
@@ -62,6 +62,9 @@ common common_cfg
 
 library
   import: common_cfg
+  mixins:
+    base hiding (Prelude),
+    nhcore (Core as Prelude)
   exposed-modules:
 
     App
@@ -79,10 +82,8 @@ executable neoctl
   main-is: Launcher.hs
   autogen-modules: Paths_neoctl
   other-modules: Paths_neoctl
-  if flag(event-model-launcher)
-    build-depends: nhcore:launcher
-    cpp-options: -DNHCORE_EVENT_MODEL_LAUNCHER
   build-depends:
+    nh-launcher,
     base,
     neoctl
   hs-source-dirs: launcher
@@ -94,6 +95,9 @@ executable neoctl
 -- specs and `.hurl` e2e scenarios share the `tests/` directory.
 test-suite neoctl-test
   import: common_cfg
+  mixins:
+    base hiding (Prelude),
+    nhcore (Core as Prelude)
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   hs-source-dirs: tests
@@ -104,6 +108,7 @@ test-suite neoctl-test
   build-depends:
     base,
     neoctl,
+    nh-contracts-test-kit,
     hspec,
     QuickCheck,
     quickcheck-instances

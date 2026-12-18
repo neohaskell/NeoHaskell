@@ -4,7 +4,7 @@
   inputs.flake-utils.url = "github:numtide/flake-utils";
 
 
-  inputs.neohaskell.url = "git+https://github.com/neohaskell/neohaskell.git?rev=ea75873fbd0da7da39124c82f328c2e70bdca629";
+  inputs.neohaskell.url = "git+https://github.com/neohaskell/neohaskell.git?rev=d732b49f8e11b91fe5421cc9a3840cba4ed2e7db";
   inputs.neohaskell.flake = false;
 
   outputs = { self, nixpkgs, flake-utils, haskellNix, neohaskell }:
@@ -12,7 +12,7 @@
       supportedSystems =
         [ "x86_64-linux" "x86_64-darwin" "aarch64-linux" "aarch64-darwin" ];
 
-      neohaskellCommit = "ea75873fbd0da7da39124c82f328c2e70bdca629";
+      neohaskellCommit = "d732b49f8e11b91fe5421cc9a3840cba4ed2e7db";
 
     in flake-utils.lib.eachSystem supportedSystems (system:
       let

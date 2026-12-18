@@ -2,7 +2,7 @@
 
 module Integration.Http.AuthSpec where
 
-import Core
+import Basics
 import Integration.Http.Auth qualified as Auth
 import Task qualified
 import Test

@@ -24,6 +24,8 @@ in
           export NIX_GHC="${ghc}/bin/ghc"
           export NIX_GHCPKG="${ghc}/bin/ghc-pkg"
           export NIX_GHC_LIBDIR=$("$NIX_GHC" --print-libdir)
+        '' + lib.optionalString workspace ''
+          export HSPEC_OPTIONS="''${HSPEC_OPTIONS:-} --fail-on=empty"
         '';
       };
       dev = pkgs.mkShell {
@@ -49,6 +51,7 @@ in
             (pkgs.python3.withPackages (ps: [ ps.pyyaml ]))
           ];
         shellHook = lib.optionalString workspace ''
+          export PATH="${ghc}/bin:$PATH"
           _nh_root="''${NEOHASKELL_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
           export NEOHASKELL_ROOT="$_nh_root"
           export NEOHASKELL_SHELL_FP=$("$_nh_root/.agents/skills/neohaskell-best-practices/scripts/toolchain-fp" 2>/dev/null || true)

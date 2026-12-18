@@ -3,11 +3,13 @@
 module Integration.Http.RequestSpec where
 
 import Array qualified
-import Core
+import Basics
 import Integration.Http.Request qualified as Request
 import Json qualified
+import Result (Result (..))
 import Task qualified
 import Test
+import Text (Text)
 
 
 -- ============================================================================

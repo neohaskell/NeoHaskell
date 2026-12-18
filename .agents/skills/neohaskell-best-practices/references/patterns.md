@@ -54,6 +54,8 @@ import Array (Array)
 import Array qualified
 ```
 
+Use the last component of the original module as its qualified alias, as in `import Service.Integration qualified as Integration`. When another module already uses that name, keep the full component in a descriptive alias such as `ServiceIntegration` or import the needed names explicitly. Pair `import Service.EventModel (EventModel)` with `import Service.EventModel qualified as EventModel` to write `model :: EventModel` and `EventModel.validate model`.
+
 Signatures can then use `Array value`, and transformations read as `values |> Array.first` or `values |> Array.map transform`. The same pairing appears in `core/core/Task.hs`, `core/core/Map.hs`, and `core/core/Log.hs`. The subject lives in the module qualifier instead of being repeated in every function name; this naming works together with data-last function design.
 
 ## Intentional module APIs and valid states

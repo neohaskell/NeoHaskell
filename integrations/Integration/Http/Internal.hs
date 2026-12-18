@@ -1,3 +1,4 @@
+-- The ToAction instance requires KnownSymbol (NameOf command), a type family constraint.
 {-# LANGUAGE UndecidableInstances #-}
 
 -- | Internal implementation for HTTP outbound integration.
@@ -22,7 +23,7 @@ import Bytes qualified
 import Char (Char)
 import Environment qualified
 import LinkedList qualified
-import Http.Client qualified as Http
+import Http.Client qualified as Client
 import Int qualified
 import Integration qualified
 import Integration.Http.Auth (Auth (..))
@@ -169,14 +170,14 @@ executeHttpRequest ::
   Task Integration.IntegrationError (Result Text Response)
 executeHttpRequest method url headers body timeoutSeconds = do
   -- Build base request
-  let baseRequest = Http.request
-        |> Http.withUrl url
-        |> Http.withTimeout timeoutSeconds
+  let baseRequest = Client.request
+        |> Client.withUrl url
+        |> Client.withTimeout timeoutSeconds
 
   -- Add headers
   let withHeaders =
         headers
-          |> Array.foldl (\(key, value) acc -> acc |> Http.addHeader key value) baseRequest
+          |> Array.foldl (\(key, value) acc -> acc |> Client.addHeader key value) baseRequest
 
   -- Helper to convert HTTP result to our result type
   let handleHttpResult result = case result of
@@ -192,58 +193,58 @@ executeHttpRequest method url headers body timeoutSeconds = do
   -- Execute based on method and body
   case (method, body) of
     (GET, _) -> do
-      result <- Http.get @Json.Value withHeaders |> Task.asResult
+      result <- Client.get @Json.Value withHeaders |> Task.asResult
       Task.yield (handleHttpResult result)
 
     (POST, JsonBody jsonBody) -> do
-      result <- Http.post @Json.Value withHeaders jsonBody |> Task.asResult
+      result <- Client.post @Json.Value withHeaders jsonBody |> Task.asResult
       Task.yield (handleHttpResult result)
 
     (POST, FormBody formParams) -> do
-      result <- Http.postForm @Json.Value withHeaders formParams |> Task.asResult
+      result <- Client.postForm @Json.Value withHeaders formParams |> Task.asResult
       Task.yield (handleHttpResult result)
 
     (POST, RawBody {contentType, content}) -> do
-      result <- Http.postRaw @Json.Value withHeaders contentType content |> Task.asResult
+      result <- Client.postRaw @Json.Value withHeaders contentType content |> Task.asResult
       Task.yield (handleHttpResult result)
 
     (POST, NoBody) -> do
-      result <- Http.post @Json.Value withHeaders Json.null |> Task.asResult
+      result <- Client.post @Json.Value withHeaders Json.null |> Task.asResult
       Task.yield (handleHttpResult result)
 
     (PUT, JsonBody jsonBody) -> do
-      result <- Http.put @Json.Value withHeaders jsonBody |> Task.asResult
+      result <- Client.put @Json.Value withHeaders jsonBody |> Task.asResult
       Task.yield (handleHttpResult result)
 
     (PUT, NoBody) -> do
-      result <- Http.put @Json.Value withHeaders Json.null |> Task.asResult
+      result <- Client.put @Json.Value withHeaders Json.null |> Task.asResult
       Task.yield (handleHttpResult result)
 
     (PUT, _) ->
       Task.yield (Err "PUT with form/raw body not yet supported")
 
     (PATCH, JsonBody jsonBody) -> do
-      result <- Http.patch @Json.Value withHeaders jsonBody |> Task.asResult
+      result <- Client.patch @Json.Value withHeaders jsonBody |> Task.asResult
       Task.yield (handleHttpResult result)
 
     (PATCH, NoBody) -> do
-      result <- Http.patch @Json.Value withHeaders Json.null |> Task.asResult
+      result <- Client.patch @Json.Value withHeaders Json.null |> Task.asResult
       Task.yield (handleHttpResult result)
 
     (PATCH, _) ->
       Task.yield (Err "PATCH with form/raw body not yet supported")
 
     (DELETE, _) -> do
-      result <- Http.delete @Json.Value withHeaders |> Task.asResult
+      result <- Client.delete @Json.Value withHeaders |> Task.asResult
       Task.yield (handleHttpResult result)
 
 
 -- | Convert HTTP error to Text.
-httpErrorToText :: Http.Error -> Text
+httpErrorToText :: Client.Error -> Text
 httpErrorToText err = case err of
-  Http.Error msg -> msg
-  Http.InvalidUrl url -> [fmt|Non-HTTPS URL rejected: #{url}|]
-  Http.ResponseTooLarge limit -> [fmt|Response exceeded size limit of #{limit} bytes|]
+  Client.Error msg -> msg
+  Client.InvalidUrl url -> [fmt|Non-HTTPS URL rejected: #{url}|]
+  Client.ResponseTooLarge limit -> [fmt|Response exceeded size limit of #{limit} bytes|]
 
 
 -- | Expand environment variables in text.

@@ -111,7 +111,7 @@ assertion before accepting a public-feature PR. A passing guide check does not
 replace that verification. The gate rejects
 framework repository paths in published guidance. It compiles every runnable
 Haskell fence with `markdown-unlit`
-against the checkout's `nhcore` and `nhintegrations` packages. Use `haskell
+against the checkout's core, integration, runtime and file upload libraries. Use `haskell
 ignore` only for fragments that need surrounding application definitions.
 Declare each such fragment and its owning source in the policy.
 

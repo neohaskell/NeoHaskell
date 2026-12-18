@@ -3,7 +3,6 @@ Run these checks with @neo test --ci@ from the neoctl project.
 -}
 module Neoctl.PlaceholderSpec (spec) where
 
-import Core
 import Neoctl.Placeholder (Placeholder (..))
 import Neoctl.Placeholder qualified as Placeholder
 import Test

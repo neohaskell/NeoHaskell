@@ -2,7 +2,6 @@
 -- Register 'meterFlow' to exercise the same typed declarations as the generated starter.
 module Testbed.Meter (meterFlow) where
 
-import Core
 import Decider qualified
 import Derive
 import Service.AccessControl (AccessError, UserClaims, publicAccess, publicView)

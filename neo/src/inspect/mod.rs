@@ -464,6 +464,50 @@ mod tests {
     }
 
     #[test]
+    fn inspect_infers_web_only_for_a_single_default_web_transport() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "src/App/Cart/Core.hs", CORE_HS);
+        write(
+            dir.path(),
+            "src/App/Cart/Commands/AddItem.hs",
+            "module App.Cart.Commands.AddItem where\nderive ''AddItem command\n",
+        );
+
+        let web = "  |> Web.attach Web.server";
+        for (registrations, expected) in [
+            (web.to_string(), true),
+            (
+                format!(
+                    "{web} -- |> Cli.attach Cli.cli\n  |> Web.withCors makeCors\n  |> FileUpload.attach makeUpload"
+                ),
+                true,
+            ),
+            (format!("{web}\n  |> Cli.attach Cli.cli"), false),
+            (format!("{web}\n  |> Mcp.attach mcp"), false),
+            (format!("{web}\n{web}"), false),
+            (format!("{web}\n  |> Application.withTransport custom"), false),
+            (
+                "  |> Application.withTransport WebTransport.server".to_string(),
+                true,
+            ),
+            (
+                "  |> Web.attach (Web.server { port = 9000 })".to_string(),
+                false,
+            ),
+            ("  |> FileUpload.attach makeUpload".to_string(), false),
+        ] {
+            let app =
+                format!("application = Application.fromEventModel appEventModel\n{registrations}\n");
+            write(dir.path(), "src/App.hs", &app);
+            let out = inspect_project(dir.path());
+            assert_eq!(
+                out.domains[0].commands[0].via_web_transport, expected,
+                "{app}"
+            );
+        }
+    }
+
+    #[test]
     fn inspect_classifies_reactive_integration_when_emits_command() {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "src/App/Cart/Core.hs", CORE_HS);

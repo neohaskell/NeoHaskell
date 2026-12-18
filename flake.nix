@@ -34,9 +34,49 @@
     } // flake-utils.lib.eachSystem systems (system:
       let
         inherit (forSystem system) pkgs haskellPackages project;
-        inherit (haskellPackages) nhcore nhintegrations nhtestbed neoctl;
+        framework = pkgs.lib.getAttrs [
+          "neoctl"
+          "nh-auth"
+          "nh-contracts"
+          "nh-contracts-test-kit"
+          "nh-event-store-postgres"
+          "nh-file-upload"
+          "nh-file-upload-postgres"
+          "nh-file-upload-s3"
+          "nh-file-upload-test-kit"
+          "nh-file-upload-web"
+          "nh-foundations"
+          "nh-http"
+          "nh-integration-acs"
+          "nh-integration-audio-transcribe"
+          "nh-integration-azure-ai"
+          "nh-integration-brevo"
+          "nh-integration-command-router"
+          "nh-integration-ocr-ai"
+          "nh-integration-openrouter"
+          "nh-integration-oura"
+          "nh-integration-pdf"
+          "nh-integration-video"
+          "nh-launcher"
+          "nh-postgres"
+          "nh-query-store-postgres"
+          "nh-runtime"
+          "nh-runtime-tests"
+          "nh-schema"
+          "nh-th"
+          "nh-th-tests"
+          "nh-transport-cli"
+          "nh-transport-mcp"
+          "nh-transport-web"
+          "nhcore"
+          "nhintegrations"
+          "nhtestbed"
+        ] haskellPackages;
+        inherit (framework) neoctl;
         workspace = project true {
-          packages = [ "nhcore" "nhintegrations" "nhtestbed" "neoctl" ];
+          # Cabal's workspace-only suites also need these test libraries offline.
+          packages = builtins.filter (name: !(pkgs.lib.hasSuffix "-tests" name)) (builtins.attrNames framework)
+            ++ [ "quickcheck-instances" "wai-extra" ];
         };
         rust = command: pkgs.callPackage ./nix/neo-package.nix {
           inherit command;
@@ -58,7 +98,38 @@
         '';
       in {
         legacyPackages = pkgs;
-        packages = { inherit nhcore nhintegrations nhtestbed neo neoctl neo-installer neo-toolchain neo-pair; };
+        packages = framework // { inherit neo neo-installer neo-toolchain neo-pair; };
+        # Test-only dependencies must not enter the libraries' Darwin link directories.
+        checks = framework // pkgs.lib.mapAttrs (_: drv: drv.override { doCheck = true; })
+          (pkgs.lib.getAttrs [
+            "nh-auth"
+            "nh-contracts"
+            "nh-contracts-test-kit"
+            "nh-event-store-postgres"
+            "nh-file-upload"
+            "nh-file-upload-postgres"
+            "nh-file-upload-s3"
+            "nh-file-upload-test-kit"
+            "nh-file-upload-web"
+            "nh-foundations"
+            "nh-http"
+            "nh-integration-acs"
+            "nh-integration-audio-transcribe"
+            "nh-integration-azure-ai"
+            "nh-integration-brevo"
+            "nh-integration-command-router"
+            "nh-integration-ocr-ai"
+            "nh-integration-openrouter"
+            "nh-integration-oura"
+            "nh-launcher"
+            "nh-postgres"
+            "nh-query-store-postgres"
+            "nh-schema"
+            "nh-transport-cli"
+            "nh-transport-mcp"
+            "nh-transport-web"
+            "nhintegrations"
+          ] framework);
         apps = pkgs.lib.mapAttrs (name: package: {
           type = "app";
           program = "${package}/bin/${name}";

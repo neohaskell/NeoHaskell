@@ -47,9 +47,10 @@ Der Callback `onSuccess` der HTTP-Konfiguration bedeutet, dass eine Antwort eing
 
 ## Registrierte Anfrageadapter <a id="adapters" />
 
-[`Service.Integration.Adapter`](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/core/service/Service/Integration/Adapter.hs) definiert einen weiteren Weg. Importiere das Modul mit einem qualifizierten Namen, damit seine Klasse `Integration` von der Fassadenfunktion gleichen Namens unterscheidbar bleibt:
+[`Service.Integration.Adapter`](https://github.com/neohaskell/NeoHaskell/blob/main/packages/nh-contracts/src/Service/Integration/Adapter.hs) definiert einen weiteren Weg. Importiere das Modul mit einem qualifizierten Namen, damit seine Klasse `Integration` von der Fassadenfunktion gleichen Namens unterscheidbar bleibt:
 
 ```haskell
+import Service.Integration qualified as Integration
 import Service.Integration.Adapter qualified as Adapter
 ```
 
@@ -66,7 +67,7 @@ Registriere den Anfragetyp in der Zusammensetzung der Anwendung:
 
 ```haskell
 Application.new
-  |> Application.withIntegration @ShippingRequest
+  |> Integration.attach @ShippingRequest
 ```
 
 `ShippingRequest` steht für den Anfragetyp deines Adapters. Die Registrierung benötigt die Adapterinstanz, Laufzeit-Typinformationen für Anfrage und Antwort sowie `TypeName.Inspectable request`. Beim Start der Anwendung entsteht daraus ein Eintrag in der Dispatch-Registry. Dadurch werden weder ein Ereignishandler registriert noch eine Bestellung dieser Anfrage zugeordnet oder ein empfangendes Kommando eingerichtet.

@@ -1,0 +1,75 @@
+cabal-version: 3.4
+name: nh-integration-ocr-ai
+version: 0.20.3
+synopsis: AI optical character recognition integration for NeoHaskell
+homepage: https://neohaskell.org
+license: Apache-2.0
+license-file: LICENSE
+author: NeoHaskell Contributors
+maintainer: nhlib@nickseagull.dev
+category: Web, AI
+build-type: Simple
+
+common common_cfg
+  ghc-options:
+    -Wall
+    -Wno-orphans
+    -threaded
+    -fno-warn-partial-type-signatures
+    -fno-warn-name-shadowing
+    -Werror
+
+  default-extensions:
+    ApplicativeDo
+    BlockArguments
+    DataKinds
+    DeriveDataTypeable
+    DuplicateRecordFields
+    ImportQualifiedPost
+    ImpredicativeTypes
+    NamedFieldPuns
+    NoFieldSelectors
+    NoImplicitPrelude
+    OverloadedLabels
+    OverloadedLists
+    OverloadedRecordDot
+    OverloadedStrings
+    PartialTypeSignatures
+    QualifiedDo
+    QuasiQuotes
+    Strict
+    TemplateHaskell
+    TypeApplications
+    TypeFamilies
+    TypeOperators
+
+library
+  import: common_cfg
+  exposed-modules:
+    Integration.Ocr.Ai
+    Integration.Ocr.Ai.Internal
+  build-depends:
+    base,
+    nh-contracts,
+    nh-foundations,
+    nh-integration-openrouter
+  hs-source-dirs: .
+  default-language: GHC2021
+
+test-suite nh-integration-ocr-ai-test
+  import: common_cfg
+  type: exitcode-stdio-1.0
+  main-is: Main.hs
+  hs-source-dirs: test
+  other-modules:
+    Integration.Ocr.Ai.InternalSpec
+  build-depends:
+    base,
+    hspec,
+    nh-contracts,
+    nh-foundations,
+    nh-integration-ocr-ai
+  default-language: GHC2021
+  ghc-options:
+    -rtsopts
+    -with-rtsopts=-N

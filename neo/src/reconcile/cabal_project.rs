@@ -184,6 +184,33 @@ mod tests {
     }
 
     #[test]
+    fn provider_selection_does_not_change_the_framework_sources() {
+        let dir = tempdir().unwrap();
+        let mut env = Environment::new();
+        env.add_template(
+            "cabal.project",
+            include_str!("../../assets/templates/cabal.project.j2"),
+        )
+        .unwrap();
+
+        let mut config = rc(vec![]);
+        generate(dir.path(), &env, &config).unwrap();
+        let manifest = dir.path().join("cabal.project");
+        let default = fs::read_to_string(&manifest).unwrap();
+        let starter = include_str!("../../starter/cabal.project");
+        for line in starter.lines().filter(|line| line.trim().starts_with("packages/")) {
+            assert!(default.lines().any(|entry| entry == line), "missing {line}");
+        }
+        assert!(default.contains("packages/nh-integration-brevo\n"));
+        config.dependencies.push(ResolvedDependency {
+            name: "nh-integration-brevo".to_string(),
+            source: DependencySource::Hackage(String::new()),
+        });
+        generate(dir.path(), &env, &config).unwrap();
+        assert_eq!(fs::read_to_string(manifest).unwrap(), default);
+    }
+
+    #[test]
     fn cabal_project_uses_the_typed_local_framework_source() {
         let dir = tempdir().unwrap();
         let mut env = Environment::new();

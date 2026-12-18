@@ -4,7 +4,6 @@ module Testbed.Stock.Commands.ReserveStock (
   decide,
 ) where
 
-import Core
 import Decider qualified
 import Service.Auth (RequestContext)
 import Service.Command.Core (TransportsOf)

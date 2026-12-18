@@ -1,0 +1,106 @@
+cabal-version: 3.4
+name: nh-runtime
+version: 0.20.3
+synopsis: NeoHaskell runtime
+description: NeoHaskell is a dialect of Haskell that is focused on newcomer-friendliness and productivity.
+homepage: https://neohaskell.org
+license: Apache-2.0
+author: Nikita Tchayka
+maintainer: nhlib@nickseagull.dev
+copyright:
+category: Development
+build-type: Simple
+
+common common_cfg
+  ghc-options:
+    -Wall
+    -Wno-orphans
+    -fno-warn-partial-type-signatures
+    -fno-warn-name-shadowing
+    -Werror
+    -threaded
+
+  default-extensions:
+    ApplicativeDo
+    BlockArguments
+    DataKinds
+    DeriveDataTypeable
+    DerivingStrategies
+    DuplicateRecordFields
+    ImportQualifiedPost
+    ImplicitParams
+    ImpredicativeTypes
+    NamedFieldPuns
+    NoFieldSelectors
+    NoImplicitPrelude
+    OverloadedLabels
+    OverloadedLists
+    OverloadedRecordDot
+    OverloadedStrings
+    PackageImports
+    PartialTypeSignatures
+    QualifiedDo
+    QuasiQuotes
+    StandaloneDeriving
+    Strict
+    TemplateHaskell
+    TypeApplications
+    TypeFamilies
+    TypeOperators
+
+library
+  import: common_cfg
+  default-language: GHC2021
+  hs-source-dirs: src
+  exposed-modules:
+    Application
+    Command
+    Config
+    Config.Global
+    Service
+    Service.Application
+    Service.Application.Capability
+    Service.Application.Integrations
+    Service.Application.Transports
+    Service.Application.Types
+    Service.CommandExecutor
+    Service.CommandExecutor.Core
+    Service.EntityFetcher
+    Service.EntityFetcher.Core
+    Service.EventModel
+    Service.EventModel.Authoring
+    Service.EventModel.Types
+    Service.EventStore.InMemory
+    Service.EventStore.Simple
+    Service.Integration
+    Service.Integration.Dispatcher
+    Service.Integration.Dispatcher.Config
+    Service.Integration.Dispatcher.EventLogContext
+    Service.Integration.Dispatcher.IntegrationOutcome
+    Service.Integration.Dispatcher.IntegrationResult
+    Service.Integration.Dispatcher.RunnerExecution
+    Service.Integration.Dispatcher.RunnerLogState
+    Service.Integration.Dispatcher.Setup
+    Service.Integration.Dispatcher.WorkerQueueControl
+    Service.Integration.Dispatcher.WorkerStopKind
+    Service.Query.Definition
+    Service.Query.Endpoint
+    Service.Query.Registry
+    Service.Query.Subscriber
+    Service.Query.Updater
+    Service.QueryObjectStore.InMemory
+    Service.ServiceDefinition
+    Service.ServiceDefinition.Core
+    Service.SnapshotCache.InMemory
+  build-depends:
+    aeson,
+    base,
+    hashable,
+    nh-contracts,
+    nh-foundations,
+    nh-schema,
+    nh-th,
+    opt-env-conf >= 0.9.0.0 && < 0.11,
+    safe-coloured-text,
+    template-haskell,
+    transformers

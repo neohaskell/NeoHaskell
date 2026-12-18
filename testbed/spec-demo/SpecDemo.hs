@@ -2,28 +2,29 @@
 -- Run these examples through the @nhtestbed-spec-demo@ test suite.
 module Main (main, ObserveItemAdded (..), CrossEntityView (..)) where
 
+import Application qualified
+import Application.Launcher qualified as Launcher
 import Array qualified
 import AsyncTask qualified
 import Auth.Config qualified as AuthConfig
 import Auth.SecretStore.InMemory qualified as InMemorySecretStore
-import Core
 import Data.Dynamic qualified as Dynamic
 import Integration qualified
 import Map qualified
-import Prelude qualified
+import LinkedList qualified
 import Service.AccessControl (AccessError, UserClaims)
-import Service.Application qualified as Application
+import Service.Application qualified as RuntimeApplication
 import Service.EventModel qualified as EventModel
-import Service.EventModel.Launcher qualified as Launcher
 import Service.EventModel.RuleRunner qualified as RuleRunner
+import Service.Integration qualified as ServiceIntegration
 import Service.Integration.Adapter (Integration (..))
 import Service.Integration.Selection (Selection (..))
 import Service.Integration.DispatchRegistry qualified as DispatchRegistry
-import Service.Transport.Web qualified as WebTransport
 import Task qualified
 import Test
 import Test.Hspec qualified as Hspec
 import Test.QuickCheck qualified as QuickCheck
+import Testbed.Application qualified as TestbedApplication
 import Testbed.Cart.Commands.AddItem (AddItem (..))
 import Testbed.Cart.Commands.AddTwoItems (AddTwoItems (..))
 import Testbed.Cart.Commands.ConfirmCart (ConfirmCart (..))
@@ -35,12 +36,13 @@ import Testbed.Cart.Integrations.ReserveStockOnItemAdded (ReserveStockOnItemAdde
 import Testbed.Cart.Queries.CartSummary (CartSummary (..))
 import Testbed.Cart.Queries.RuleProjection (RuleProjection (..), projectionId)
 import Testbed.Config (TestbedConfig)
-import Testbed.EventModel qualified as App
+import Testbed.EventModel (appEventModel)
 import Testbed.Integrations.TypedInboundExample (TypedInboundExample)
 import Testbed.Stock.Commands.InitializeStockInternal (InitializeStockInternal)
 import Testbed.Stock.Core (StockEntity (..), StockInitializedPayload (..))
 import Text qualified
 import Uuid qualified
+import Transport.Web qualified as Web
 
 
 data ObserveItemAdded = ObserveItemAdded
@@ -102,7 +104,7 @@ main = Hspec.hspec spec
 
 spec :: Spec Unit
 spec = do
-  case App.appEventModel "127.0.0.1" 8080 |> EventModel.validate of
+  case appEventModel |> EventModel.validate of
     Err problem -> Hspec.it "assembles direct rules" do
       Hspec.expectationFailure (Text.toLinkedList problem)
     Ok model -> do
@@ -122,7 +124,7 @@ spec = do
           reports |> Array.fromLinkedList |> Array.length |> shouldBe 3
           let failures = [RuleRunner.reportText report | report <- reports, case report.result of Err _ -> True; Ok () -> False]
           failures |> shouldBe []
-          reports |> Prelude.all (\report -> Prelude.length report.inputs == 3) |> shouldBe True
+          reports |> LinkedList.all (\report -> LinkedList.length report.inputs == 3) |> shouldBe True
 
     it "prints generated bindings and a replay seed on failure" \_ -> do
       case generatedFailureModel of
@@ -178,8 +180,8 @@ spec = do
           let failures = [RuleRunner.reportText report | report <- reports, case report.result of Err _ -> True; Ok () -> False]
           failures |> Array.fromLinkedList |> Array.length |> shouldBe 4
           let wrong = ["wrong exact reason", "wrong regex reason", "rejection is not accepted without events", "emitted event is not accepted without events"] :: [Text]
-          wrong |> Prelude.all (\name -> failures |> Prelude.any (Text.contains name)) |> shouldBe True
-          failures |> Prelude.all (Text.contains "seed=") |> shouldBe True
+          wrong |> LinkedList.all (\name -> failures |> LinkedList.any (Text.contains name)) |> shouldBe True
+          failures |> LinkedList.all (Text.contains "seed=") |> shouldBe True
 
     it "detects missing, extra, reordered and unequal concrete events" \_ -> do
       case orderedRuleModel of
@@ -190,9 +192,9 @@ spec = do
           reports |> Array.fromLinkedList |> Array.length |> shouldBe 5
           let failures = [RuleRunner.reportText report | report <- reports, case report.result of Err _ -> True; Ok () -> False]
           failures |> Array.fromLinkedList |> Array.length |> shouldBe 4
-          failures |> Prelude.all (\message -> Text.contains "ordered events differ" message && Text.contains "seed=" message && Text.contains "expected" message && Text.contains "actual" message) |> shouldBe True
+          failures |> LinkedList.all (\message -> Text.contains "ordered events differ" message && Text.contains "seed=" message && Text.contains "expected" message && Text.contains "actual" message) |> shouldBe True
           let names = ["missing event", "extra event", "reordered events", "unequal event"] :: [Text]
-          names |> Prelude.all (\name -> failures |> Prelude.any (Text.contains name)) |> shouldBe True
+          names |> LinkedList.all (\name -> failures |> LinkedList.any (Text.contains name)) |> shouldBe True
 
     it "observes updates, deletion, no-op and the full query diff" \_ -> do
       fixtureRowId == Uuid.nil |> shouldBe False
@@ -206,7 +208,7 @@ spec = do
           failures |> Array.fromLinkedList |> Array.length |> shouldBe 2
           failures |> Array.fromLinkedList |> Array.any (Text.contains "update with unchanged row is not no-op") |> shouldBe True
           failures |> Array.fromLinkedList |> Array.any (Text.contains "delete needs a prior row") |> shouldBe True
-          failures |> Prelude.all (Text.contains "query action or complete diff differs") |> shouldBe True
+          failures |> LinkedList.all (Text.contains "query action or complete diff differs") |> shouldBe True
 
     it "rejects generated view actions on the wrong row among two projections" \_ -> do
       case twoRowViewRuleModel of
@@ -217,7 +219,7 @@ spec = do
             [rightRow, wrongUpdate, wrongDelete, wrongNoOp] -> do
               rightRow.result |> shouldBe (Ok ())
               let wrong = [wrongUpdate, wrongDelete, wrongNoOp] :: [RuleRunner.RuleReport]
-              wrong |> Prelude.all (\report -> case report.result of Err problem -> Text.contains "query action or complete diff differs" problem; Ok () -> False) |> shouldBe True
+              wrong |> LinkedList.all (\report -> case report.result of Err problem -> Text.contains "query action or complete diff differs" problem; Ok () -> False) |> shouldBe True
             _ -> False |> shouldBe True
 
     it "accepts an existing cart without appending an event" \_ -> do
@@ -244,7 +246,7 @@ spec = do
           failures |> shouldBe []
 
     it "runs every direct cart rule through isolated service and query storage" \_ -> do
-      case App.appEventModel "127.0.0.1" 8080 |> EventModel.validate of
+      case appEventModel |> EventModel.validate of
         Err problem -> problem |> shouldBe "valid Event Model"
         Ok model -> do
           let generators = RuleRunner.emptyGenerators
@@ -277,48 +279,50 @@ spec = do
           reports |> Array.fromLinkedList |> Array.length |> shouldBe 0
 
     it "lowers declared components into the application" \_ -> do
-      case App.appEventModel "127.0.0.1" 8080 |> EventModel.validate of
-        Err problem -> problem |> shouldBe "valid Event Model"
-        Ok model -> do
-          let application = EventModel.toApplication model
-          Application.serviceRunnerCount application |> shouldBe 19
-          Application.queryDefinitionCount application |> shouldBe 7
-          Application.transportCount application |> shouldBe 1
-          Application.hasConfig application |> shouldBe True
-          Application.hasEventStore application |> shouldBe True
-          application.bindHost |> shouldBe (Just "127.0.0.1")
-          application.bindPort |> shouldBe (Just 8080)
+      case TestbedApplication.application "127.0.0.1" 8080 |> Application.assemble of
+        Err problem -> problem |> shouldBe "valid application"
+        Ok application -> do
+          RuntimeApplication.serviceRunnerCount application |> shouldBe 19
+          RuntimeApplication.queryDefinitionCount application |> shouldBe 7
+          RuntimeApplication.transportCount application |> shouldBe 1
+          RuntimeApplication.hasConfig application |> shouldBe True
+          RuntimeApplication.hasEventStore application |> shouldBe True
+          Array.length application.outboundLifecycleRunners |> shouldBe 1
+          (Web.settings application).bindHost |> shouldBe (Just "127.0.0.1")
+          (Web.settings application).bindPort |> shouldBe (Just 8080)
 
-    it "configures capabilities and typed adapters inside the named model" \_ -> do
+    it "configures capabilities and typed adapters on the application" \_ -> do
       store <- InMemorySecretStore.new
-      let modelResult = validatedModel do
+      let model = EventModel.eventModel do
             EventModel.appName "Configured"
-            EventModel.withConfig @TestbedConfig
-            EventModel.withSecretStore @() (\_ -> store)
-            EventModel.withAuthOverrides @() (\_ -> "https://auth.example.test") AuthConfig.defaultOverrides
-            EventModel.withCors @() (\_ -> WebTransport.CorsConfig {WebTransport.allowedOrigins = ["https://example.test"], WebTransport.allowedMethods = ["GET"], WebTransport.allowedHeaders = [], WebTransport.maxAge = Nothing})
-            EventModel.withHealthCheck @() (\_ -> "live")
-            EventModel.useReadinessEndpoint
-            EventModel.withIntegration @ProbeRequest
-            EventModel.withoutHealthCheck
             EventModel.features do
               cartFlow
-      case modelResult of
-        Err problem -> problem |> shouldBe "valid Event Model"
-        Ok model -> do
-          let application = EventModel.toApplication model
-          Application.hasConfig application |> shouldBe True
-          Application.hasAuth application |> shouldBe True
+      let assembled =
+            Application.fromEventModel model
+              |> Application.withConfig @TestbedConfig
+              |> Application.withSecretStore @() (\_ -> store)
+              |> Web.withAuthOverrides @() (\_ -> "https://auth.example.test") AuthConfig.defaultOverrides
+              |> Web.withCors @() (\_ -> Web.CorsConfig {Web.allowedOrigins = ["https://example.test"], Web.allowedMethods = ["GET"], Web.allowedHeaders = [], Web.maxAge = Nothing})
+              |> Web.withHealthCheck @() (\_ -> "live")
+              |> Web.useReadinessEndpoint
+              |> ServiceIntegration.attach @ProbeRequest
+              |> Web.withoutHealthCheck
+              |> Application.assemble
+      case assembled of
+        Err problem -> problem |> shouldBe "valid application"
+        Ok application -> do
+          RuntimeApplication.hasConfig application |> shouldBe True
+          Web.hasAuth application |> shouldBe True
           case application.secretStoreFactory of
             Nothing -> False |> shouldBe True
             Just _ -> pass
-          case application.corsFactory of
+          case (Web.settings application).cors of
             Nothing -> False |> shouldBe True
             Just _ -> pass
-          case application.healthCheckConfig of
+          case (Web.settings application).health of
             Just _ -> False |> shouldBe True
             Nothing -> pass
-          case application.readinessConfig of
+          case (Web.settings application).readiness of
             Nothing -> False |> shouldBe True
             Just _ -> pass
           let registry = application.integrationRegistrations |> Array.reduce (\entry current -> entry.registerInto Real current) DispatchRegistry.empty
@@ -330,14 +334,12 @@ spec = do
               result |> shouldBe (Ok unit)
 
     it "rejects duplicate configuration before lowering or running effects" \_ -> do
-      let invalid = EventModel.eventModel do
-            EventModel.appName "Duplicate configuration"
-            EventModel.withConfig @TestbedConfig
-            EventModel.withConfig @TestbedConfig
-            EventModel.withoutHealthCheck
-            EventModel.features do
-              cartFlow
-      case EventModel.validate invalid of
+      let invalid =
+            Application.fromEventModel appEventModel
+              |> Application.withConfig @TestbedConfig
+              |> Application.withConfig @TestbedConfig
+              |> Web.withoutHealthCheck
+      case Application.assemble invalid of
         Ok _ -> False |> shouldBe True
         Err problem -> problem |> Text.contains "at most one withConfig" |> shouldBe True
       result <- Launcher.run invalid |> Task.asResult
@@ -346,7 +348,7 @@ spec = do
         Err problem -> problem |> Text.contains "at most one withConfig" |> shouldBe True
 
     it "composes executable Features and all four Slice shapes" \_ -> do
-      case App.appEventModel "127.0.0.1" 8080 |> EventModel.validate of
+      case appEventModel |> EventModel.validate of
         Err problem -> problem |> shouldBe "valid Event Model"
         Ok model -> do
           model |> EventModel.modelName |> shouldBe "Testbed"
@@ -384,7 +386,7 @@ spec = do
           allSlices |> Array.takeIf (\selected -> EventModel.sliceKind selected == "inbound") |> Array.length |> shouldBe 2
 
     it "keeps direct rules with concrete history, command, and ordered event values" \_ -> do
-      case App.appEventModel "127.0.0.1" 8080 |> EventModel.validate of
+      case appEventModel |> EventModel.validate of
         Err problem -> problem |> shouldBe "valid Event Model"
         Ok model -> do
           let selected = model |> modelSlices |> Array.takeIf (\item -> EventModel.sliceName item == "Add an item")
@@ -425,7 +427,7 @@ spec = do
                 _ -> False |> shouldBe True
 
     it "keeps view rules with their exact query actions" \_ -> do
-      case App.appEventModel "127.0.0.1" 8080 |> EventModel.validate of
+      case appEventModel |> EventModel.validate of
         Err problem -> problem |> shouldBe "valid Event Model"
         Ok model -> do
           let selected = model |> modelSlices |> Array.takeIf (\item -> EventModel.sliceName item == "Show cart summary")
@@ -522,7 +524,7 @@ spec = do
           EventModel.verifyViewObservation Uuid.nil (Update 2) changedAnotherRow |> shouldBe False
 
     it "keeps each translation command with its own target and explicit triggers" \_ -> do
-      case App.appEventModel "127.0.0.1" 8080 |> EventModel.validate of
+      case appEventModel |> EventModel.validate of
         Err problem -> problem |> shouldBe "valid Event Model"
         Ok model -> do
           let allSlices = model |> modelSlices
@@ -751,14 +753,17 @@ spec = do
           allSources |> shouldBe [("CartEntity", ["CartCreatedPayload"]), ("StockEntity", ["StockInitializedPayload"])]
 
     it "requires Chapters inside exported Features" \_ -> do
-      let invalid = validatedModel do
+      let invalid = EventModel.eventModel do
             EventModel.appName "Invalid"
             EventModel.features do
               EventModel.feature "Empty" do
                 pass
-      case invalid of
-        Err problem -> problem |> shouldBe "Feature \"Empty\" requires a Chapter"
+      let expected = "Feature \"Empty\" requires a Chapter"
+      case EventModel.validate invalid of
+        Err problem -> problem |> shouldBe expected
         Ok _ -> False |> shouldBe True
+      result <- invalid |> Application.fromEventModel |> Launcher.run |> Task.asResult
+      result |> shouldBe (Err expected)
 
     it "requires Slices inside Chapters" \_ -> do
       let invalid = validatedModel do

@@ -495,16 +495,16 @@
     "neohaskell": {
       "flake": false,
       "locked": {
-        "lastModified": 1793517328,
-        "narHash": "sha256-cpydo4ze2Ch8y1Ffw0H6CDaBiZLw4MakROBPZgoAUh0=",
+        "lastModified": 1797615102,
+        "narHash": "sha256-fG8FWx9vAkOnV28+enl1KmU7jV2P3C/aFAoUxO53ABQ=",
         "ref": "refs/heads/main",
-        "rev": "ea75873fbd0da7da39124c82f328c2e70bdca629",
-        "revCount": 386,
+        "rev": "d732b49f8e11b91fe5421cc9a3840cba4ed2e7db",
+        "revCount": 492,
         "type": "git",
         "url": "https://github.com/neohaskell/neohaskell.git"
       },
       "original": {
-        "rev": "ea75873fbd0da7da39124c82f328c2e70bdca629",
+        "rev": "d732b49f8e11b91fe5421cc9a3840cba4ed2e7db",
         "type": "git",
         "url": "https://github.com/neohaskell/neohaskell.git"
       }

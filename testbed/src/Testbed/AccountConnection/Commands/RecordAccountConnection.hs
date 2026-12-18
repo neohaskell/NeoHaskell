@@ -5,7 +5,6 @@ module Testbed.AccountConnection.Commands.RecordAccountConnection (
   decide,
 ) where
 
-import Core
 import Decider qualified
 import Json qualified
 import Service.Auth (RequestContext)

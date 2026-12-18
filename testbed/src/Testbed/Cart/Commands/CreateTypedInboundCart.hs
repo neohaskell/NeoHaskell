@@ -5,7 +5,6 @@ module Testbed.Cart.Commands.CreateTypedInboundCart (
   decide,
 ) where
 
-import Core
 import Decider qualified
 import Service.Auth (RequestContext)
 import Service.Command.Core (TransportsOf)

@@ -8,6 +8,7 @@ description: NeoHaskell code style guidelines for writing and reviewing .hs code
 | `x \|> foo \|> bar` | `bar $ foo x`, `$` |
 | `do let y = expr` | `let..in`, `where` |
 | `case x of` | patterns in function head |
+| `\modifier -> case modifier of …` | `\case`, `\cases` or a `LambdaCase` pragma |
 | `if cond then a else b` | `case cond of True -> …` |
 | Named helpers with one abstraction level; orchestration reads top-to-bottom | nested control-flow pyramids, orchestration mixed with branch mechanics |
 | Comments that explain constraints or intent | comments narrating what code does; extract a named function instead |
@@ -19,6 +20,11 @@ description: NeoHaskell code style guidelines for writing and reviewing .hs code
 | `forall element result.` | single-letter type params |
 | `import Foo (Foo); import Foo qualified` | unqualified imports |
 | nhcore Core modules (`Text`, `Array`, `Char`, `File`, `Path`…) | raw `Data.*` / `System.*` / `Ghc*` imports |
+
+Name each lambda argument before matching it, even when the language edition
+enables `LambdaCase`. Preserve the arity, pattern order and evaluation of the
+original expression when converting existing code. Keep the project's language
+edition and the consumer's other extensions intact.
 
 For every new Haskell module, follow [module documentation](../neohaskell-module-docs/SKILL.md). Before changing source pragmas or Cabal extension settings, follow [language extensions](../neohaskell-language-extensions/SKILL.md).
 

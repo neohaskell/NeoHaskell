@@ -2,7 +2,6 @@
 -- Pass these factories to the named application Event Model.
 module Testbed.Infrastructure (makePostgresConfig, makeFileUploadConfig, makeS3FileUploadConfig) where
 
-import Core
 import Path qualified
 import Service.EventStore.Postgres (PostgresEventStore (..))
 import Service.FileUpload.BlobStore.Local (LocalBlobStoreConfig (..))
