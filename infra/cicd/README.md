@@ -10,6 +10,20 @@ Pull requests run the checks selected in [CI](../../.github/workflows/ci.yml). T
 | Test a packaged CLI against this revision | `sh infra/cicd/smoke-consumer.sh /absolute/path/to/neo "$PWD" "$(git rev-parse HEAD)"` |
 | Run helper regression fixtures | `sh infra/cicd/tests.sh` |
 
+## Framework test selection
+
+An ordinary PR runs Cabal suites owned by the changed packages and their reverse dependencies in Cabal's local component plan. The closest package directory owns a file, including its Nix recipe. A change to a nested test package therefore selects that package directly. The plan includes test-only dependencies such as `nh-contracts-test-kit` and `nh-file-upload-test-kit`.
+
+To inspect the selection locally, use `nix develop .#ci` and run these commands against the base commit and your committed changes.
+
+```sh
+cabal build all --enable-tests --dry-run
+python3 -B infra/cicd/test_affected_suites.py
+python3 infra/cicd/affected_suites.py origin/main --scope-only
+```
+
+For `affected`, run `python3 infra/cicd/affected_suites.py origin/main` to build and execute the selected suites. A Markdown-only change selects no framework tests. Changes to shared build inputs, workflows, the starter or testbed scenarios select the full gate. Unknown paths or missing owners fall back to full verification. The merge queue and `run-full-ci` keep all suites and composite checks whenever the framework is selected. The generated consumer still has a separate gate.
+
 ## Release verification
 
 GitHub builds Linux x86 and ARM packages. The workflow ends when both packages and the frozen release inputs are available. No GitHub job waits for a Mac.

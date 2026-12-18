@@ -7,6 +7,7 @@ ci-implementation:
   - '.github/workflows/ci.yml'
   - '.hlint/{cabal_extensions,source_rules}.py'
   - 'infra/cicd/lint-dialect.sh'
+  - 'infra/cicd/{affected_suites,test_affected_suites}.py'
 dialect:
   - '*.{hs,lhs,cabal}'
   - '!(.agents|.github)/**/*.{hs,lhs,cabal}'
