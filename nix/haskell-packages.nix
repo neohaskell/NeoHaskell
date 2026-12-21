@@ -22,8 +22,10 @@ pkgs.haskellPackages.extend (
       let
         expression = import (root + "/package.nix");
         inputs = builtins.intersectAttrs (builtins.functionArgs expression) (final // { inherit pkgs; });
+        recipe = expression inputs;
+        applyOverrides = drv: if recipe ? overrideAttrs then drv.overrideAttrs recipe.overrideAttrs else drv;
       in
-      final.mkDerivation (
+      applyOverrides (final.mkDerivation (
         {
           inherit pname;
           version = cabalVersion (root + "/${pname}.cabal");
@@ -38,8 +40,8 @@ pkgs.haskellPackages.extend (
         // lib.optionalAttrs (inputs ? hspec-discover) {
           preCheck = "export HSPEC_OPTIONS=--fail-on=empty";
         }
-        // expression inputs
-      );
+        // builtins.removeAttrs recipe [ "overrideAttrs" ]
+      ));
   in
   {
     neoctl = package "neoctl" ../neoctl [

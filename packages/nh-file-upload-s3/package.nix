@@ -17,6 +17,7 @@
   nh-runtime,
   nh-transport-web,
   nhcore,
+  pkgs,
   wai,
   warp,
 }:
@@ -53,4 +54,17 @@
     warp
   ];
   testToolDepends = [ hspec-discover ];
+}
+// pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+  # The pinned Haskell builder normally routes dylibs through $out/lib/links.
+  # On rebuild GHC and ld fingerprint the temporary prefix before Nix restores it.
+  # Use the builder's original dependency paths without installing dist/build.
+  enableSeparateIntermediatesOutput = true;
+  doInstallIntermediates = false;
+  overrideAttrs = old: {
+    outputs = pkgs.lib.remove "intermediates" old.outputs;
+  };
+
+  # Darwin ranlib otherwise records the build user's UID in the archive index.
+  preFixup = "export RANLIB=\"$RANLIB -D\"";
 }
