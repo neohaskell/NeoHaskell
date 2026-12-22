@@ -509,7 +509,7 @@ class GateTests(unittest.TestCase):
     def test_neoctl_generation_inputs_require_installer_evidence(self):
         f = self.fixture()
         for path in ("neo/src/reconcile/cabal.rs", "neo/assets/templates/project.cabal.j2",
-                     "neo/assets/templates/flake.nix.j2"):
+                     "neo/src/reconcile/flake.rs"):
             with self.subTest(path=path):
                 before = f.git("rev-parse", "HEAD").stdout.strip()
                 f.write(path, "changed generation input\n")

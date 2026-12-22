@@ -110,3 +110,14 @@ connect. A successful response confirms daemon access. The release installation
 checks whether the daemon can obtain the selected packages. If the installer
 reports a cache or signature error, check the cache URLs and public keys in
 the system configuration and confirm that the daemon has loaded the changes.
+
+On Linux and Apple silicon, the generated starter and neoctl use the framework
+revision's locked Nixpkgs, GHC 9.10.3 and compiled framework libraries. In that shell,
+`neo build`, `neo test` and `neo run` select `cabal.project.neo`. This manifest keeps the
+application and test targets, and imports the project's freeze and local
+settings when present. The standalone `cabal.project` also lists the pinned
+framework sources for building outside that shell.
+
+Projects with additional dependencies or a custom `nix/hix.nix` still use
+Haskell.nix to resolve their complete Cabal plan. On framework revisions
+with the Nixpkgs package set, that path also defaults to GHC 9.10.3.

@@ -27,19 +27,26 @@ pub fn generate<P: AsRef<Path>>(
         }
     }
 
-    let rendered = template.render(context! {
-        git_dependencies => git_dependencies,
-        file_dependencies => file_dependencies,
-        neo_sha => config.framework_source.pin(),
-        neohaskell_git_url => config.framework_source.git_url(),
-        neohaskell_commit => config.framework_source.pin(),
-        name => config.name,
-    }).map_err(|e| NeoError::TemplateError { template: "cabal.project".to_string(), reason: e.to_string() })?;
+    let project_dir = project_dir.as_ref();
+    let local_settings: Vec<_> = ["cabal.project.freeze", "cabal.project.local"]
+        .into_iter().filter(|file| project_dir.join(file).is_file()).collect();
 
-    let out_path = project_dir.as_ref().join("cabal.project");
-    super::write_generated_manifest(&out_path, rendered.as_bytes())
-        .map_err(|e| NeoError::io_at("writing generated `cabal.project` at", &out_path, e))?;
+    for (filename, framework_sources) in [("cabal.project", true), ("cabal.project.neo", false)] {
+        let rendered = template.render(context! {
+            local_settings => local_settings,
+            framework_sources => framework_sources,
+            git_dependencies => git_dependencies,
+            file_dependencies => file_dependencies,
+            neo_sha => config.framework_source.pin(),
+            neohaskell_git_url => config.framework_source.git_url(),
+            neohaskell_commit => config.framework_source.pin(),
+            name => config.name,
+        }).map_err(|e| NeoError::TemplateError { template: "cabal.project".to_string(), reason: e.to_string() })?;
 
+        let out_path = project_dir.join(filename);
+        super::write_generated_manifest(&out_path, rendered.as_bytes())
+            .map_err(|e| NeoError::io_at("writing generated Cabal project at", &out_path, e))?;
+    }
     Ok(())
 }
 

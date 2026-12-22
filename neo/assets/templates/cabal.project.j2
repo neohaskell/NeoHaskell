@@ -1,6 +1,7 @@
 packages:
   *.cabal
 
+{% if framework_sources %}
 source-repository-package
   type: git
   location: {{ neohaskell_git_url }}
@@ -43,6 +44,7 @@ source-repository-package
   tag: {{ neohaskell_commit }}
   subdir: integrations
 
+{% endif %}
 {% for dep in git_dependencies %}
 source-repository-package
     type: git
@@ -59,3 +61,8 @@ constraints:
 
 package {{ name }}
   tests: True
+{% if not framework_sources %}
+{% for file in local_settings %}
+import: {{ file }}
+{% endfor %}
+{% endif %}

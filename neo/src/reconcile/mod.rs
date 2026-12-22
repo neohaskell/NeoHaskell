@@ -96,11 +96,6 @@ async fn run_locked(project_dir: &Path, config: &NeoConfig, explicit_retry: bool
     )
     .map_err(|e| NeoError::TemplateError { template: "project.cabal".to_string(), reason: e.to_string() })?;
     env.add_template(
-        "flake.nix",
-        include_str!("../../assets/templates/flake.nix.j2"),
-    )
-    .map_err(|e| NeoError::TemplateError { template: "flake.nix".to_string(), reason: e.to_string() })?;
-    env.add_template(
         "cabal.project",
         include_str!("../../assets/templates/cabal.project.j2"),
     )
@@ -116,7 +111,7 @@ async fn run_locked(project_dir: &Path, config: &NeoConfig, explicit_retry: bool
     let test_modules = test_suite::other_modules(project_dir);
 
     cabal::generate(project_dir, &env, &resolved, &modules, &test_modules)?;
-    flake::generate(project_dir, &env, &resolved)?;
+    flake::generate(project_dir, &resolved)?;
     cabal_project::generate(project_dir, &env, &resolved)?;
 
     if let Some(warning) = guidance::finish(project_dir, &source, guidance_plan, explicit_retry).await {

@@ -140,14 +140,7 @@ impl FrameworkSource {
         }
     }
 
-    pub fn nix_source_url(&self) -> Option<String> {
-        match self.origin() {
-            Some(FrameworkOrigin::LocalGit { .. }) => {
-                Some(format!("git+{}?rev={}", self.git_url(), self.pin()))
-            }
-            Some(FrameworkOrigin::Upstream) | None => None,
-        }
-    }
+
 }
 
 fn local_source_path() -> miette::Result<Option<PathBuf>> {
@@ -224,10 +217,6 @@ mod tests {
         };
         assert_eq!(source.pin(), "0123456789012345678901234567890123456789");
         assert_eq!(source.git_url(), "file:///work/Neo%20Haskell");
-        assert_eq!(
-            source.nix_source_url().as_deref(),
-            Some("git+file:///work/Neo%20Haskell?rev=0123456789012345678901234567890123456789")
-        );
     }
 
     #[tokio::test]

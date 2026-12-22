@@ -13,17 +13,18 @@ use ratatui::layout::{Layout, Direction, Constraint};
 use ratatui::widgets::Paragraph;
 
 pub async fn build(environment: &ProjectEnvironment, output_mode: &mut OutputMode) -> miette::Result<()> {
-    execute(environment.command()?, "cabal build all", output_mode).await
+    let invocation = "cabal build all";
+    execute(environment.cabal_command(invocation)?, invocation, output_mode).await
 }
 
 pub async fn run(environment: &ProjectEnvironment, output_mode: &mut OutputMode) -> miette::Result<()> {
-    execute(environment.command()?, "cabal run all", output_mode).await
+    let invocation = "cabal run all";
+    execute(environment.cabal_command(invocation)?, invocation, output_mode).await
 }
 
 pub async fn spawn_app(environment: &ProjectEnvironment) -> miette::Result<tokio::process::Child> {
-    let mut cmd = environment.command()?;
-    cmd.args(["bash", "-c", "cabal run all"])
-        .stdout(Stdio::piped())
+    let mut cmd = environment.cabal_command("cabal run all")?;
+    cmd.stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
     #[cfg(unix)]
@@ -65,7 +66,8 @@ pub async fn test(environment: &ProjectEnvironment, output_mode: &mut OutputMode
     // per-example results + `N examples, M failures` summary) instead of hiding it
     // in a log file only shown on failure. Users see which tests ran, and CI output
     // carries proof the suite actually executed rather than merely exiting 0.
-    execute(environment.command()?, "cabal test all --test-show-details=direct", output_mode).await
+    let invocation = "cabal test all --test-show-details=direct";
+    execute(environment.cabal_command(invocation)?, invocation, output_mode).await
 }
 
 fn parse_cabal_progress(line: &str) -> Option<(usize, usize)> {
@@ -127,7 +129,6 @@ async fn execute(mut command: Command, command_str: &str, output_mode: &mut Outp
     };
 
     let mut child = command
-        .args(["bash", "-c", command_str])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -330,7 +331,7 @@ mod tests {
         let empty_project = tempfile::tempdir().unwrap();
         let mut command = Command::new("nix");
         command.current_dir(empty_project.path());
-        command.args(["develop", "--command"]);
+        command.args(["develop", "--command", "bash", "-c", "ls /non-existent-directory-neo"]);
         let result = execute(command, "ls /non-existent-directory-neo", &mut output_mode).await;
         assert!(result.is_err());
         let err = result.unwrap_err();
