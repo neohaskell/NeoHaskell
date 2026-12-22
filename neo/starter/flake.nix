@@ -118,8 +118,14 @@
             };
           };
           inherit (flake) ciJobs hydraJobs;
-          checks = flake.checks // { default = application.package; };
-          apps = flake.apps // pkgs.lib.optionalAttrs ((config.type or "executable") != "library") {
+          checks = {
+            "${name}:test:${name}-test" = flake.checks."${name}:test:${name}-test";
+            default = application.package;
+          };
+          apps = {
+            "${name}:test:${name}-test" = flake.apps."${name}:test:${name}-test";
+          } // pkgs.lib.optionalAttrs ((config.type or "executable") != "library") {
+            "${name}:exe:${name}" = flake.apps."${name}:exe:${name}";
             default = { type = "app"; program = "${application.package}/bin/${name}"; };
           };
           packages = {
