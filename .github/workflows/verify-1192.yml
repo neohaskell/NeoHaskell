@@ -1,0 +1,70 @@
+name: Native NAR verification 1192
+on:
+  push:
+    branches: [codex/verify-1192-nar-6f35faae]
+permissions:
+  contents: read
+jobs:
+  native:
+    name: native-x86_64-${{ matrix.cores }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        cores: [2, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 6f35faae7c8a44d6360a4682e0201a05e1222f05
+          persist-credentials: false
+      - name: Rebuild three outputs in a fresh native Nix store
+        shell: bash
+        env:
+          CORES: ${{ matrix.cores }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 6f35faae7c8a44d6360a4682e0201a05e1222f05
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          test "$(docker info --format '{{.Architecture}}')" = x86_64
+          echo "SOURCE $(git rev-parse HEAD) HOST $RUNNER_ARCH $(uname -m) CORES $CORES"
+          lscpu | grep -E '^Architecture:|^Model name:|^CPU\(s\):'
+          script=$(cat <<'NIX'
+          set -euo pipefail
+          export NIX_CONFIG="experimental-features = nix-command flakes
+          max-jobs = 1
+          cores = $cores
+          builders ="
+          test "$(uname -m)" = x86_64
+          test "$(nix config show system)" = x86_64-linux
+          test "$(nix config show require-sigs)" = true
+          nix --version
+          tar xf -
+          sys=x86_64-linux
+          ghc=$(nix build --no-link --max-jobs 0 --print-out-paths ".#legacyPackages.$sys.haskellPackages.ghc")
+          test "$ghc" = /nix/store/nw118lqqi0lgw55w3rq90wpp5dawja71-ghc-9.10.3
+          "$ghc/bin/ghc" --version
+          jq=$(nix build --no-link --print-out-paths ".#legacyPackages.$sys.jq.bin")/bin/jq
+          for group in foundations packages checks; do
+            attr=".#$group.$sys.nh-file-upload-s3"
+            if test "$group" = foundations; then attr=.#packages.$sys.nh-foundations; fi
+            drv=$(nix eval --raw "$attr.drvPath")
+            out=$(nix eval --raw "$attr.outPath")
+            echo "TARGET $group $drv $out"
+            nix derivation show "$drv" | "$jq" -r '.derivations[] | .inputs.drvs | to_entries[] | "/nix/store/" + .key + "^" + (.value.outputs | join(","))' > /tmp/inputs
+            test -s /tmp/inputs
+            xargs -n 150 nix build --no-link </tmp/inputs
+            test ! -e "$out"
+            echo "ABSENT $group $out"
+            nix build --offline --option substitute false --option builders "" --no-link --print-build-logs "$attr" 2>&1 | tee /tmp/build
+            grep -F "building '$drv'" /tmp/build
+            grep -F "Build with $ghc." /tmp/build
+            if test "$group" = checks; then grep -F '28 examples, 0 failures' /tmp/build; fi
+            hash=$(nix hash path "$out")
+            echo "NAR $group $hash"
+          done
+          NIX
+          )
+          git archive HEAD | docker run --rm -i --platform linux/amd64 --workdir /src -e cores="$CORES" \
+            nixos/nix@sha256:0d27df6117ca4a3d8cf24ff931746dcaa0f3a3f1da7daab07e5599df34b30a6a bash -c "$script"
