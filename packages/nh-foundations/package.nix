@@ -21,7 +21,6 @@
   megaparsec,
   memory,
   monad-loops,
-  pkgs,
   pretty-simple,
   prettyprinter,
   primitive,
@@ -92,9 +91,4 @@
     hspec
   ];
   testToolDepends = [ hspec-discover ];
-}
-// pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-  # GHC 9.10.3 can reorder ELF relocations across parallel builds. Template
-  # Haskell consumers record the resulting shared library's hash in their interfaces.
-  maxBuildCores = 1;
 }
