@@ -1,18 +1,13 @@
-{-# LANGUAGE AllowAmbiguousTypes #-}
+-- The ToAction instance requires KnownSymbol (NameOf command), a type family constraint.
 {-# LANGUAGE UndecidableInstances #-}
 
 module Testbed.Integrations.JsonSideEffect (
   JsonSideEffect (..),
 ) where
 
-import Array (Array)
-import Basics
 import Integration qualified
 import Integration.Http qualified as Http
 import Json qualified
-import Maybe (Maybe (..))
-import Service.Command.Core (NameOf)
-import Text (Text)
 
 
 data JsonSideEffect payload command = JsonSideEffect

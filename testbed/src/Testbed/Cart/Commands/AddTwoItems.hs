@@ -3,7 +3,6 @@
 module Testbed.Cart.Commands.AddTwoItems (AddTwoItems (..), getEntityId, decide) where
 
 import Array qualified
-import Core
 import Decider qualified
 import Service.Auth (RequestContext)
 import Service.Command.Core (TransportsOf)

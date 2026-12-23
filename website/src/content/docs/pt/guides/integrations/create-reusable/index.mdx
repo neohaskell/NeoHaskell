@@ -20,7 +20,7 @@ O módulo reutilizável é responsável pelo protocolo do fornecedor. A aplicaç
 
 Coloque o código genérico em `src/Shipping/Booking.hs`, fora de `src/MyShop`. Pode importar módulos NeoHaskell e utilitários do fornecedor, mas não deve importar as entidades, os eventos nem os comandos da loja. Caso contrário, a aplicação seguinte teria de depender da loja de canecas para reservar um envio.
 
-Use o [módulo completo Shipping.Booking](/examples/shipping-booking.hs) como ponto de partida e importe-o na aplicação como `Shipping.Booking qualified as Shipping`. A configuração HTTP não usa autenticação, para poder funcionar com um fornecedor local controlado; configure a autenticação exigida pelo fornecedor em produção.
+Use o [módulo completo Shipping.Booking](/examples/shipping-booking.hs) como ponto de partida e importe-o na aplicação como `Shipping.Booking qualified as Booking`. A configuração HTTP não usa autenticação, para poder funcionar com um fornecedor local controlado; configure a autenticação exigida pelo fornecedor em produção.
 
 Os excertos seguintes descrevem uma pequena camada à volta da integração `Integration.Http` fornecida. Mostram os contratos e os pontos de mapeamento, não uma aplicação completa. `Request` e `Booking` são tipos definidos em `Shipping.Booking`:
 
@@ -71,10 +71,10 @@ Aqui, `decodeBooking` é a nossa função de descodificação que verifica o est
 
 ## Os mapeamentos ficam em MyShop
 
-O processador de eventos da loja constrói `Shipping.Request` a partir da encomenda aceite e fornece o mapeamento do resultado. Neste excerto adaptado, `event` é o payload da nova encomenda, `request` é a entrada do fornecedor e o callback preserva a identidade do envio escolhida pela aplicação:
+O processador de eventos da loja constrói `Booking.Request` a partir da encomenda aceite e fornece o mapeamento do resultado. Neste excerto adaptado, `event` é o payload da nova encomenda, `request` é a entrada do fornecedor e o callback preserva a identidade do envio escolhida pela aplicação:
 
 ```haskell
-Shipping.request providerUrl request \result ->
+Booking.request providerUrl request \result ->
   case result of
     Ok booking -> RecordShipmentBooking {
       entityId = event.shipmentId,

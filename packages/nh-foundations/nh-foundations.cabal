@@ -1,0 +1,181 @@
+cabal-version: 3.4
+name: nh-foundations
+version: 0.20.3
+synopsis: NeoHaskell foundations
+description: NeoHaskell is a dialect of Haskell that is focused on newcomer-friendliness and productivity.
+homepage: https://neohaskell.org
+license: Apache-2.0
+author: Nikita Tchayka
+maintainer: nhlib@nickseagull.dev
+copyright:
+category: Development
+build-type: Simple
+
+common common_cfg
+  ghc-options:
+    -Wall
+    -Wno-orphans
+    -fno-warn-partial-type-signatures
+    -fno-warn-name-shadowing
+    -Werror
+    -threaded
+
+  default-extensions:
+    ApplicativeDo
+    BlockArguments
+    DataKinds
+    DeriveDataTypeable
+    DerivingStrategies
+    DuplicateRecordFields
+    ImportQualifiedPost
+    ImplicitParams
+    ImpredicativeTypes
+    NamedFieldPuns
+    NoFieldSelectors
+    NoImplicitPrelude
+    OverloadedLabels
+    OverloadedLists
+    OverloadedRecordDot
+    OverloadedStrings
+    PackageImports
+    PartialTypeSignatures
+    QualifiedDo
+    QuasiQuotes
+    StandaloneDeriving
+    Strict
+    TemplateHaskell
+    TypeApplications
+    TypeFamilies
+    TypeOperators
+
+library
+  import: common_cfg
+  default-language: GHC2021
+  hs-source-dirs: src
+  exposed-modules:
+    Accumulator
+    Appendable
+    Applicable
+    Array
+    AsyncTask
+    AtomicVar
+    Basics
+    Bytes
+    Bytes.Internal
+    Channel
+    Char
+    Collection
+    Combinable
+    ConcurrentMap
+    ConcurrentVar
+    Console
+    Crypto
+    DateTime
+    Decimal
+    Default
+    Directory
+    Documented
+    DurableChannel
+    Environment
+    Erasable.Cipher
+    Erasable.Internal
+    File
+    Float
+    Foundation.Prelude
+    Function
+    IO
+    Int
+    Json
+    Layout
+    Layout.Internal
+    Layout.Internal.Render
+    LinkedList
+    Lock
+    Log
+    Map
+    Mappable
+    Maybe
+    NeoQL
+    NeoQL.Execute
+    NeoQL.Parser
+    NeoQL.Types
+    Parser
+    Parser.Internal
+    Parser.Internal.Error
+    Parser.Internal.Types
+    Parser.Internal.Whitespace
+    Path
+    Record
+    Redacted
+    Result
+    Set
+    Stream
+    Subprocess
+    Task
+    Text
+    Thenable
+    Time
+    ToText
+    Transaction
+    Transaction.Internal
+    Trigger
+    Tuple
+    TypeName
+    Unit
+    Unknown
+    Uuid
+    Var
+    Version
+  build-depends:
+    aeson,
+    async,
+    base,
+    base64-bytestring,
+    bytestring,
+    containers,
+    crypton,
+    data-default,
+    dir-traverse,
+    directory,
+    dotenv >= 0.11 && < 0.13,
+    fast-logger >= 3.0 && < 4,
+    file-embed,
+    filepath,
+    ghc-prim,
+    hashable,
+    list-t,
+    megaparsec >= 9.0 && < 10,
+    memory,
+    monad-loops,
+    pretty-simple,
+    prettyprinter >=1.7.1 && <1.8,
+    primitive,
+    process,
+    random,
+    scientific >= 0.3 && < 0.4,
+    stm,
+    stm-containers,
+    string-interpolate,
+    stringsearch,
+    template-haskell,
+    text,
+    text-manipulate,
+    time,
+    transformers,
+    unagi-chan,
+    unix,
+    uuid,
+    vector,
+    with-utf8
+
+test-suite nh-foundations-test
+  import: common_cfg
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: Main.hs
+  other-modules: StreamMappingSpec
+  default-language: GHC2021
+  build-depends:
+    base,
+    hspec,
+    nh-foundations

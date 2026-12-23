@@ -1,10 +1,10 @@
 module Main where
 
-import App (appEventModel)
-import Core
-import Service.EventModel.Launcher qualified as EventModel
+import Basics ((|>))
+import App (application)
+import Application.Launcher qualified as Launcher
 import Task qualified
 
 
 main :: IO ()
-main = appEventModel |> EventModel.run |> Task.runOrPanic
+main = application |> Launcher.run |> Task.runOrPanic

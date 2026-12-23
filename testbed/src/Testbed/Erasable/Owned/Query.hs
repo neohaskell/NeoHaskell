@@ -7,7 +7,6 @@ module Testbed.Erasable.Owned.Query (
   canView,
 ) where
 
-import Core
 import Erasable (Erasable)
 import Erasable qualified
 import Maybe qualified

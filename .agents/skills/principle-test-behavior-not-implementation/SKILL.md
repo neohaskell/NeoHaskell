@@ -18,6 +18,10 @@ The contract decides, not the shape of the assertion. When "an empty cart never 
 
 A test can pin an invariant instead of a call, such as a key that must exist in two tables or a compile-time type check. The invariant is the behavior.
 
+## Package responsibility
+
+Keep each behavior test with the package that owns the promise. Exercise a wrapper against a controlled boundary and check the request, result translation or failure the wrapper owns. Running the provider's own tests again cannot establish the wrapper's behavior. For a contract or re-export, compile a realistic consumer or run the conformance suite against a working example and a deliberately broken one. Keep cross-package scenarios at the application boundary.
+
 ## Property-based testing
 
 - **Express the contract as a property.** Use generated inputs for collection laws, codec round trips under documented normalization, or invariant preservation across operation sequences. State the law through the caller's interface, without copying the implementation into the expected result.

@@ -23,8 +23,13 @@ class AgentDocsCheckTests(unittest.TestCase):
         shutil.copyfile(REPO / POLICY, self.root / POLICY)
         evidence = json.loads((self.root / POLICY).read_text())
         paths = {
-            "core/test-service/Main.hs",
-            "core/test-auth/Main.hs",
+            "core/tests/nhcore-tests.cabal",
+            "packages/nh-file-upload-s3/nh-file-upload-s3.cabal",
+            "core/tests/test-service/SharedServiceSpec.hs",
+            "core/tests/test-auth/SharedAuthSpec.hs",
+            "core/tests/test-service/Main.hs",
+            "core/tests/test-auth/Main.hs",
+            "packages/nh-file-upload-s3/test/Main.hs",
         }
         for capability in evidence["capabilities"].values():
             paths.update((capability["source"], capability["scenario"]))
@@ -219,8 +224,18 @@ class AgentDocsCheckTests(unittest.TestCase):
         self.check(1, "stale source review")
 
     def test_unregistered_spec(self):
-        path = self.root / "core/test-service/Main.hs"
-        path.write_text(path.read_text().replace("McpSpec", "RemovedSpec"))
+        path = self.root / "core/tests/test-service/SharedServiceSpec.hs"
+        path.write_text(path.read_text().replace("McpSpec.spec", "RemovedSpec.spec"))
+        self.check(1, "spec is not registered")
+
+    def test_discovery_requires_a_driver(self):
+        path = self.root / "packages/nh-file-upload-s3/test/Main.hs"
+        path.write_text("module Main where\nmain = pure ()\n")
+        self.check(1, "spec is not registered")
+
+    def test_discovery_requires_cabal_registration(self):
+        path = self.root / "packages/nh-file-upload-s3/nh-file-upload-s3.cabal"
+        path.write_text(path.read_text().replace("Service.FileUpload.BlobStore.S3Spec", "RemovedSpec"))
         self.check(1, "spec is not registered")
 
     def test_failed_evidence_command_blocks_publication(self):
@@ -230,6 +245,8 @@ class AgentDocsCheckTests(unittest.TestCase):
             {"pkg-name": "nhcore", "style": "local", "component-name": "lib", "id": "core-main"},
             {"pkg-name": "nhcore", "style": "local", "component-name": "lib:launcher", "id": "launcher"},
             {"pkg-name": "nhintegrations", "style": "local", "component-name": "lib", "id": "integrations-main"},
+            *({"pkg-name": name, "style": "local", "component-name": "lib", "id": name + "-main"}
+              for name in ("nh-runtime", "nh-file-upload", "nh-file-upload-web", "nh-file-upload-s3")),
         ]}))
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
@@ -237,7 +254,9 @@ class AgentDocsCheckTests(unittest.TestCase):
         cabal.write_text(
             '#!/bin/sh\n'
             'if [ "$1" = exec ]; then\n'
-            '  case "$*" in *"-package-id core-main -package-id integrations-main"*) exit 0 ;; *) exit 1 ;; esac\n'
+            '  case "$*" in *"-package-id core-main -package-id integrations-main '
+            '-package-id nh-runtime-main -package-id nh-file-upload-main '
+            '-package-id nh-file-upload-web-main -package-id nh-file-upload-s3-main"*) exit 0 ;; *) exit 1 ;; esac\n'
             'fi\n'
         )
         cabal.chmod(0o755)

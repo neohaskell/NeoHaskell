@@ -6,7 +6,11 @@ ROOT="$("$SCRIPT_DIR/repo-root")"
 cd "$ROOT"
 
 shopt -s nullglob
-files=(flake.nix flake.lock nix/*.nix nix/packages/*.nix cabal.project cabal.project.dev */*.cabal)
+files=(
+  flake.nix flake.lock nix/*.nix
+  */package.nix packages/*/package.nix packages/*/test/package.nix
+  cabal.project cabal.project.dev */*.cabal
+)
 
 hash_input() {
   local file

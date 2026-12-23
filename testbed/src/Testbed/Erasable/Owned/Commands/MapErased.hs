@@ -7,7 +7,6 @@ module Testbed.Erasable.Owned.Commands.MapErased (
   decide,
 ) where
 
-import Core
 import Decider qualified
 import Erasable qualified
 import Service.Auth (RequestContext (..), UserClaims (..))

@@ -264,7 +264,9 @@ nix develop --command hurl --test testbed/tests/integrations/typed-inbound.hurl
 
 ### Run the source-local Event Model example
 
-`Testbed.Cart.Feature.cartFlow` and `Testbed.Stock.Feature.stockFlow` are exported Feature actions. `Testbed.EventModel.appEventModel` composes them with the Document, ExternalEffect, Erasable, and Owned Features in one named `eventModel do` value. The value also declares configuration, PostgreSQL, transport, bind host and port (`EventModel.withHost` and `EventModel.withPort`), API metadata, and file upload before the Features. `Launcher` reads `TESTBED_HTTP_HOST` (default `"127.0.0.1"`) and `TESTBED_HTTP_PORT` (default `8080`) and starts the model with `EventModel.run`. Every declared command, query, outbound handler, and typed inbound worker is registered by its Slice; there is no separate authored `App.hs` registration list.
+`Testbed.EventModel.appEventModel` composes the testbed Features. `Testbed.Application.application` supplies the stores, Web settings, uploads and lifecycle worker. `Launcher` reads `TESTBED_HTTP_HOST` (default `"127.0.0.1"`) and `TESTBED_HTTP_PORT` (default `8080`) and starts the application with `Application.Launcher.run`. Assembly registers each command, query and handler from its Slice.
+
+To exercise two applications built from the same starter `App.appEventModel`, start local PostgreSQL on port 5432 with the testbed role and database creation privileges. Run `nix develop .#ci --command python3 testbed/scripts/verify-event-model-runtime.py`. The check inspects the model, sends HTTP requests, verifies PostgreSQL replay after a restart and exercises the CLI with fresh in-memory storage.
 
 To start `exe:nhtestbed` directly on loopback with a custom port, run:
 
@@ -288,13 +290,13 @@ From the repository root, run the maintained public API assertions:
 nix develop --command cabal test --project-file=cabal.project.dev nhtestbed-spec-demo --test-show-details=direct
 ```
 
-The source-local Event Model spec asserts that `toApplication` contains every declared command, query, outbound handler, and inbound worker. It checks explicit query payload subscriptions, a query with two entity sources, the two distinct outbound handlers subscribed to `ExternalEffectRequestedPayload`, and each translation command's target entity. The compiler fixture runner accepts the complete testbed model and the remaining typed outcome forms. It rejects missing implementations, wrong ownership, invalid rule contexts, mixed command outcomes, and rules in translation Slices:
+The source-local Event Model spec asserts that the result of `Application.assemble` contains every declared command, query, outbound handler, and inbound worker. It checks explicit query payload subscriptions, a query with two entity sources, the two distinct outbound handlers subscribed to `ExternalEffectRequestedPayload`, and each translation command's target entity. The compiler fixture runner accepts the complete testbed model and the remaining typed outcome forms. It rejects missing implementations, wrong ownership, invalid rule contexts, mixed command outcomes, and rules in translation Slices:
 
 ```sh
-nix develop --command python3 core/test/Service/EventModel/check_compiler_rejections.py
+nix develop --command python3 core/tests/test/Service/EventModel/check_compiler_rejections.py
 ```
 
-The same spec verifies that the named model entry point rejects an inbound Slice that omits one typed worker output. It also checks that multiple assembled errors include their Feature, Chapter, and Slice paths before startup can start workers. The testbed retains both explicit inbound targets in `cartFlow`; removing either makes `appEventModel` return `Err`.
+The same spec verifies that the named model entry point rejects an inbound Slice that omits one typed worker output. It also checks that multiple assembled errors include their Feature, Chapter, and Slice paths before startup can start workers. The testbed retains both explicit inbound targets in `cartFlow`; removing either makes `EventModel.validate appEventModel` return `Err`.
 
 The maintained Hurl testbed exercises the declared cart and stock commands, queries, outbound handler, and typed inbound worker through the named model. `stock-reservation.hurl` asserts that `AddItem` updates `CartSummary` from one item to two and that the declared outbound handler runs `ReserveStock`, changing `StockLevel` from 100 available and 0 reserved to 95 available and 5 reserved after the first item. `generic-http-side-effect.hurl` requires one request from each distinct outbound handler for each event. Run it with:
 
@@ -328,7 +330,7 @@ nix develop --command hurl --test testbed/tests/commands/save-iban.hurl
 
 ### Run the S3 file upload example
 
-`Testbed.Infrastructure.makeS3FileUploadConfig` builds a `FileUploadConfig S3Config` from `TestbedConfig`, and `Testbed.EventModel.s3AppEventModel` wires it through `EventModel.withFileUpload`. When `S3_ENDPOINT` is non-empty, `Launcher` starts `s3AppEventModel`; otherwise `Launcher` starts `appEventModel` with `LocalBlobStoreConfig`.
+When `S3_ENDPOINT` is non-empty, the launcher selects `Testbed.Application.s3Application` with `makeS3FileUploadConfig`. Otherwise it selects `Testbed.Application.application` with local blobs. Both use `FileUpload.attachUsing` with PostgreSQL file state and the same model.
 
 `testbed/scripts/fake_external_services.py` serves a path-style S3 bucket on `/testbed-s3-bucket/` and verifies AWS Signature Version 4 headers independently. `testbed/tests/s3/s3-file-upload.hurl` checks that unsigned requests return HTTP 403, uploads a binary PNG through `/files/upload`, verifies the signed `PUT` and `GET` counts on `/s3/observations`, downloads the exact bytes from `/files/{fileRef}`, and checks content deduplication.
 

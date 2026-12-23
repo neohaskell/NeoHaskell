@@ -1,6 +1,6 @@
 ---
 name: neohaskell-test
-description: Run NeoHaskell doctest examples, all local Cabal test targets, or the maintained Hurl testbed when a framework change needs runtime verification.
+description: Add or change Hspec suites and run NeoHaskell doctests, Cabal tests and the Hurl testbed.
 ---
 
 # NeoHaskell test runs
@@ -10,6 +10,25 @@ Run the repository commands through the [pinned Nix shell](../nix-haskell-tools/
 - Run all declared Cabal test suites with `nix develop .#ci --command cabal test all --test-show-details=direct`.
 - Run the PostgreSQL and Hurl testbed with `nix develop .#ci --command bash testbed/scripts/run-tests.sh`.
 - For a focused Hspec selection, run the [TDD runner](../tdd/SKILL.md) with `nix develop --command .agents/skills/tdd/scripts/test-match <pattern> [suite]`.
+
+## Adding Hspec suites
+
+Use `hspec-discover` with a one-line `Main.hs` containing
+`{-# OPTIONS_GHC -F -pgmF hspec-discover #-}`. Put examples in `*Spec.hs`
+modules exporting `spec` and list them in the suite's Cabal `other-modules`.
+Keep `hspec-discover` in Nix `testToolDepends`. The pinned shell supplies the
+executable for offline Cabal runs.
+
+Use Hspec hooks to acquire and release fixtures. Compose shared conformance
+specs from a discovered module when they live outside the discovery directory.
+Keep an explicit launcher only if the executable must handle a separate
+protocol before Hspec reads its arguments. Document that reason in `Main.hs`
+and keep the examples in a separate spec. Use a hook to pass the real executable
+path to specs that re-run the suite as a subprocess.
+
+Run the suite and check its example names and counts against the previous run.
+Verify a focused match and confirm an unmatched selection fails with
+`--fail-on=empty`. Keep setup and teardown checks for external resources.
 
 ## Prepare PostgreSQL for service suites
 

@@ -20,7 +20,7 @@ El módulo reutilizable es responsable del protocolo del proveedor. La aplicaci�
 
 Coloca el código genérico en `src/Shipping/Booking.hs`, fuera de `src/MyShop`. Puede importar módulos de NeoHaskell y utilidades del proveedor, pero no debe importar las entidades, los eventos ni los comandos de la tienda. De lo contrario, la siguiente aplicación tendría que depender de la tienda de tazas para reservar un envío.
 
-Usa el [módulo completo Shipping.Booking](/examples/shipping-booking.hs) como punto de partida e impórtalo en la aplicación como `Shipping.Booking qualified as Shipping`. Su configuración HTTP no usa autenticación para que pueda ejecutarse con un proveedor local controlado; configura la autenticación que requiera el proveedor desplegado.
+Usa el [módulo completo Shipping.Booking](/examples/shipping-booking.hs) como punto de partida e impórtalo en la aplicación como `Shipping.Booking qualified as Booking`. Su configuración HTTP no usa autenticación para que pueda ejecutarse con un proveedor local controlado; configura la autenticación que requiera el proveedor desplegado.
 
 Los siguientes fragmentos describen un pequeño envoltorio para la integración `Integration.Http` suministrada. Muestran los contratos y los puntos de mapeo, no una aplicación completa. `Request` y `Booking` son tipos que definimos en `Shipping.Booking`:
 
@@ -71,10 +71,10 @@ Aquí, `decodeBooking` es nuestro decodificador que comprueba el estado, no una 
 
 ## Los mapeos se quedan en MyShop
 
-El manejador de eventos de la tienda construye `Shipping.Request` a partir del pedido aceptado y proporciona la transformación del resultado. En este fragmento adaptado, `event` es el payload del pedido nuevo, `request` es la entrada del proveedor y la función que se pasa como argumento conserva la identidad del envío elegida por la aplicación:
+El manejador de eventos de la tienda construye `Booking.Request` a partir del pedido aceptado y proporciona la transformación del resultado. En este fragmento adaptado, `event` es el payload del pedido nuevo, `request` es la entrada del proveedor y la función que se pasa como argumento conserva la identidad del envío elegida por la aplicación:
 
 ```haskell
-Shipping.request providerUrl request \result ->
+Booking.request providerUrl request \result ->
   case result of
     Ok booking -> RecordShipmentBooking {
       entityId = event.shipmentId,

@@ -1,4 +1,3 @@
-use minijinja::{context, Environment};
 use crate::reconcile::resolve::ResolvedConfig;
 #[cfg(test)]
 use crate::reconcile::source::{FrameworkOrigin, FrameworkSource, FullSha};
@@ -8,10 +7,9 @@ use std::path::Path;
 
 pub fn generate<P: AsRef<Path>>(
     project_dir: P,
-    env: &Environment,
     config: &ResolvedConfig,
 ) -> miette::Result<()> {
-    let rendered = render(env, config)?;
+    let rendered = render(config)?;
 
     let out_path = project_dir.as_ref().join("flake.nix");
     super::write_generated_manifest(&out_path, rendered.as_bytes())
@@ -20,24 +18,18 @@ pub fn generate<P: AsRef<Path>>(
     Ok(())
 }
 
-fn render(env: &Environment, config: &ResolvedConfig) -> miette::Result<String> {
-    let template = env.get_template("flake.nix")
-        .map_err(|e| NeoError::TemplateError { template: "flake.nix".to_string(), reason: e.to_string() })?;
-
-    let source_url = config.framework_source.nix_source_url();
-    let rendered = template.render(context! {
-        name => config.name,
-        description => config.description,
-        neo_sha => config.framework_source.pin(),
-        neohaskell_source => source_url.as_deref(),
-        neohaskell_git_url => config.framework_source.git_url(),
-        neohaskell_commit => config.framework_source.pin(),
-    })
-    .map_err(|error| NeoError::TemplateError {
-        template: "flake.nix".to_string(),
-        reason: error.to_string(),
-    })?;
-    Ok(rendered)
+fn render(config: &ResolvedConfig) -> miette::Result<String> {
+    let starter = include_str!("../../starter/flake.nix");
+    let starter_revision = crate::network::starter_neohaskell_rev()
+        .ok_or_else(|| miette::miette!("The embedded starter lock is missing its framework revision"))?;
+    let description = config.description.as_deref().unwrap_or(&config.name);
+    let literal = serde_json::to_string(description)
+        .map_err(|error| miette::miette!("Invalid project description: {error}"))?
+        .replace("${", "\\${");
+    Ok(starter
+        .replace(&starter_revision, config.framework_source.pin())
+        .replace("https://github.com/neohaskell/neohaskell.git", &config.framework_source.git_url())
+        .replacen(r#""NeoHaskell project""#, &literal, 1))
 }
 
 #[cfg(test)]
@@ -50,9 +42,6 @@ mod tests {
     fn test_generate_flake() {
         let dir = tempdir().unwrap();
 
-        let mut env = Environment::new();
-        env.add_template("flake.nix", "description: {{description}}, sha: {{neo_sha}}").unwrap();
-
         let config = ResolvedConfig {
             name: "test-project".to_string(),
             version: "0.1.0".to_string(),
@@ -64,18 +53,11 @@ mod tests {
             dependencies: vec![],
         };
 
-        generate(dir.path(), &env, &config).unwrap();
+        generate(dir.path(), &config).unwrap();
 
         let content = fs::read_to_string(dir.path().join("flake.nix")).unwrap();
-        assert!(content.contains("description: A test description"));
-        assert!(content.contains("sha: deadbeef"));
-    }
-
-    fn real_env() -> Environment<'static> {
-        let mut env = Environment::new();
-        env.add_template("flake.nix", include_str!("../../assets/templates/flake.nix.j2"))
-            .unwrap();
-        env
+        assert!(content.contains(r#"description = "A test description";"#));
+        assert!(content.contains("?rev=deadbeef"));
     }
 
     fn real_config() -> ResolvedConfig {
@@ -96,12 +78,12 @@ mod tests {
 
     #[test]
     fn render_without_override_uses_upstream_git_rev() {
-        let out = render(&real_env(), &real_config()).unwrap();
+        let out = render(&real_config()).unwrap();
         assert!(
             out.contains(r#"inputs.neohaskell.url = "git+https://github.com/neohaskell/neohaskell.git?rev=cafef00dcafef00dcafef00dcafef00dcafef00d";"#),
             "default generation must fetch the pinned upstream rev:\n{out}"
         );
-        assert!(!out.contains("path:"), "no local path override when the env is unset:\n{out}");
+        assert!(!out.lines().any(|line| line.trim_start().starts_with(r#"inputs.neohaskell.url = "path:"#)), "no local path override when the env is unset:\n{out}");
         assert!(!out.contains("{%"), "no unrendered template syntax should remain:\n{out}");
         // The inputMap key + neohaskellCommit still key on the sha regardless.
         assert!(out.contains(r#"neohaskellCommit = "cafef00dcafef00dcafef00dcafef00dcafef00d";"#));
@@ -114,7 +96,7 @@ mod tests {
             sha: FullSha::parse("0123456789012345678901234567890123456789").unwrap(),
             origin: FrameworkOrigin::LocalGit { root: Path::new("/abs/checkout").to_path_buf() },
         };
-        let out = render(&real_env(), &config).unwrap();
+        let out = render(&config).unwrap();
         assert!(
             out.contains(r#"inputs.neohaskell.url = "git+file:///abs/checkout?rev=0123456789012345678901234567890123456789";"#),
             "the override must redirect the neohaskell source to the local checkout:\n{out}"

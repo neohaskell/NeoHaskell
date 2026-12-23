@@ -2,9 +2,8 @@
 -- Export 'cartFlow' for the application Event Model.
 module Testbed.Cart.Feature (cartFlow) where
 
-import Basics (Bool (..), Int, modBy, (+))
-import Maybe (Maybe (..))
-import Service.EventModel
+import Service.EventModel hiding (event, inboundIntegration)
+import Service.EventModel qualified as EventModel
 import Testbed.Cart.Commands.AddItem (AddItem (..))
 import Testbed.Cart.Commands.CreateCart (CreateCart)
 import Testbed.Cart.Commands.CreateCartInternal (CreateCartInternal)
@@ -13,7 +12,6 @@ import Testbed.Cart.Commands.RegisterCartByKey (RegisterCartByKey)
 import Testbed.Cart.Commands.SaveIBAN (SaveIBAN)
 import Testbed.Cart.Core (CartCreatedPayload (..), CartEntity, IBANSavedPayload, ItemAddedPayload (..))
 import Testbed.Cart.Integrations (PeriodicCartCreator)
-import Testbed.Cart.Integrations.EventCounter qualified as EventCounter
 import Testbed.Cart.Integrations.ReserveStockOnItemAdded (ReserveStockOnItemAdded)
 import Testbed.Cart.Queries.CartSummary (CartSummary (..))
 import Testbed.Integrations.TypedInboundExample (TypedInboundExample)
@@ -55,10 +53,10 @@ cartFlow = feature "Cart flow" do
         quantitySeed <- requestValue @Int
         let quantity = modBy 10 quantitySeed + 1
         given do
-          event CartCreatedPayload {cartCreatedEntityId = Uuid.nil, cartCreatedOwnerId = "owner"}
+          EventModel.event CartCreatedPayload {cartCreatedEntityId = Uuid.nil, cartCreatedOwnerId = "owner"}
         when AddItem {cartId = Uuid.nil, stockId = Uuid.nil, quantity}
         therefore do
-          event ItemAddedPayload {itemAddedEntityId = Uuid.nil, itemAddedStockId = Uuid.nil, itemAddedQuantity = quantity}
+          EventModel.event ItemAddedPayload {itemAddedEntityId = Uuid.nil, itemAddedStockId = Uuid.nil, itemAddedQuantity = quantity}
 
       rule "An unknown cart rejects the command" do
         givenNothing
@@ -87,7 +85,7 @@ cartFlow = feature "Cart flow" do
 
       rule "An added item changes the summary" do
         given do
-          event CartCreatedPayload {cartCreatedEntityId = Uuid.nil, cartCreatedOwnerId = "owner"}
+          EventModel.event CartCreatedPayload {cartCreatedEntityId = Uuid.nil, cartCreatedOwnerId = "owner"}
         when ItemAddedPayload {itemAddedEntityId = Uuid.nil, itemAddedStockId = Uuid.nil, itemAddedQuantity = 1}
         therefore do
           updatedTo Uuid.nil CartSummary {cartSummaryId = Uuid.nil, ownerId = "owner", itemCount = 1, isEmpty = False, iban = Nothing}
@@ -102,16 +100,15 @@ cartFlow = feature "Cart flow" do
         onEvent @ItemAddedPayload
         triggersCommand @ReserveStock do
           onTargetEntity @StockEntity
-        outboundLifecycle @() @CartEntity (\_ -> EventCounter.eventCounterIntegration)
 
     slice "Accept typed inbound commands" do
-      inboundIntegration @TypedInboundExample do
+      EventModel.inboundIntegration @TypedInboundExample do
         triggersCommand @CreateTypedInboundCart do
           onTargetEntity @CartEntity
         triggersCommand @InitializeStockInternal do
           onTargetEntity @StockEntity
 
     slice "Create a cart periodically" do
-      inboundIntegration @PeriodicCartCreator do
+      EventModel.inboundIntegration @PeriodicCartCreator do
         triggersCommand @CreateCartInternal do
           onTargetEntity @CartEntity

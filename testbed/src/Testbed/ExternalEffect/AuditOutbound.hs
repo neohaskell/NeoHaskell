@@ -2,7 +2,6 @@
 -- The request shares the effect adapter without emitting a result command.
 module Testbed.ExternalEffect.AuditOutbound (ExternalEffectAuditOutbound (..), handleEvent) where
 
-import Core
 import Integration qualified
 import Service.OutboundIntegration.TH (outboundIntegration)
 import Testbed.ExternalEffect.Core (ExternalEffectEntity, ExternalEffectRequestedPayload)

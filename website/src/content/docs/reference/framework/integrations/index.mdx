@@ -47,7 +47,7 @@ The HTTP configuration's `onSuccess` callback means a response arrived. The appl
 
 ## Registered request adapters <a id="adapters" />
 
-[`Service.Integration.Adapter`](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/core/service/Service/Integration/Adapter.hs) defines another route. Import it qualified so its `Integration` class is distinct from the facade module:
+[`Service.Integration.Adapter`](https://github.com/neohaskell/NeoHaskell/blob/main/packages/nh-contracts/src/Service/Integration/Adapter.hs) defines another route. Import it qualified so its `Integration` class is distinct from the facade module:
 
 ```haskell
 import Service.Integration.Adapter qualified as Adapter
@@ -62,11 +62,11 @@ runFake :: request -> Task IntegrationError (Response request)
 
 Here `IntegrationError` belongs to `Service.Integration.IntegrationError`, not the facade. The adapter class imposes no JSON codec or schema superclass. Each implementation owns whatever encoding, decoding and validation its protocol needs. [JSON and schemas](../../core/json/) distinguishes those responsibilities from structural metadata and from handwritten test fixtures.
 
-Register the request type in application composition:
+To register the request type, add `import Service.Integration qualified as Integration` to `App.hs`.
 
 ```haskell
-Application.new
-  |> Application.withIntegration @ShippingRequest
+Application.fromEventModel appEventModel
+  |> Integration.attach @ShippingRequest
 ```
 
 `ShippingRequest` stands for your adapter's request type. Registration requires the adapter instance, runtime type information for the request and response, and `TypeName.Inspectable request`. It builds a dispatch registry entry at application startup. It does not register an event handler, map an order to that request, or arrange a receiving command.

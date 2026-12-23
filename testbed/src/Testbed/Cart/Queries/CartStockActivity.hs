@@ -1,11 +1,8 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 -- | Project declared cart and stock events into one shared view.
 -- Register 'CartStockActivity' in a query Slice with both entity sources.
 module Testbed.Cart.Queries.CartStockActivity (CartStockActivity (..), canAccess, canView) where
 
 import Array qualified
-import Core
 import Derive
 import Service.AccessControl (AccessError, UserClaims)
 import Service.AccessControl qualified as AccessControl

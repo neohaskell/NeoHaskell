@@ -6,7 +6,6 @@ module Testbed.GeneratedPdf.Query (
   canView,
 ) where
 
-import Core
 import Integration (FileRef)
 import Service.AccessControl (AccessError, UserClaims)
 import Service.AccessControl qualified as AccessControl

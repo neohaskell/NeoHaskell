@@ -10,6 +10,36 @@ Pull requests run the checks selected in [CI](../../.github/workflows/ci.yml). T
 | Test a packaged CLI against this revision | `sh infra/cicd/smoke-consumer.sh /absolute/path/to/neo "$PWD" "$(git rev-parse HEAD)"` |
 | Run helper regression fixtures | `sh infra/cicd/tests.sh` |
 
+## Framework test selection
+
+An ordinary PR runs Cabal suites owned by the changed packages and their reverse dependencies in Cabal's local component plan. Git's tracked Cabal manifests route changes without starting Nix. Cabal's resolved local sources determine ownership. The closest package owns its source files and Nix recipe. Both library dependencies and build tools propagate changes to consumers. A change to a nested test package therefore selects that package directly. The plan includes test-only dependencies such as `nh-contracts-test-kit` and `nh-file-upload-test-kit`.
+
+To inspect the selection locally, use `nix develop .#ci` and run these commands against the base commit and your committed changes.
+
+```sh
+cabal build all --enable-tests --dry-run
+python3 -B infra/cicd/test_affected_suites.py
+python3 infra/cicd/affected_suites.py origin/main --scope-only
+```
+
+For `affected`, run `python3 infra/cicd/affected_suites.py origin/main --output /dev/stdout` to build and execute the selected suites. The selector reports `full=true` to the workflow if the plan is incomplete, ownership is ambiguous or a changed package reaches no suite. Changes to package manifests also request full verification so moves and deletions cannot disappear from the current plan. A Markdown-only change selects no framework tests. Changes to shared build inputs, workflows, the starter or testbed scenarios select the full gate. Unknown paths or missing owners fall back to full verification. The merge queue and `run-full-ci` keep all suites and composite checks whenever the framework is selected. The generated consumer still has a separate gate.
+
+## Packaged application tools
+
+Applications returned by `mkNeoProject.package` get their declared runtime tools on a
+private `PATH`. For example, an app that depends on `nh-integration-video` through
+another library can extract audio without a system FFmpeg installation. With no
+runtime tools, the package is the original derivation. The workspace shell also
+provides tools for the capabilities it selects.
+
+Raw flake outputs, standalone Cabal builds and `neo run` through the starter's
+Haskell.nix project do not use that wrapper. Provide FFmpeg on `PATH` or set
+`ffmpegPath` for these entry points.
+
+Run `nix build --impure --no-link --print-out-paths --file nix/tests/video-runtime/default.nix`
+to extract audio with an empty ambient `PATH` and check that the packaged `neoctl`
+closure excludes FFmpeg.
+
 ## Release verification
 
 GitHub builds Linux x86 and ARM packages. The workflow ends when both packages and the frozen release inputs are available. No GitHub job waits for a Mac.

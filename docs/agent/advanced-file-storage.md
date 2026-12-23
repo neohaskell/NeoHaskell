@@ -1,6 +1,6 @@
 # Server-created files
 
-Use `createFile` when an integration renders a PDF or produces another document as bytes. Enable file storage with the named Event Model's `withFileUpload` configuration factory. An application assembled manually uses `Application.withFileUpload`. Both provide `ActionContext.fileAccess` to integration actions. See [configuration and wiring](configuration-and-wiring.md) for configuration factories.
+Use `createFile` when an integration renders a PDF or produces another document as bytes. Use the [file upload builder](storage.md#file-uploads) on the application to provide `ActionContext.fileAccess` to integration actions. See [configuration and wiring](configuration-and-wiring.md) for configuration factories.
 
 The request is an `Integration.CreateFileRequest` with `owner`, `creationKey`, `filename`, `contentType`, and `content`. The operation returns `Task Integration.FileCreationError Integration.FileRef`. This fragment belongs inside `Integration.action`. It assumes an authorized event payload, rendered `pdfBytes`, and an application completion command named `RecordDocument`.
 

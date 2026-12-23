@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 module Testbed.AccountConnection.Outbound (
   AccountTokenPresenceObserver (..),
   handleEvent,
@@ -7,8 +5,6 @@ module Testbed.AccountConnection.Outbound (
 ) where
 
 import Auth.SecretStore (SecretStore (..), TokenKey (..))
-import Basics
-import Core
 import Integration qualified
 import Service.OutboundIntegration.TH (outboundIntegration)
 import Task qualified

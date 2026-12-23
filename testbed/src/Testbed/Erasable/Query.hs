@@ -7,7 +7,6 @@ module Testbed.Erasable.Query (
   canView,
 ) where
 
-import Core
 import Erasable (Erasable)
 import Service.AccessControl (AccessError, UserClaims)
 import Service.AccessControl qualified as AccessControl

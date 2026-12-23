@@ -7,6 +7,7 @@ ci-implementation:
   - '.github/workflows/ci.yml'
   - '.hlint/{cabal_extensions,source_rules}.py'
   - 'infra/cicd/lint-dialect.sh'
+  - 'infra/cicd/{affected_suites,test_affected_suites}.py'
 dialect:
   - '*.{hs,lhs,cabal}'
   - '!(.agents|.github)/**/*.{hs,lhs,cabal}'
@@ -16,11 +17,10 @@ dialect:
   - '.hlint/**'
   - 'infra/cicd/lint-dialect.sh'
 framework:
-  - '{core,integrations,testbed}/**/!(*.md|*.mdx)'
   - 'cabal.project*'
   - 'flake.{nix,lock}'
   - 'nix/{act,haskell-packages,mk-neo-project,shells}.nix'
-  - 'nix/packages/**'
+  - '**/package.nix'
 ide:
   - 'neo/assets/ide/**'
 installer:
@@ -35,15 +35,13 @@ rust:
 package:
   - 'neo/**'
   - 'nix/{haskell-packages,mk-neo-project,neo-package,shells}.nix'
-  - 'nix/packages/**'
+  - '**/package.nix'
   - 'flake.{nix,lock}'
   - 'installer/**'
-  - '{core,integrations,neoctl}/**/!(*.md|*.mdx)'
   - 'infra/cicd/smoke-consumer.sh'
 consumer:
-  - '{core,integrations,neoctl}/**/!(*.md|*.mdx)'
   - 'nix/{haskell-packages,mk-neo-project,neo-package,shells}.nix'
-  - 'nix/packages/**'
+  - '**/package.nix'
   - 'neo/{Cargo.toml,Cargo.lock,build.rs,src/**,.cargo/**,lifecycle/**,starter/**,assets/templates/**,assets/ide/dist/**}'
   - '.cargo/**'
   - 'flake.{nix,lock}'

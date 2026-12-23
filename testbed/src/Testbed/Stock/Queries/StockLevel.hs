@@ -1,12 +1,9 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 module Testbed.Stock.Queries.StockLevel (
   StockLevel (..),
   canAccess,
   canView,
 ) where
 
-import Core
 import Service.AccessControl (AccessError, UserClaims)
 import Service.AccessControl qualified as AccessControl
 import Testbed.Stock.Core (StockEntity (..))

@@ -2,14 +2,17 @@
 
 module Integration.Http.InternalSpec where
 
-import Core
+import Basics
 import Integration qualified
 import Integration.Http.Auth qualified as Auth
 import Integration.Http.Internal qualified as Internal
 import Integration.Http.Retry qualified as Retry
+import Maybe (Maybe (..))
+import Result (Result (..))
 import Task qualified
 import Test
 import Text qualified
+import ToText (toText)
 
 
 spec :: Spec Unit

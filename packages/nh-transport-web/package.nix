@@ -1,0 +1,58 @@
+{
+  aeson,
+  base,
+  bytestring,
+  hspec,
+  hspec-discover,
+  http-types,
+  insert-ordered-containers,
+  iproute,
+  lens,
+  network,
+  nh-auth,
+  nh-contracts,
+  nh-file-upload-web,
+  nh-foundations,
+  nh-http,
+  nh-runtime,
+  nh-schema,
+  nh-th,
+  openapi3,
+  wai,
+  warp,
+  yaml,
+}:
+{
+  libraryHaskellDepends = [
+    aeson
+    base
+    bytestring
+    http-types
+    insert-ordered-containers
+    iproute
+    lens
+    network
+    nh-auth
+    nh-contracts
+    nh-file-upload-web
+    nh-foundations
+    nh-runtime
+    nh-schema
+    nh-th
+    openapi3
+    wai
+    warp
+    yaml
+  ];
+  doCheck = false;
+  testHaskellDepends = [
+    base
+    hspec
+    network
+    nh-contracts
+    nh-foundations
+    nh-http
+    nh-runtime
+  ];
+  testToolDepends = [ hspec-discover ];
+}

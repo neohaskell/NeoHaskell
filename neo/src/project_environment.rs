@@ -254,6 +254,14 @@ impl ProjectEnvironment {
         })
     }
 
+    pub(crate) fn cabal_command(&self, invocation: &str) -> miette::Result<Command> {
+        let mut command = self.command()?;
+        // A framework shell supplies the project that uses its installed packages.
+        let script = format!(r#"{invocation} ${{NEO_CABAL_PROJECT:+--project-file="$NEO_CABAL_PROJECT"}}"#);
+        command.env_remove("NEO_CABAL_PROJECT").args(["bash", "-c", &script]);
+        Ok(command)
+    }
+
     pub(crate) fn command(&self) -> miette::Result<Command> {
         let mut command = Command::new("nix");
         command

@@ -1,0 +1,68 @@
+cabal-version: 3.4
+name: counter-runtime
+version: 0.1.0.0
+build-type: Simple
+
+executable counter-runtime
+  main-is: Main.hs
+  hs-source-dirs: . ../../../neo/starter/src
+  other-modules:
+    App
+    Starter.Config
+    Starter.Counter.Commands.CreateCounter
+    Starter.Counter.Commands.DecrementCounter
+    Starter.Counter.Commands.IncrementCounter
+    Starter.Counter.Entity
+    Starter.Counter.Events.CounterCreated
+    Starter.Counter.Events.CounterDecremented
+    Starter.Counter.Events.CounterIncremented
+    Starter.Counter.Feature
+    Starter.Counter.Queries.CounterView
+
+  default-language: GHC2021
+  ghc-options:
+    -Wall
+    -Wno-orphans
+    -threaded
+    -fno-warn-partial-type-signatures
+    -fno-warn-name-shadowing
+    -Werror
+  default-extensions:
+    ApplicativeDo
+    BlockArguments
+    DataKinds
+    DeriveDataTypeable
+    DerivingStrategies
+    DuplicateRecordFields
+    ImportQualifiedPost
+    ImpredicativeTypes
+    NamedFieldPuns
+    NoFieldSelectors
+    OverloadedLabels
+    OverloadedLists
+    OverloadedRecordDot
+    OverloadedStrings
+    PackageImports
+    PartialTypeSignatures
+    QualifiedDo
+    QuasiQuotes
+    Strict
+    TemplateHaskell
+    TypeApplications
+    TypeFamilies
+    TypeOperators
+
+  mixins:
+    base hiding (Prelude),
+    nhcore (Core as Prelude)
+  build-depends:
+    base,
+    nh-contracts,
+    nhcore,
+    nh-event-store-postgres,
+    nh-foundations,
+    nh-launcher,
+    nh-runtime,
+    nh-th,
+    nh-transport-cli,
+    nh-transport-web

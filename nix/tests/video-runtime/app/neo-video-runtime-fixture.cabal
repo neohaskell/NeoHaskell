@@ -1,0 +1,18 @@
+cabal-version: 3.4
+name: neo-video-runtime-fixture
+version: 0.1.0
+build-type: Simple
+license: Apache-2.0
+
+executable neo-video-runtime-fixture
+  main-is: Main.hs
+  build-depends:
+    base,
+    neo-video-extractor-fixture,
+    nh-foundations
+  default-language: GHC2021
+  default-extensions:
+    BlockArguments
+    NoImplicitPrelude
+    OverloadedStrings
+  ghc-options: -Wall -Werror

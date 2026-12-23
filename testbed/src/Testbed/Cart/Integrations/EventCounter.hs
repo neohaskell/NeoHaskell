@@ -18,7 +18,6 @@ module Testbed.Cart.Integrations.EventCounter (
 
 import ConcurrentVar qualified
 import Console qualified
-import Core
 import Integration.Lifecycle qualified as Lifecycle
 import Service.Event.StreamId qualified as StreamId
 import Task qualified
@@ -28,7 +27,7 @@ import Task qualified
 -- In a real integration, this might be a DB connection pool or interpreter.
 data EventCounterState = EventCounterState
   { entityId :: Text
-  , eventCount :: ConcurrentVar.ConcurrentVar Int
+  , eventCount :: ConcurrentVar Int
   }
 
 
