@@ -52,6 +52,7 @@
     nh-contracts
     nh-foundations
     nh-http
+    nh-runtime
   ];
   testToolDepends = [ hspec-discover ];
 }

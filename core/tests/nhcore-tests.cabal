@@ -246,6 +246,7 @@ test-suite nhcore-test
     Service.Command.CanAccess.NoCanAccessFixture
     Service.Command.CanAccess.PublicAccessFixture
     Service.Command.CanAccess.PermissionFixture
+    Service.Transport.Web.AuthRegistrationSpec
     Service.Transport.Web.CommandAuthSpec
     Service.Transport.Web.InvalidTokenSpec
     Service.Transport.Web.RequestBodyFailureSpec
@@ -434,6 +435,7 @@ test-suite nhcore-test-service
     Service.Command.CanAccess.NoCanAccessFixture
     Service.Command.CanAccess.PublicAccessFixture
     Service.Command.CanAccess.PermissionFixture
+    Service.Transport.Web.AuthRegistrationSpec
     Service.Transport.Web.CommandAuthSpec
     Service.Transport.Web.InvalidTokenSpec
     Service.Transport.Web.RequestBodyFailureSpec

@@ -86,7 +86,9 @@ test-suite nh-transport-web-test
   default-language: GHC2021
   hs-source-dirs: test
   main-is: Main.hs
-  other-modules: CorsListenerSpec
+  other-modules:
+    CorsListenerSpec
+    RegistrationSpec
   build-depends:
     base,
     hspec,
@@ -94,4 +96,5 @@ test-suite nh-transport-web-test
     nh-contracts,
     nh-foundations,
     nh-http,
+    nh-runtime,
     nh-transport-web

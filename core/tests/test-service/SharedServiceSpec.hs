@@ -43,6 +43,7 @@ import Service.Transport.Mcp.ProtocolSpec qualified
 import Service.Transport.Mcp.ResponseSpec qualified
 import Service.Transport.McpSpec qualified
 import Service.Transport.Web.AcronymRoutingSpec qualified
+import Service.Transport.Web.AuthRegistrationSpec qualified
 import Service.Transport.Web.BindSpec qualified
 import Service.Transport.Web.CommandAuthSpec qualified
 import Service.Transport.Web.HealthCheckSpec qualified
@@ -94,6 +95,7 @@ spec = do
   Hspec.describe "Service.Transport.Mcp.Response" Service.Transport.Mcp.ResponseSpec.spec
   Hspec.describe "Service.Transport.Web" Service.Transport.WebSpec.spec
   Hspec.describe "Service.Transport.Web.Bind" Service.Transport.Web.BindSpec.spec
+  Hspec.describe "Service.Transport.Web.AuthRegistration" Service.Transport.Web.AuthRegistrationSpec.spec
   Hspec.describe "Health Check" Service.Transport.Web.HealthCheckSpec.spec
   Hspec.describe "Service.Transport.Web.ReadinessRoute" Service.Transport.Web.ReadinessRouteSpec.spec
   Hspec.describe "Service.Command.Auth" Service.Command.AuthSpec.spec
