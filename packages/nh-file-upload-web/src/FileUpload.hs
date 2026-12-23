@@ -65,8 +65,8 @@ isAttached app =
 
 fileUploadCapability :: FileUploadSettings -> Capability
 fileUploadCapability (FileUploadSettings openStateStore factory) = Capability
-  { validate = pass
-  , withResources = \loaded resources run -> do
+  { validate = \_ -> pass
+  , withResources = \loaded _ resources run -> do
       config <- Capability.resolveConfig "FileUpload.attach" "FileUpload" loaded factory
       Log.info "Initializing file upload..." |> Task.ignoreError
       Task.withCancellationDeferred \restore -> do

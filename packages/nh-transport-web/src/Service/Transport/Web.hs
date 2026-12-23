@@ -21,15 +21,31 @@ module Service.Transport.Web (
   renderReadiness,
   unauthorizedResponse,
   unauthorizedResponseBody,
+  OAuth2Setup (..),
+  ConfiguredPort (..),
+  WebSettings (..),
+  defaultReadiness,
+  defaultSettings,
+  normalizeHealthPath,
+  webCapability,
 ) where
 
 import Auth.Claims (UserClaims)
+import Auth.Config (AuthOverrides)
 import Auth.Config qualified
+import Auth.Discovery qualified as Discovery
 import Auth.Error (AuthError (..))
 import Auth.Jwks (JwksManager)
+import Auth.Jwks qualified as Jwks
 import Auth.Middleware qualified as Middleware
-import Auth.OAuth2.Provider (OAuth2Action (..))
+import Auth.OAuth2.Client qualified as OAuth2Client
+import Auth.OAuth2.Provider (OAuth2Action (..), OAuth2ProviderConfig (..), ValidatedOAuth2ProviderConfig (..))
+import Auth.OAuth2.RateLimiter qualified as RateLimiter
 import Auth.OAuth2.Routes (OAuth2Routes (..), OAuth2RouteError (..))
+import Auth.OAuth2.Routes qualified as OAuth2Routes
+import Auth.OAuth2.StateToken qualified as StateToken
+import Auth.OAuth2.TransactionStore.InMemory qualified as InMemoryTransactionStore
+import Auth.OAuth2.Types (OAuth2Error (..), Provider (..))
 import Auth.Options (AuthOptions (Authenticated))
 import Array (Array)
 import Array qualified
@@ -37,19 +53,26 @@ import Basics
 import Bytes (Bytes)
 import Bytes qualified
 import ConcurrentVar qualified
+import Environment qualified
+import Integration qualified
 import Log qualified
 import System.IO.Error (IOError)
 import Data.Aeson qualified as Aeson
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as GhcByteString
 import Data.ByteString.Lazy qualified as GhcByteStringLazy
+import Data.Dynamic qualified as Dynamic
 import Data.IP qualified as IP
 import Data.List qualified as GhcList
+import Data.Typeable (Typeable)
+import Data.Typeable qualified as Typeable
 import Data.Word qualified as GhcWord
 import Data.Yaml qualified as Yaml
 import GHC.TypeLits qualified as TypeLits
 import Json qualified
+import LinkedList (LinkedList)
 import LinkedList qualified
+import Map (Map)
 import Map qualified
 import Maybe (Maybe (..))
 import Maybe qualified
@@ -64,25 +87,30 @@ import Record (KnownHash (..))
 import Record qualified
 import Result (Result (..))
 import Schema.OpenApi qualified as OpenApi
-import Service.Application.Capability (IntegrationStatus (..))
+import Service.Application qualified as Application
+import Service.Application.Capability (Capability (..), ConfigValue, IntegrationStatus (..), LoadedConfig (..), Resources (..), TransportRunner)
+import Service.Application.Capability qualified as Capability
+import Service.Application.Transports (guardQueryByIdEndpoint, guardQueryEndpoint)
 import Service.Application.Types (ApiInfo (..))
 import Service.Application.Types qualified
 import Service.Auth (RequestContext (..))
 import Service.Auth qualified as Auth
 import Service.Command.Core (Command, NameOf)
-import Service.FileUpload.Core (FileRef (..))
+import Service.FileUpload.Core (FileRef (..), InternalFileUploadConfig (..))
 import Service.FileUpload.Core qualified as FileUploadCore
-import Service.FileUpload.Web (FileUploadRoutes (..))
+import Service.FileUpload.Web (FileUploadRoutes (..), FileUploadSetup (..))
+import Service.FileUpload.Web qualified as FileUploadWeb
+import Service.ServiceDefinition.Core (TransportValue (..))
 import Service.CommandExecutor.TH (deriveKnownHash)
 import Service.CommandResultReceipt.Internal qualified as CommandResultReceiptInternal
 import Service.AccessControl (AccessError (..), QueryEndpointError (..))
+import Service.AccessControl qualified as AccessControl
 import Service.Query.Pagination qualified as Pagination
 import Service.Response (CommandResponse)
 import Service.Response qualified as Response
 import Service.Transport (EndpointHandler, Endpoints (..), QueryByIdEndpoint (..), Transport (..))
 import Service.Transport.Web.BuiltinSchemas qualified as BuiltinSchemas
-import Service.Transport.Web.Readiness (ReadinessConfig)
-import Service.Transport.Web.Readiness qualified as Readiness
+import Service.Transport.Web.Readiness (ReadinessConfig (..))
 import Service.Transport.Web.SwaggerUI qualified as SwaggerUI
 import Set (Set)
 import Set qualified
@@ -1612,6 +1640,9 @@ instance Transport WebTransport where
         let responseJson = Json.encodeText errorResponse |> Text.toBytes
         respond (errorResponse, responseJson)
 
+  transportCapability _ =
+    Just (Dynamic.toDyn (Application.defaultCapability webCapability defaultSettings))
+
 
 -- | CORS middleware that wraps a WAI Application.
 -- Adds CORS headers to all responses and handles OPTIONS preflight requests.
@@ -1850,3 +1881,339 @@ unauthorizedResponse authError =
 unauthorizedResponseBody :: Text -> Text
 unauthorizedResponseBody msg =
   Json.object ["error" Json..= msg] |> Json.encodeText
+
+
+data OAuth2Setup = OAuth2Setup
+  { hmacKeyEnvVar :: Text
+  , providers :: Array (ConfigValue OAuth2ProviderConfig)
+  }
+
+
+data ConfiguredPort = forall config. (Typeable config) => ConfiguredPort (config -> Int)
+
+
+data WebSettings = WebSettings
+  { bindHost :: Maybe Text
+  , bindPort :: Maybe Int
+  , portFromConfig :: Maybe ConfiguredPort
+  , metadata :: Maybe (ConfigValue ApiInfo)
+  , cors :: Maybe (ConfigValue CorsConfig)
+  , health :: Maybe (ConfigValue HealthCheckConfig)
+  , readiness :: Maybe ReadinessConfig
+  , auth :: Maybe (ConfigValue Text, AuthOverrides)
+  , oauth2Setup :: Maybe OAuth2Setup
+  }
+
+
+defaultReadiness :: ReadinessConfig
+defaultReadiness = ReadinessConfig {readinessPath = "ready", includeQueryStatus = True}
+
+
+normalizeHealthPath :: Text -> HealthCheckConfig
+normalizeHealthPath path =
+  HealthCheckConfig {healthPath = if Text.isEmpty path then "health" else path}
+
+
+defaultSettings :: WebSettings
+defaultSettings =
+  WebSettings
+    { bindHost = Nothing
+    , bindPort = Nothing
+    , portFromConfig = Nothing
+    , metadata = Nothing
+    , cors = Nothing
+    , health = Just (Capability.configValue (\() -> normalizeHealthPath "health"))
+    , readiness = Just defaultReadiness
+    , auth = Nothing
+    , oauth2Setup = Nothing
+    }
+
+
+webCapability :: WebSettings -> Capability
+webCapability web =
+  Capability
+    { validate = validateStaticBindings web
+    , withResources = withWebResources web
+    }
+
+
+registeredWebTransport :: Map Text TransportValue -> Result Text (Maybe WebTransport)
+registeredWebTransport transports =
+  case transports |> Map.get "WebTransport" of
+    Nothing -> Ok Nothing
+    Just (TransportValue rawTransport) ->
+      case (Typeable.cast rawTransport :: Maybe WebTransport) of
+        Just webTransport -> Ok (Just webTransport)
+        Nothing -> Err "Transport \"WebTransport\" is not a WebTransport, so Web configuration cannot be applied."
+
+
+validateStaticBindings :: WebSettings -> Map Text TransportValue -> Task Text Unit
+validateStaticBindings web transports =
+  case registeredWebTransport transports of
+    Err err -> Task.throw err
+    Ok Nothing -> pass
+    Ok (Just _) -> do
+      rejectInvalid "Web.withHost" (web.bindHost |> Maybe.andThen validateBindHost)
+      rejectInvalid "Web.withPort" (web.bindPort |> Maybe.andThen validateBindPort)
+
+
+rejectInvalid :: Text -> Maybe Text -> Task Text Unit
+rejectInvalid setting possibleReason =
+  case possibleReason of
+    Just reason -> Task.throw [fmt|#{setting}: #{reason}|]
+    Nothing -> pass
+
+
+resolvePort :: WebSettings -> LoadedConfig -> Task Text (Maybe Int)
+resolvePort web loaded =
+  case web.portFromConfig of
+    Nothing -> Task.yield web.bindPort
+    Just (ConfiguredPort select) -> case loaded of
+      NoApplicationConfig -> Task.throw "withPortFromConfig requires withConfig"
+      RunWithProvidedStore -> Task.throw "runWith cannot load a config-dependent port. Use Application.run or withPort."
+      LoadedConfig dynamic -> case Dynamic.fromDynamic dynamic of
+        Nothing -> Task.throw "withPortFromConfig expects the type registered with withConfig"
+        Just config -> do
+          let port = select config
+          rejectInvalid "withPortFromConfig" (validateBindPort port)
+          Task.yield (Just port)
+
+
+resolveOptional :: Text -> Text -> LoadedConfig -> Maybe (ConfigValue value) -> Task Text (Maybe value)
+resolveOptional builder label loaded optional =
+  case optional of
+    Nothing -> Task.yield Nothing
+    Just value -> Capability.resolveConfig builder label loaded value |> Task.map Just
+
+
+withWebResources ::
+  WebSettings ->
+  LoadedConfig ->
+  Map Text TransportValue ->
+  Resources ->
+  (Resources -> Task Text Unit) ->
+  Task Text Unit
+withWebResources web loaded transports resources run = do
+  port <- resolvePort web loaded
+  cors <- resolveOptional "withCors" "CORS" loaded web.cors
+  apiInfo <- resolveOptional "withApiInfo" "ApiInfo" loaded web.metadata
+  health <- resolveOptional "withHealthCheck" "HealthCheck" loaded web.health
+  auth <- case web.auth of
+    Nothing -> Task.yield Nothing
+    Just (factory, overrides) -> do
+      url <- Capability.resolveConfig "withAuth" "Auth" loaded factory
+      Task.yield (Just (url, overrides))
+  maybeServer <- case registeredWebTransport transports of
+    Err err -> Task.throw err
+    Ok value -> Task.yield value
+  case maybeServer of
+    Nothing -> do
+      case auth of
+        Just _ ->
+          Task.throw "Web.withAuth requires a registered WebTransport. Register one with Web.attach Web.server or Application.withTransport Web.server."
+        Nothing -> pass
+      (_, context) <- initializeOAuth2 web.oauth2Setup loaded auth resources
+      run resources {actionContext = context}
+    Just webServer -> do
+      (oauth, context) <- initializeOAuth2 web.oauth2Setup loaded auth resources
+      withJwtAuth auth \authEnabled -> do
+        let active = resources {actionContext = context}
+        let configured =
+              webServer
+                { authEnabled = case authEnabled of
+                    Just resolvedAuth -> Just resolvedAuth
+                    Nothing -> webServer.authEnabled
+                , oauth2Config = case oauth of
+                    Just resolvedOAuth -> Just resolvedOAuth
+                    Nothing -> webServer.oauth2Config
+                , apiInfo = case apiInfo of
+                    Just resolvedApiInfo -> Just resolvedApiInfo
+                    Nothing -> webServer.apiInfo
+                , corsConfig = case cors of
+                    Just resolvedCors -> Just resolvedCors
+                    Nothing -> webServer.corsConfig
+                , healthCheck = health
+                , readinessConfig = case web.readiness of
+                    Just resolvedReadiness -> Just resolvedReadiness
+                    Nothing -> webServer.readinessConfig
+                , integrationStatus = case active.integrationStatus of
+                    Just resolvedStatus -> Just resolvedStatus
+                    Nothing -> webServer.integrationStatus
+                }
+                |> applyBindOverrides web.bindHost port
+        let runners = active.transportRunners |> Map.set "WebTransport" (runWebTransport configured)
+        run active {transportRunners = runners}
+
+
+withJwtAuth :: Maybe (Text, AuthOverrides) -> (Maybe AuthEnabled -> Task Text Unit) -> Task Text Unit
+withJwtAuth configured run =
+  case configured of
+    Nothing -> run Nothing
+    Just (serverUrl, overrides) -> do
+      Log.debug [fmt|Discovering auth config from #{serverUrl}...|]
+        |> Task.ignoreError
+      authConfig <- Discovery.discoverConfig serverUrl overrides
+        |> Task.mapError (\err -> [fmt|Auth discovery failed: #{toText err}|])
+      Task.withCancellationDeferred \restore -> do
+        manager <- Jwks.startManager authConfig
+        let cleanup = Jwks.stopManager manager |> Task.ignoreError
+        restore (run (Just (AuthEnabled manager authConfig))) |> Task.finally cleanup
+
+
+initializeOAuth2 ::
+  Maybe OAuth2Setup ->
+  LoadedConfig ->
+  Maybe (Text, AuthOverrides) ->
+  Resources ->
+  Task Text (Maybe OAuth2Config, Integration.ActionContext)
+initializeOAuth2 configured loaded auth resources =
+  case configured of
+    Nothing -> Task.yield (Nothing, resources.actionContext)
+    Just oauth -> do
+      resolvedProviders <- oauth.providers
+        |> Task.mapArray (Capability.resolveConfig "withOAuth2Provider" "OAuth2 providers" loaded)
+      case auth of
+        Nothing -> Task.throw "OAuth2 requires authentication to be enabled. Call withAuth before configuring OAuth2 providers."
+        Just _ -> pass
+      hmacKey <- loadHmacKeyFromEnv oauth.hmacKeyEnvVar
+      Task.when (not resources.customSecretStore) do
+        Log.warn "OAuth2 is using in-memory SecretStore. This is NOT suitable for production. Configure a persistent SecretStore for production use."
+          |> Task.ignoreError
+      transactionStore <- InMemoryTransactionStore.new
+      connectRateLimiter <- RateLimiter.new RateLimiter.defaultConnectConfig
+      callbackRateLimiter <- RateLimiter.new RateLimiter.defaultCallbackConfig
+      providerMap <- buildProviderMap resolvedProviders
+      let context = resources.actionContext
+      let routes = OAuth2Routes.createRoutes OAuth2Routes.OAuth2RouteDeps
+            { hmacKey
+            , transactionStore
+            , secretStore = context.secretStore
+            , providers = providerMap
+            , connectRateLimiter
+            , callbackRateLimiter
+            }
+      let dispatchAction actionJson =
+            case Json.decodeText actionJson of
+              Err err -> Task.throw [fmt|Failed to decode OAuth2 action JSON: #{err}|]
+              Ok payload -> resources.dispatchCommand payload
+      let config = OAuth2Config {routes = routes, dispatchAction = dispatchAction}
+      Task.yield (Just config, context {Integration.providerRegistry = Integration.fromMap providerMap})
+
+
+runWebTransport :: WebTransport -> TransportRunner
+runWebTransport transport resources subscriber endpoints = do
+  let queryReadiness queryName = Subscriber.readinessOfQuery subscriber queryName
+        |> Task.mapError (\_ -> AccessControl.StorageError "Query readiness unavailable")
+  let guardedQueries =
+        endpoints.queryEndpoints
+          |> Map.entries
+          |> Array.map (\(name, handler) -> (name, guardQueryEndpoint (queryReadiness name) handler))
+          |> Map.fromArray
+  let guardedById =
+        endpoints.queryByIdEndpoints
+          |> Map.entries
+          |> Array.map (\(name, endpoint) ->
+              (name, endpoint {byIdHandler = guardQueryByIdEndpoint (queryReadiness name) endpoint.byIdHandler}))
+          |> Map.fromArray
+  let ready = transport {readinessProbe = Just (Subscriber.readinessOf subscriber)}
+  let configured = case Capability.getResource resources of
+        Nothing -> ready
+        Just (setup :: FileUploadSetup) ->
+          ready
+            { fileUploadEnabled = Just FileUploadEnabled
+                { fileUploadRoutes = FileUploadWeb.createRoutes setup
+                , maxRequestBodyBytes = setup.config.maxFileSizeBytes
+                }
+            , maxBodySize = max ready.maxBodySize (fromIntegral setup.config.maxFileSizeBytes)
+            }
+  rejectInvalid "Web.withHost" (validateBindHost configured.host)
+  rejectInvalid "Web.withPort" (validateBindPort configured.port)
+  let bound = Endpoints
+        { transport = configured
+        , commandEndpoints = endpoints.commandEndpoints
+        , queryEndpoints = guardedQueries
+        , queryByIdEndpoints = guardedById
+        , commandSchemas = endpoints.commandSchemas
+        , querySchemas = endpoints.querySchemas
+        }
+  runTransport configured (assembleTransport bound)
+
+
+loadHmacKeyFromEnv :: Text -> Task Text StateToken.HmacKey
+loadHmacKeyFromEnv envVarName = do
+  keyText <- Environment.getVariable envVarName
+    |> Task.mapError (\_ -> [fmt|Environment variable #{envVarName} not found. OAuth2 requires a 32+ byte HMAC secret.|])
+  case StateToken.mkHmacKey keyText of
+    Err err -> Task.throw [fmt|Invalid HMAC key in #{envVarName}: #{err}|]
+    Ok key -> Task.yield key
+
+
+buildProviderMap :: Array OAuth2ProviderConfig -> Task Text (Map Text ValidatedOAuth2ProviderConfig)
+buildProviderMap configs = do
+  let go ::
+        Map Text ValidatedOAuth2ProviderConfig ->
+        LinkedList OAuth2ProviderConfig ->
+        Task Text (Map Text ValidatedOAuth2ProviderConfig)
+      go acc remaining =
+        case remaining of
+          [] -> Task.yield acc
+          (cfg : rest) -> do
+            let providerName = cfg.provider.name
+            case Map.get providerName acc of
+              Just _ -> Task.throw [fmt|Duplicate OAuth2 provider configuration: '#{providerName}' is registered multiple times. Each provider name must be unique.|]
+              Nothing -> do
+                Log.debug [fmt|Validating provider '#{providerName}' endpoints...|]
+                  |> Task.ignoreError
+                validationResult <- OAuth2Client.validateProvider cfg.provider |> Task.asResult
+                case validationResult of
+                  Err oauthError -> do
+                    let errorDetail = formatOAuth2ValidationError providerName cfg.provider oauthError
+                    Log.critical [fmt|#{errorDetail}|]
+                      |> Task.ignoreError
+                    Task.throw errorDetail
+                  Ok validatedProvider -> do
+                    Log.debug [fmt|Provider '#{providerName}' validated successfully|]
+                      |> Task.ignoreError
+                    let validatedConfig =
+                          ValidatedOAuth2ProviderConfig
+                            { provider = cfg.provider
+                            , validatedProvider = validatedProvider
+                            , clientId = cfg.clientId
+                            , clientSecret = cfg.clientSecret
+                            , redirectUri = cfg.redirectUri
+                            , scopes = cfg.scopes
+                            , onSuccess = cfg.onSuccess
+                            , onFailure = cfg.onFailure
+                            , onDisconnect = cfg.onDisconnect
+                            , successRedirectUrl = cfg.successRedirectUrl
+                            , failureRedirectUrl = cfg.failureRedirectUrl
+                            }
+                    go (acc |> Map.set providerName validatedConfig) rest
+  go Map.empty (configs |> Array.toLinkedList)
+
+
+formatOAuth2ValidationError :: Text -> Provider -> OAuth2Error -> Text
+formatOAuth2ValidationError providerName provider oauthError = do
+  let authorizeUrl = provider.authorizeEndpoint
+  let tokenUrl = provider.tokenEndpoint
+  case oauthError of
+    EndpointValidationFailed errMsg ->
+      [fmt|Provider '#{providerName}' endpoint validation failed: #{errMsg}. Check that authorize endpoint (#{authorizeUrl}) and token endpoint (#{tokenUrl}) use HTTPS and resolve to public IPs.|]
+    NetworkError errMsg ->
+      [fmt|Provider '#{providerName}' network error during validation: #{errMsg}. Check network connectivity and DNS resolution.|]
+    InvalidGrant errMsg ->
+      [fmt|Provider '#{providerName}' unexpected InvalidGrant during validation: #{errMsg}|]
+    InvalidClient errMsg ->
+      [fmt|Provider '#{providerName}' unexpected InvalidClient during validation: #{errMsg}|]
+    ScopeDenied errMsg ->
+      [fmt|Provider '#{providerName}' unexpected ScopeDenied during validation: #{errMsg}|]
+    TokenRequestFailed errMsg ->
+      [fmt|Provider '#{providerName}' unexpected TokenRequestFailed during validation: #{errMsg}|]
+    MalformedResponse errMsg ->
+      [fmt|Provider '#{providerName}' unexpected MalformedResponse during validation: #{errMsg}|]
+    InvalidState errMsg ->
+      [fmt|Provider '#{providerName}' unexpected InvalidState during validation: #{errMsg}|]
+    InvalidPkceVerifier errMsg ->
+      [fmt|Provider '#{providerName}' unexpected InvalidPkceVerifier during validation: #{errMsg}|]
+    InvalidRedirectUri errMsg ->
+      [fmt|Provider '#{providerName}' unexpected InvalidRedirectUri during validation: #{errMsg}|]

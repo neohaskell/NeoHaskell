@@ -25,7 +25,9 @@ module Service.Application (
   withServiceRunner,
   withService,
   withTransport,
+  CapabilityBuilder,
   CapabilityTarget (..),
+  defaultCapability,
   withCapability,
   capabilitySettings,
   withOutbound,
@@ -88,6 +90,7 @@ import Record qualified
 import Schema qualified
 import LinkedList qualified
 import Maybe (Maybe (..))
+import Maybe qualified
 import Result (Result (..))
 import Service.Command.Core (NameOf)
 import Service.Entity.Core (Entity (..), EntityOf, EventOf)
@@ -109,7 +112,7 @@ import Service.OutboundIntegration.Core (OutboundIntegration (..))
 import Service.InboundIntegration.Core (InboundIntegration (..))
 import EventVariantOf (EventVariantOf)
 import Service.Integration.Types (OutboundRunner, OutboundLifecycleRunner)
-import Service.Transport (DispatchHandler, Transport, QueryEndpointHandler, TransportTarget (..))
+import Service.Transport (DispatchHandler, Transport (..), QueryEndpointHandler, TransportTarget (..))
 import Config qualified
 import Config.Global qualified as ConfigGlobal
 import Data.Dynamic (Dynamic)
@@ -509,11 +512,42 @@ withTransport transport target = do
         TypeLits.symbolVal (Record.Proxy @transportName)
           |> Text.fromLinkedList
   let register app = app {transports = app.transports |> Map.set transportNameText (TransportValue transport)}
-  configureCapability (CapabilityBuilder register) target
+  let registered = configureCapability (CapabilityBuilder register) target
+  case transportCapability transport of
+    Nothing -> registered
+    Just capabilityDyn ->
+      case Dynamic.fromDynamic @CapabilityBuilder capabilityDyn of
+        Just builder -> configureCapability builder registered
+        Nothing ->
+          withCapability
+            ( \(InvalidTransportCapability name) ->
+                Capability
+                  { validate = \_ ->
+                      Task.throw [fmt|Transport #{name} provided an incompatible runtime capability hook.|]
+                  , withResources = \_ _ resources run -> run resources
+                  }
+            )
+            (\_ -> InvalidTransportCapability transportNameText)
+            registered
+
+
+newtype InvalidTransportCapability = InvalidTransportCapability Text
 
 
 -- | A backend or transport setting that can be applied during assembly.
 newtype CapabilityBuilder = CapabilityBuilder (Application -> Application)
+
+
+-- | Build a capability hook that installs default settings when the capability
+-- has not been configured yet, preserving any earlier settings.
+defaultCapability ::
+  forall settings.
+  (Typeable settings) =>
+  (settings -> Capability) ->
+  settings ->
+  CapabilityBuilder
+defaultCapability make defaults =
+  CapabilityBuilder (\app -> withCapability make (Maybe.withDefault defaults) app)
 
 
 class CapabilityTarget target where
@@ -778,7 +812,7 @@ validateCapabilities :: Application -> Task Text Unit
 validateCapabilities app =
   app.capabilities
     |> Map.entries
-    |> Task.forEach (\(_, (_, capability)) -> capability.validate)
+    |> Task.forEach (\(_, (_, capability)) -> capability.validate app.transports)
 
 
 -- | Run application with a provided EventStore.
@@ -988,7 +1022,7 @@ runWithResolved eventStore loadedConfig maybeIntegrationStatus integrationRegist
         app.capabilities
           |> Map.entries
           |> Array.reduce
-              (\(_, (_, capability)) run active -> capability.withResources loadedConfig active run)
+              (\(_, (_, capability)) run active -> capability.withResources loadedConfig app.transports active run)
               (runServices eventStore combinedRegistry combinedCommandEndpoints endpointRegistry app)
   withCapabilities resources
 

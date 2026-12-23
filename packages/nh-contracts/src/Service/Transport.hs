@@ -12,9 +12,11 @@ module Service.Transport (
 
 import Basics
 import Bytes (Bytes)
+import Data.Dynamic (Dynamic)
+import Data.Typeable (Typeable)
 import Json qualified
 import Map (Map)
-import Maybe (Maybe)
+import Maybe (Maybe (..))
 import Record qualified
 import Schema (Schema)
 import Service.Auth (RequestContext, UserClaims)
@@ -109,7 +111,7 @@ data Endpoints transport = Endpoints
 -- * Build command handlers that parse requests and serialize responses
 -- * Assemble handlers into a runnable server
 -- * Run the assembled server
-class Transport transport where
+class (Typeable transport) => Transport transport where
   -- | The request type for this transport.
   type Request transport
 
@@ -145,6 +147,13 @@ class Transport transport where
     Record.Proxy command ->
     (RequestContext -> command -> Task Text CommandResponse) ->
     EndpointHandler
+
+  -- | Optional runtime setup hook installed when this transport is registered
+  -- via 'Service.Application.withTransport'. Transports with runtime-owned
+  -- capabilities supply their capability builder here so generic registration
+  -- and transport-specific attach helpers run the same initialization path.
+  transportCapability :: transport -> Maybe Dynamic
+  transportCapability _ = Nothing
 
 
 -- | A configuration builder that can register a named transport.

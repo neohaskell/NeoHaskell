@@ -37,8 +37,8 @@ import Text (Text)
 -- | A capability validates static settings before startup, then scopes its
 -- acquired resources around the application that uses them.
 data Capability = Capability
-  { validate :: Task Text Unit
-  , withResources :: LoadedConfig -> Resources -> (Resources -> Task Text Unit) -> Task Text Unit
+  { validate :: Map Text TransportValue -> Task Text Unit
+  , withResources :: LoadedConfig -> Map Text TransportValue -> Resources -> (Resources -> Task Text Unit) -> Task Text Unit
   }
 
 
