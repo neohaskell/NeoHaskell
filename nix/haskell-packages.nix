@@ -17,12 +17,12 @@ assert pkgs.haskellPackages.ghc.version == "9.10.3";
 pkgs.haskellPackages.extend (
   final: _prev:
   let
-    package =
-      pname: root: paths:
+    packageWith =
+      recipeArgs: pname: root: paths:
       let
         expression = import (root + "/package.nix");
         inputs = builtins.intersectAttrs (builtins.functionArgs expression) (final // { inherit pkgs; });
-        recipe = expression inputs;
+        recipe = expression (inputs // recipeArgs);
         applyOverrides = drv: if recipe ? overrideAttrs then drv.overrideAttrs recipe.overrideAttrs else drv;
       in
       applyOverrides (final.mkDerivation (
@@ -42,6 +42,28 @@ pkgs.haskellPackages.extend (
         }
         // builtins.removeAttrs recipe [ "overrideAttrs" ]
       ));
+    package = packageWith { };
+    coreTests = live: packageWith { inherit live; } "nhcore-tests" ../core/tests ([
+      "nhcore-tests.cabal"
+      "test"
+    ] ++ (if live then [
+      "test-auth"
+      "test-service"
+    ] else [
+      "test-auth-dns"
+      "test-core"
+      "test-integration"
+      "test-worker-queue"
+    ]));
+    testbed = libraryOnly: packageWith { inherit libraryOnly; } "nhtestbed" ../testbed [
+      "LICENSE"
+      "launcher"
+      "nhtestbed.cabal"
+      "spec-demo"
+      "src"
+      "test-datetime-schema"
+      "test-erasure"
+    ];
   in
   {
     neoctl = package "neoctl" ../neoctl [
@@ -238,14 +260,9 @@ pkgs.haskellPackages.extend (
       "nhintegrations.cabal"
       "test"
     ];
-    nhtestbed = package "nhtestbed" ../testbed [
-      "LICENSE"
-      "launcher"
-      "nhtestbed.cabal"
-      "spec-demo"
-      "src"
-      "test-datetime-schema"
-      "test-erasure"
-    ];
+    nhcore-tests = coreTests false;
+    nhcore-live-tests = coreTests true;
+    nhtestbed = testbed false;
+    nhtestbed-fixture-library = testbed true;
   }
 )

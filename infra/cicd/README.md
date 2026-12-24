@@ -12,17 +12,18 @@ Pull requests run the checks selected in [CI](../../.github/workflows/ci.yml). T
 
 ## Framework test selection
 
-An ordinary PR runs Cabal suites owned by the changed packages and their reverse dependencies in Cabal's local component plan. Git's tracked Cabal manifests route changes without starting Nix. Cabal's resolved local sources determine ownership. The closest package owns its source files and Nix recipe. Both library dependencies and build tools propagate changes to consumers. A change to a nested test package therefore selects that package directly. The plan includes test-only dependencies such as `nh-contracts-test-kit` and `nh-file-upload-test-kit`.
+An ordinary PR builds the framework packages and runs the named checks whose Nix derivations changed between the base and head. The comparison includes transitive inputs, such as a package used only by a conformance suite. Git's tracked Cabal manifests identify package directories before Nix runs. Markdown-only changes skip the framework job.
 
-To inspect the selection locally, use `nix develop .#ci` and run these commands against the base commit and your committed changes.
+Run the scope check against the base commit and your committed changes.
 
 ```sh
-cabal build all --enable-tests --dry-run
 python3 -B infra/cicd/test_affected_suites.py
-python3 infra/cicd/affected_suites.py origin/main --scope-only
+python3 -B infra/cicd/affected_suites.py origin/main --scope-only
 ```
 
-For `affected`, run `python3 infra/cicd/affected_suites.py origin/main --output /dev/stdout` to build and execute the selected suites. The selector reports `full=true` to the workflow if the plan is incomplete, ownership is ambiguous or a changed package reaches no suite. Changes to package manifests also request full verification so moves and deletions cannot disappear from the current plan. A Markdown-only change selects no framework tests. Changes to shared build inputs, workflows, the starter or testbed scenarios select the full gate. Unknown paths or missing owners fall back to full verification. The merge queue and `run-full-ci` keep all suites and composite checks whenever the framework is selected. The generated consumer still has a separate gate.
+For `affected`, run `python3 -B infra/cicd/affected_suites.py origin/main --output /dev/stdout` to build the affected derivations. The workflow runs the core suites that need PostgreSQL or DNS when their test binaries change. Package manifest changes, standalone fixtures, shared inputs, and unreliable derivation comparisons trigger the full framework gate. The merge queue and `run-full-ci` run the full gate whenever the framework is selected.
+
+Run the flake checks with `nix flake check --no-allow-import-from-derivation`. The CI workflow also runs the compiler fixtures, doctests, and PostgreSQL testbed from Nix-built packages. The generated consumer has its own gate.
 
 ## Packaged application tools
 
@@ -45,6 +46,12 @@ closure excludes FFmpeg.
 GitHub builds Linux x86 and ARM packages. The workflow ends when both packages and the frozen release inputs are available. No GitHub job waits for a Mac.
 
 Use an Apple silicon Mac with Nix, Python 3, Rustup, Xcode Command Line Tools and authenticated GitHub CLI access. For publication, install the Cachix CLI and supply a cache write token in `CACHIX_AUTH_TOKEN` locally. The GitHub environment secret stays on GitHub. The maintainer needs permission to upload draft assets and dispatch workflows.
+
+The queue records its signed output hashes alongside the verified commit and tree. The release compares them with the derivations after freezing the version and starter files. A Rust dependency output is eligible for reuse when it is already cached. It is a build input, so a miss does not add it to the publication roots. The protected publisher limits new project outputs to 100 MiB of uncompressed NAR data.
+
+### Upgrade from older clients
+
+Clients through 0.20.3 skip releases whose verified queue commit landed unchanged on main. Before announcing the first such release, verify an upgrade with the current bootstrap installer on an existing installation. Run `curl -fsSL https://neohaskell.org/install | sh` and check `neo --version`. Include this one-time step in the announcement. Preserve the exact queue and main commits in the manifest.
 
 ### Rehearse without publishing
 

@@ -65,17 +65,21 @@ def run(command: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
 
 
 def main() -> int:
-    build = run(["cabal", "build", "lib:nhtestbed", f"--project-file={PROJECT_FILE}", f"--builddir={BUILD_DIR}"], 900)
-    if build.returncode != 0:
-        print(build.stdout + build.stderr, file=sys.stderr)
-        return 1
+    if compiler_dir := os.environ.get("NH_FIXTURE_GHC"):
+        compiler = [str(Path(compiler_dir) / "ghc")]
+    else:
+        build = run(["cabal", "build", "lib:nhtestbed", f"--project-file={PROJECT_FILE}", f"--builddir={BUILD_DIR}"], 900)
+        if build.returncode != 0:
+            print(build.stdout + build.stderr, file=sys.stderr)
+            return 1
+        compiler = ["cabal", "exec", f"--project-file={PROJECT_FILE}", f"--builddir={BUILD_DIR}", "--", "ghc"]
 
     with tempfile.TemporaryDirectory(prefix="event-model-compile-") as temporary:
         for name, diagnostic in CASES:
             source = FIXTURES / name
             output_dir = Path(temporary) / source.stem
             output_dir.mkdir()
-            command = ["cabal", "exec", f"--project-file={PROJECT_FILE}", f"--builddir={BUILD_DIR}", "--", "ghc", "-fno-code", "-fforce-recomp", "-outputdir", str(output_dir), *FLAGS, str(source)]
+            command = [*compiler, "-fno-code", "-fforce-recomp", "-outputdir", str(output_dir), *FLAGS, str(source)]
             result = run(command, 180)
             output = result.stdout + result.stderr
             rejected = result.returncode == 1 and str(source) in output and "error:" in output

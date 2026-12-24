@@ -38,8 +38,6 @@ def write_metadata(directory, name, value):
 
 def release_plan(root, source, revision, version):
     product.version(version)
-    if source == revision or candidate._git_commit(root, revision) != revision:
-        raise ValueError("Expected a squash commit on main")
     limits = candidate._registry()[1]["limits"]
     source_tree, _ = candidate._git_tree(root, source, limits)
     revision_tree, _ = candidate._git_tree(root, revision, limits)
@@ -190,14 +188,25 @@ def build_manifest(root, plan, revision, directory, platforms):
         "native_installers": {}, "native_neo": {}, "bootstraps": {}, "packages": {},
         "auxiliary_assets": {name: file_identity(directory / name) for name in resolved["auxiliary_assets"]},
     }
-    paths, roots, observations = {}, {}, {}
+    paths, roots, observations, reuse = {}, {}, {}, {}
     toolchains = set()
     starter_hashes = {name: build["starter"][role + "_sha256"] for role, name in STARTER.items()}
     for system in registry["roles"]["nix_packages"]["systems"]:
         target = TARGETS[system]
         report, platform_paths = read_platform_report(platforms, plan, revision, system, starter_hashes, registry)
+        reuse_receipt = json.loads((platforms / f"reuse-{system}.json").read_bytes())
+        if reuse_receipt["system"] != system or reuse_receipt["inputs"]["plan"] != plan:
+            raise ValueError("Release reuse receipt differs from the frozen build for " + system)
         roots[system] = report["roots"]
         toolchain = report["toolchain"]
+        released = {row["attr"]: row["release"] for row in reuse_receipt["outputs"]}
+        for attr, path in {"neo": roots[system]["neo"], "neoctl": roots[system]["neoctl"],
+                           "neo-pair": roots[system]["pair"], "neo-toolchain": toolchain}.items():
+            info = platform_paths[path]
+            if (released[attr]["outPath"], released[attr]["narHash"], released[attr]["narSize"]) != (
+                    path, info["nar_hash"], info["nar_size"]):
+                raise ValueError(f"Release reuse receipt disagrees with the verified NAR for {system} {attr}")
+        reuse[system] = reuse_receipt
         if toolchain in toolchains:
             raise ValueError("Duplicate published starter toolchain for " + system)
         toolchains.add(toolchain)
@@ -259,6 +268,7 @@ def build_manifest(root, plan, revision, directory, platforms):
     parsed = candidate.parse_candidate((directory / "candidate.json").read_bytes(), directory)
     candidate.bind_source(parsed, root)
     subprocess.run([*generate, "--candidate-json", str(directory / "candidate.json")], check=True)
+    return reuse
 
 
 def assemble(root, plan, inputs, artifacts, platforms):
@@ -271,9 +281,9 @@ def assemble(root, plan, inputs, artifacts, platforms):
     for name in projection["required_assets"]:
         producer = inputs if name in starter_assets else platforms
         shutil.copyfile(producer / name, artifacts / name)
-    build_manifest(root, plan, revision, artifacts, platforms)
+    reuse = build_manifest(root, plan, revision, artifacts, platforms)
     write_metadata(artifacts, "release-manifest.json", {
-        "plan": plan, "revision": revision,
+        "plan": plan, "revision": revision, "reuse": reuse,
         "assets": {path.name: file_identity(path)["sha256"] for path in sorted(artifacts.iterdir())},
     })
 

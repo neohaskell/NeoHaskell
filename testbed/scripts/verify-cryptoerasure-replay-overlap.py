@@ -110,6 +110,21 @@ def stop(process):
             process.wait(timeout=5)
 
 
+if "TESTBED_BIN_DIR" in os.environ:
+    bin_dir = os.environ["TESTBED_BIN_DIR"]
+    app_bin = (Path(bin_dir) / "nhoauthtestbed").absolute()
+    if not bin_dir or not app_bin.is_file() or not os.access(app_bin, os.X_OK):
+        raise SystemExit(f"TESTBED_BIN_DIR must contain an executable nhoauthtestbed file. Current value is {bin_dir!r}.")
+else:
+    bin_command = ["cabal"]
+    if os.environ.get("TESTBED_CABAL_BUILDDIR"):
+        bin_command.append(f"--builddir={os.environ['TESTBED_CABAL_BUILDDIR']}")
+    bin_command.append("list-bin")
+    if platform.system() == "Darwin":
+        bin_command.append("--enable-executable-dynamic")
+    bin_command.append("exe:nhoauthtestbed")
+    app_bin = subprocess.check_output(bin_command, text=True).strip()
+
 for port in (HTTP_PORT, FIXTURE_PORT):
     with socket.socket() as probe:
         assert probe.connect_ex(("127.0.0.1", port)) != 0, f"Port {port} is occupied"
@@ -128,14 +143,6 @@ environment.update({
     "OAUTH2_TESTBED_STATE_KEY": "testbed-oauth-state-key-that-is-at-least-32-bytes",
     "DB_NAME": database,
 })
-bin_command = ["cabal"]
-if os.environ.get("TESTBED_CABAL_BUILDDIR"):
-    bin_command.append(f"--builddir={os.environ['TESTBED_CABAL_BUILDDIR']}")
-bin_command.append("list-bin")
-if platform.system() == "Darwin":
-    bin_command.append("--enable-executable-dynamic")
-bin_command.append("exe:nhoauthtestbed")
-app_bin = subprocess.check_output(bin_command, text=True).strip()
 app_log = (REPORT / "app.log").open("w")
 fixture_log = (REPORT / "fixture.log").open("w")
 app = None

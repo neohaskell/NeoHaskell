@@ -22,6 +22,25 @@ fn metadata(files: &BTreeMap<String, Vec<u8>>) -> Result<ParsedCandidate> {
     })
 }
 
+#[test]
+fn release_context_accepts_the_verified_main_commit_as_its_source() {
+    let fixture = current_candidate();
+    let files = &fixture.release_files;
+    let raw = &files["candidate.json"];
+    let target = "aarch64-apple-darwin";
+    let manifest = metadata_manifest(raw, target).unwrap();
+    assert_eq!(
+        manifest.framework_revision,
+        fixture.index["source_revision"].as_str().unwrap()
+    );
+    let value: Value = serde_json::from_slice(raw).unwrap();
+    assert_eq!(
+        value["context"]["change_source"],
+        value["context"]["build_revision"]
+    );
+    assert!(metadata(files).is_ok());
+}
+
 fn apply(directory: &Path, case: &Value) {
     let mut changed_tables = BTreeSet::new();
     for edit in case["edits"].as_array().unwrap() {

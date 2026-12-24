@@ -1,5 +1,6 @@
 {
   pkgs,
+  libraryOnly ? false,
   QuickCheck,
   base,
   hspec,
@@ -75,14 +76,9 @@
     nhintegrations
   ];
   testToolDepends = [ hspec-discover ];
-  isExecutable = true;
+  isExecutable = !libraryOnly;
   # Darwin otherwise retains links to every test dependency in $out/lib/links.
   enableSharedLibraries = false;
-  # Keep the application library private to the build.
-  installPhase = ''
-    install -Dm755 dist/build/nhtestbed/nhtestbed "$out/bin/nhtestbed"
-    install -Dm755 dist/build/nhoauthtestbed/nhoauthtestbed "$out/bin/nhoauthtestbed"
-  '';
   executableHaskellDepends = [
     base
     nh-auth
@@ -108,4 +104,14 @@
     (pkgs.lib.getBin pkgs.curl)
     pkgs.python3
   ];
-}
+} // (if libraryOnly then {
+  buildTarget = "lib:nhtestbed";
+  doCheck = false;
+  enableLibraryProfiling = false;
+} else {
+  # Keep the application library private to the build.
+  installPhase = ''
+    install -Dm755 dist/build/nhtestbed/nhtestbed "$out/bin/nhtestbed"
+    install -Dm755 dist/build/nhoauthtestbed/nhoauthtestbed "$out/bin/nhoauthtestbed"
+  '';
+})

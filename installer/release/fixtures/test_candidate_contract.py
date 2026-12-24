@@ -14,7 +14,8 @@ if str(RELEASES) not in sys.path:
 import candidate
 import assemble_candidate
 from fixtures.generate_fixtures import (
-    CandidateFixtureCorpus, _commit_source, _git, temporary_corpus_directory, write_seeded_candidate,
+    CandidateFixtureCorpus, _commit_source, _git, prepare_release_candidate, temporary_corpus_directory,
+    write_seeded_candidate,
 )
 ROOT = candidate.release.ROOT
 
@@ -160,26 +161,15 @@ class CandidateContract(unittest.TestCase):
             _git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                  "-c", "commit.gpgSign=false", "commit", "-q", "--allow-empty", "-m", "squash")
             main = _git(root, "rev-parse", "HEAD").decode().strip()
-            plan = assemble_candidate.release_plan(root, queue, main, self.seeded_version)
-            directory = self.copy_artifacts(temporary, self.seeded_directory)
-            registry = candidate._registry()[1]
-            old = registry["source_inputs"]["engineering_starter_framework_revision"]
-            core = json.loads((directory / "candidate.json").read_bytes())
-            for name in assemble_candidate.STARTER.values():
-                asset = "neo-starter-" + name
-                raw = (directory / asset).read_bytes().replace(old.encode(), main.encode())
-                (directory / asset).write_bytes(raw)
-                core["auxiliary_assets"][asset] = _identity(asset, raw)
-            core["context"], core["build_inputs"] = assemble_candidate.release_inputs(
-                root, plan, main, directory, registry,
-            )
-            receipts = json.loads((directory / "build-receipts.json").read_bytes())
-            _refresh_receipt_context(core, receipts)
-            payload = _write_candidate(directory, core, receipt_table=receipts)
-            parsed = candidate.parse_candidate(payload, directory)
-            bound = candidate.bind_source(parsed, root)
-            self.assertEqual((bound.change_source, bound.build_revision, bound.version),
-                             (queue, main, self.seeded_version))
+            for source in (queue, main):
+                with self.subTest(source=source), temporary_corpus_directory() as attempt:
+                    plan = assemble_candidate.release_plan(root, source, main, self.seeded_version)
+                    directory = self.copy_artifacts(attempt, self.seeded_directory)
+                    payload = prepare_release_candidate(directory, root, plan)
+                    parsed = candidate.parse_candidate(payload, directory)
+                    bound = candidate.bind_source(parsed, root)
+                    self.assertEqual((bound.change_source, bound.build_revision, bound.version),
+                                     (source, main, self.seeded_version))
             _git(root, "rm", "flake.nix")
             _git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                  "-c", "commit.gpgSign=false", "commit", "-qm", "change the main tree")

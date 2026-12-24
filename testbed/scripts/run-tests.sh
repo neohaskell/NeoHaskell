@@ -29,14 +29,6 @@ TESTBED_OAUTH_PORT="${TESTBED_OAUTH_PORT:-8081}"
 TESTBED_FIXTURE_PORT="${TESTBED_FIXTURE_PORT:-8181}"
 export TESTBED_HTTP_HOST TESTBED_HTTP_PORT TESTBED_OAUTH_PORT TESTBED_FIXTURE_PORT
 HURL_TEST_ROOT="testbed/tests"
-CABAL_EXE_OPTIONS=()
-CABAL_GLOBAL_OPTIONS=()
-if [ -n "${TESTBED_CABAL_BUILDDIR:-}" ]; then
-	CABAL_GLOBAL_OPTIONS+=(--builddir="$TESTBED_CABAL_BUILDDIR")
-fi
-if [ "$(uname)" = "Darwin" ]; then
-	CABAL_EXE_OPTIONS+=(--enable-executable-dynamic)
-fi
 
 cleanup() {
 	if [ -n "$ERASURE_STATE_FILE" ]; then
@@ -137,7 +129,30 @@ PY
 	HURL_TEST_ROOT="$HURL_TEMP_DIR"
 fi
 
-cabal "${CABAL_GLOBAL_OPTIONS[@]}" build "${CABAL_EXE_OPTIONS[@]}" exe:nhtestbed exe:nhoauthtestbed
+if [[ ${TESTBED_BIN_DIR+x} ]]; then
+	testbed_bin="$TESTBED_BIN_DIR/nhtestbed"
+	oauth_testbed_bin="$TESTBED_BIN_DIR/nhoauthtestbed"
+	for binary in "$testbed_bin" "$oauth_testbed_bin"; do
+		if [[ -z "$TESTBED_BIN_DIR" || ! -f "$binary" || ! -x "$binary" ]]; then
+			printf 'TESTBED_BIN_DIR must contain an executable %s file. Current value is %q.\n' \
+				"${binary##*/}" "$TESTBED_BIN_DIR" >&2
+			exit 1
+		fi
+	done
+else
+	CABAL_EXE_OPTIONS=()
+	CABAL_GLOBAL_OPTIONS=()
+	if [ -n "${TESTBED_CABAL_BUILDDIR:-}" ]; then
+		CABAL_GLOBAL_OPTIONS+=(--builddir="$TESTBED_CABAL_BUILDDIR")
+	fi
+	if [ "$(uname)" = "Darwin" ]; then
+		CABAL_EXE_OPTIONS+=(--enable-executable-dynamic)
+	fi
+	cabal "${CABAL_GLOBAL_OPTIONS[@]}" build "${CABAL_EXE_OPTIONS[@]}" exe:nhtestbed exe:nhoauthtestbed
+	testbed_bin="$(cabal "${CABAL_GLOBAL_OPTIONS[@]}" list-bin "${CABAL_EXE_OPTIONS[@]}" exe:nhtestbed)"
+	oauth_testbed_bin="$(cabal "${CABAL_GLOBAL_OPTIONS[@]}" list-bin "${CABAL_EXE_OPTIONS[@]}" exe:nhoauthtestbed)"
+fi
+readonly testbed_bin oauth_testbed_bin
 
 if is_testbed_ready || curl -s "http://127.0.0.1:$TESTBED_HTTP_PORT" >/dev/null 2>&1; then
 	echo -e "${RED}Error: Port $TESTBED_HTTP_PORT is already in use${NC}"
@@ -193,7 +208,7 @@ createdb -h "${DB_HOST:-localhost}" -p "${DB_PORT:-5432}" -U "${DB_USER:-neohask
 echo "Testbed databases: $testbed_db $oauth_db"
 
 echo -e "${YELLOW}Starting testbed...${NC}"
-DB_NAME="$testbed_db" "$(cabal "${CABAL_GLOBAL_OPTIONS[@]}" list-bin "${CABAL_EXE_OPTIONS[@]}" exe:nhtestbed)" &
+DB_NAME="$testbed_db" "$testbed_bin" &
 TESTBED_PID=$!
 wait_for_service "http://127.0.0.1:$TESTBED_HTTP_PORT/health" "Testbed" "$TESTBED_PID"
 if [ "$TESTBED_HTTP_HOST" = "127.0.0.1" ]; then
@@ -229,7 +244,7 @@ echo -e "${YELLOW}Starting OAuth testbed...${NC}"
 oauth_log_dir="${TESTBED_OAUTH_LOG_DIR:-${TMPDIR:-/tmp}}"
 mkdir -p "$oauth_log_dir"
 OAUTH_TESTBED_LOG=$(mktemp "$oauth_log_dir/oauth-cryptoerasure-XXXXXX")
-DB_NAME="$oauth_db" "$(cabal "${CABAL_GLOBAL_OPTIONS[@]}" list-bin "${CABAL_EXE_OPTIONS[@]}" exe:nhoauthtestbed)" >>"$OAUTH_TESTBED_LOG" 2>&1 &
+DB_NAME="$oauth_db" "$oauth_testbed_bin" >>"$OAUTH_TESTBED_LOG" 2>&1 &
 OAUTH_TESTBED_PID=$!
 wait_for_service "http://127.0.0.1:$TESTBED_OAUTH_PORT/health" "OAuth testbed" "$OAUTH_TESTBED_PID"
 
@@ -295,7 +310,7 @@ if [ -d "$HURL_TEST_ROOT/s3" ] && [ "$(ls -A "$HURL_TEST_ROOT"/s3/*.hurl 2>/dev/
 		S3_REGION="us-east-1" \
 		S3_ACCESS_KEY_ID="testbed-s3-access-key" \
 		S3_SECRET_ACCESS_KEY="testbed-s3-secret-key" \
-		"$(cabal "${CABAL_GLOBAL_OPTIONS[@]}" list-bin "${CABAL_EXE_OPTIONS[@]}" exe:nhtestbed)" &
+		"$testbed_bin" &
 	TESTBED_PID=$!
 	wait_for_service "http://127.0.0.1:$TESTBED_HTTP_PORT/health" "S3 testbed" "$TESTBED_PID"
 	hurl --test "$HURL_TEST_ROOT"/s3/*.hurl
@@ -323,7 +338,7 @@ restart_oauth_testbed() {
 		echo -e "${RED}Error: OAuth testbed still responds after its owned process stopped${NC}"
 		exit 1
 	fi
-	DB_NAME="$oauth_db" TESTBED_ERASURE_QUEUE_TIMEOUT="${1:-0}" "$(cabal "${CABAL_GLOBAL_OPTIONS[@]}" list-bin "${CABAL_EXE_OPTIONS[@]}" exe:nhoauthtestbed)" >>"$OAUTH_TESTBED_LOG" 2>&1 &
+	DB_NAME="$oauth_db" TESTBED_ERASURE_QUEUE_TIMEOUT="${1:-0}" "$oauth_testbed_bin" >>"$OAUTH_TESTBED_LOG" 2>&1 &
 	OAUTH_TESTBED_PID=$!
 	wait_for_service "http://127.0.0.1:$TESTBED_OAUTH_PORT/health" "Restarted OAuth testbed" "$OAUTH_TESTBED_PID"
 }

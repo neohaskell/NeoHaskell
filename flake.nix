@@ -84,6 +84,42 @@
         };
         neo = rust "neo";
         neo-installer = rust "neo-installer";
+        counter-runtime = haskellPackages.callPackage ./testbed/scripts/event-model-runtime/package.nix { inherit pkgs; };
+        fixturePackages = [
+          "crypton-connection"
+          "crypton-x509-store"
+          "http-client"
+          "http-client-tls"
+          "http-types"
+          "tls"
+        ];
+        fixtureFramework = (removeAttrs framework [
+          "neoctl"
+          "nh-runtime-tests"
+          "nh-th-tests"
+        ]) // { nhtestbed = haskellPackages.nhtestbed-fixture-library; };
+        fixtureGhc = haskellPackages.ghcWithPackages (hpkgs:
+          map (name: hpkgs.${name}) fixturePackages ++ builtins.attrValues fixtureFramework
+        );
+        framework-runtime = pkgs.mkShell {
+          packages = with pkgs; [
+            bind.host
+            (lib.getBin curl)
+            hurl
+            lsof
+            (lib.getBin postgresql)
+            python3
+          ];
+        };
+        framework-fixtures = pkgs.mkShell {
+          packages = [
+            fixtureGhc
+            haskellPackages.doctest
+            pkgs.openssl
+            (pkgs.python3.withPackages (ps: [ ps.pyyaml ]))
+          ];
+          NH_FIXTURE_GHC = "${fixtureGhc}/bin";
+        };
         neo-toolchain = pkgs.symlinkJoin {
           name = "neo-toolchain";
           paths = [ (project false { }).ghc haskellPackages.cabal-install ];
@@ -97,15 +133,28 @@
           test -x "$out/bin/neoctl"
         '';
       in {
-        legacyPackages = pkgs;
-        packages = framework // { inherit neo neo-installer neo-toolchain neo-pair; };
+        legacyPackages = pkgs // {
+          ciOwned = framework // {
+            inherit neo neo-pair neo-toolchain;
+            "neo.rustDeps" = neo.rustDeps;
+            "neo-toolchain.ghc" = (project false { }).ghc;
+          };
+          ciFramework = {
+            packages = framework;
+            checks = self.checks.${system};
+            live = { inherit (haskellPackages) nhcore-live-tests; };
+          };
+        };
+        packages = framework // {
+          inherit counter-runtime neo neo-installer neo-toolchain neo-pair;
+          inherit (haskellPackages) nhcore-live-tests;
+        };
         # Test-only dependencies must not enter the libraries' Darwin link directories.
         checks = framework // pkgs.lib.mapAttrs (_: drv: drv.override { doCheck = true; })
           (pkgs.lib.getAttrs [
             "nh-auth"
             "nh-contracts"
             "nh-contracts-test-kit"
-            "nh-event-store-postgres"
             "nh-file-upload"
             "nh-file-upload-postgres"
             "nh-file-upload-s3"
@@ -129,12 +178,19 @@
             "nh-transport-mcp"
             "nh-transport-web"
             "nhintegrations"
-          ] framework);
+          ] framework) // {
+            inherit (haskellPackages) nhcore-tests;
+            nh-event-store-postgres = framework.nh-event-store-postgres.override {
+              doCheck = true;
+              preCheck = "export HSPEC_OPTIONS=--fail-on=empty POSTGRES_AVAILABLE=true";
+            };
+          };
         apps = pkgs.lib.mapAttrs (name: package: {
           type = "app";
           program = "${package}/bin/${name}";
         }) { inherit neo neoctl neo-installer; };
         devShells = workspace.devShells // {
+          inherit framework-runtime framework-fixtures;
           inherit (import ./nix/shells.nix { inherit pkgs haskellPackages; }) neo;
         };
       });

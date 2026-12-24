@@ -87,6 +87,16 @@ def validate_inputs(inputs, run, publish):
     return plan
 
 
+def verify_toolchain(toolchain, env):
+    tools = toolchain / "bin"
+    for name in ("ghc", "cabal"):
+        version = execute(tools / name, "--numeric-version", env=env, capture=True)
+        require(re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", version), f"Invalid {name} version in {toolchain}")
+    hls = tools / "haskell-language-server"
+    if os.path.lexists(hls) or os.path.lexists(tools / "haskell-language-server-wrapper"):
+        execute("codesign", "--verify", "--strict", hls, env=env)
+
+
 def native_build(checkout, inputs, out, work, plan, env):
     pair = work / "neo-pair"
     execute("python3", "-B", "installer/release/assemble_candidate.py", "stage", "--inputs", inputs, cwd=checkout, env=env)
@@ -101,15 +111,16 @@ def native_build(checkout, inputs, out, work, plan, env):
         require(pair.resolve(strict=True).as_posix() == receipt["pair"], "Cached Mac package pair changed")
         shutil.copytree(cache / "binaries", out)
         for path in out.iterdir():
-            path.chmod(0o755)
+            if path.suffix != ".json":
+                path.chmod(0o755)
         print("Reusing the verified native Mac build", flush=True)
         return pair, build_env
-    execute("nix", "build", "--accept-flake-config", "--no-update-lock-file", "--out-link", pair,
-            f".#packages.{SYSTEM}.neo-pair", cwd=checkout, env=env)
+    out.mkdir()
+    execute("python3", "-B", "installer/release/reuse_outputs.py", "--system", SYSTEM,
+            "--inputs", inputs, "--pair", pair, "--receipt", out / f"reuse-{SYSTEM}.json", cwd=checkout, env=env)
     execute("rustup", "toolchain", "install", RUST, "--profile", "minimal", "--target", TARGET, env=env)
     execute("cargo", "build", "--release", "--locked", "--manifest-path", "neo/Cargo.toml", "--target", TARGET,
             "--package", "neo-lifecycle", "--bin", "neo-installer", cwd=checkout, env=build_env)
-    out.mkdir()
     installer = out / f"neo-installer-{TARGET}"
     shutil.copyfile(work / "cargo" / TARGET / "release/neo-installer", installer)
     binary = out / f"neo-{TARGET}"
@@ -128,7 +139,7 @@ def native_build(checkout, inputs, out, work, plan, env):
         require("/nix/store/" not in execute("otool", "-l", path, env=env, capture=True),
                 f"Native binary references the Nix store at {path}")
     toolchain = (pair / "share/neohaskell/toolchain").resolve(strict=True)
-    execute("codesign", "--verify", "--strict", toolchain / "bin/haskell-language-server", env=env)
+    verify_toolchain(toolchain, env)
     execute("sh", "infra/cicd/smoke-consumer.sh", binary, cwd=checkout,
             env={**build_env, "EXPECTED_TOOLCHAIN": str(toolchain)})
     with tempfile.TemporaryDirectory(prefix="native-", dir=work) as temporary:

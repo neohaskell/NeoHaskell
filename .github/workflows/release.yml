@@ -71,8 +71,10 @@ jobs:
           else
             [[ "$RUN_ID" =~ ^[0-9]+$ ]]
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
-              jq -er '
-                select(.path == ".github/workflows/ci.yml" and .event == "merge_group" and .conclusion == "success")
+              jq -er --arg run "$RUN_ID" --arg repository "$GITHUB_REPOSITORY" '
+                select((.id | tostring) == $run and .path == ".github/workflows/ci.yml"
+                  and .event == "merge_group" and .status == "completed" and .conclusion == "success"
+                  and (.head_repository.full_name | ascii_downcase) == ($repository | ascii_downcase))
                 | select(.head_sha | test("^[0-9a-f]{40}$"))
                 | "id=" + (.id | tostring), "queue_commit=" + .head_sha
               ' >> "$GITHUB_OUTPUT"
@@ -92,11 +94,12 @@ jobs:
         run: |
           SOURCE=$(cat verified-source/commit)
           [[ "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
-          test "$SOURCE" != "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(cat verified-source/tree)" = "$(git rev-parse 'HEAD^{tree}')"
           test "$(git hash-object -t commit -w verified-source/commit-object)" = "$SOURCE"
           test "$(git rev-parse "${SOURCE}^{tree}")" = "$(cat verified-source/tree)"
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$SOURCE" != "$GITHUB_SHA"
             test "$(cat verified-source/head)" = "$GITHUB_SHA"
             pr=$(cat verified-source/pr-number)
             [[ "$pr" =~ ^[0-9]+$ ]]
@@ -135,11 +138,17 @@ jobs:
         if: steps.notes.outputs.version != ''
         env:
           SOURCE: ${{ steps.verified.outputs.source }}
+          VERIFIED_RUN_ID: ${{ steps.queue.outputs.id }}
           VERSION: ${{ steps.notes.outputs.version }}
           PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
         run: |
           python3 -B installer/release/assemble_candidate.py seed \
             --source "$SOURCE" --revision "$GITHUB_SHA" --version "$VERSION" --inputs release-inputs
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -f verified-source/outputs.json ]]; then
+            jq -e --arg commit "$SOURCE" --arg tree "$(cat verified-source/tree)" \
+              --arg run "$VERIFIED_RUN_ID" 'select(.commit == $commit and .tree == $tree) | . + {runId: $run}' \
+              verified-source/outputs.json > release-inputs/queue-outputs.json
+          fi
           mv release-notes.md verified-source/commit-object release-inputs/
           echo "$PUBLISH" > release-inputs/publish
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
@@ -195,10 +204,11 @@ jobs:
         run: nix flake prefetch "git+https://github.com/neohaskell/neohaskell.git?ref=$GITHUB_REF&rev=$GITHUB_SHA"
       - name: Apply version and starter inputs to the build checkout
         run: python3 -B installer/release/assemble_candidate.py stage --inputs release-inputs
-      - name: Build neo and neoctl as one Nix package pair
+      - name: Acquire verified outputs and build the release pair
         run: |
-          nix build --accept-flake-config --no-update-lock-file --out-link "$RUNNER_TEMP/neo-pair" ".#packages.$SYSTEM.neo-pair"
           mkdir platform
+          python3 -B installer/release/reuse_outputs.py --system "$SYSTEM" \
+            --inputs release-inputs --pair "$RUNNER_TEMP/neo-pair" --receipt "platform/reuse-$SYSTEM.json"
       - name: Install the pinned Rust bootstrap toolchain
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
       - name: Build the native installer bootstrap
@@ -357,9 +367,14 @@ jobs:
           cd release-platform-aarch64-darwin
           gh release download "neo-v$version" -p '*-apple-darwin*' -p PLATFORM-SHA256SUMS
           printf '%s  PLATFORM-SHA256SUMS\n' "$MAC_SHA256" | sha256sum --strict -c -
-          sha256sum neo-aarch64-apple-darwin neo-installer-aarch64-apple-darwin \
-            platform-aarch64-apple-darwin.json receipt-aarch64-apple-darwin.json | cmp - PLATFORM-SHA256SUMS
-          test "$(find . -type f | wc -l)" -eq 5
+          files=(neo-aarch64-apple-darwin neo-installer-aarch64-apple-darwin
+            platform-aarch64-apple-darwin.json receipt-aarch64-apple-darwin.json)
+          if grep -Eq '^[0-9a-f]{64}  reuse-aarch64-darwin[.]json$' PLATFORM-SHA256SUMS; then
+            gh release download "neo-v$version" -p reuse-aarch64-darwin.json
+            files+=(reuse-aarch64-darwin.json)
+          fi
+          sha256sum "${files[@]}" | cmp - PLATFORM-SHA256SUMS
+          test "$(find . -type f | wc -l)" -eq "$((${#files[@]} + 1))"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.linux.outputs.revision }}
@@ -436,7 +451,7 @@ jobs:
           draft=$(jq -r '.isDraft' <<< "$release")
           if [[ "$draft" == true ]]; then
             gh release upload "$tag" release-assets/* --clobber
-            for file in PLATFORM-SHA256SUMS platform-aarch64-apple-darwin.json receipt-aarch64-apple-darwin.json; do
+            for file in PLATFORM-SHA256SUMS platform-aarch64-apple-darwin.json receipt-aarch64-apple-darwin.json reuse-aarch64-darwin.json; do
               if [[ ! -f "release-assets/$file" ]] && gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fx "$file"; then
                 gh release delete-asset "$tag" "$file" --yes
               fi

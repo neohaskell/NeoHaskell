@@ -12,19 +12,20 @@ on:
       - .github/workflows/ops.yml
   schedule:
     - cron: '0 4 * * 1'
+    - cron: '0 6 1-7 * 1'
   workflow_dispatch:
     inputs:
       check:
         description: Operation to run
         type: choice
-        options: [installer, website]
+        options: [installer, website, flake-lock]
         default: installer
 
 permissions:
   contents: read
 
 concurrency:
-  group: ops-${{ github.event_name == 'schedule' && 'installer' || inputs.check || 'website' }}-${{ github.ref }}
+  group: ops-${{ inputs.check || (github.event.schedule == '0 6 1-7 * 1' && 'flake-lock') || (github.event.schedule == '0 4 * * 1' && 'installer') || 'website' }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -68,7 +69,7 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
 
   installer:
-    if: github.event_name == 'schedule' || inputs.check == 'installer'
+    if: github.event.schedule == '0 4 * * 1' || inputs.check == 'installer'
     name: Install and run starter (${{ matrix.system }})
     strategy:
       fail-fast: false
@@ -92,3 +93,93 @@ jobs:
           extra_nix_config: accept-flake-config = true
       - name: Install the public release and exercise a starter
         run: sh infra/cicd/check-install.sh
+
+  flake-lock:
+    if: >-
+      github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' &&
+      (github.event.schedule == '0 6 1-7 * 1' || inputs.check == 'flake-lock')
+    name: Refresh Nixpkgs locks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Select the first Monday of the month
+        id: calendar
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          # Cron can match either day field when both are restricted.
+          read -r weekday day <<< "$(date -u '+%u %-d')"
+          if [[ "$EVENT" == workflow_dispatch || ( "$weekday" == 1 && "$day" -le 7 ) ]]; then
+            echo 'update=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.calendar.outputs.update == 'true'
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        if: steps.calendar.outputs.update == 'true'
+        with:
+          install_url: https://releases.nixos.org/nix/nix-2.35.6/install
+          install_sha256: 6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e
+          set_as_trusted_user: false
+      - name: Refresh the starter pin and prepare the release fragment
+        if: steps.calendar.outputs.update == 'true'
+        id: locks
+        shell: bash
+        run: |
+          nix flake update haskellNix/nixpkgs-unstable --flake ./neo/starter
+          next="$RUNNER_TEMP/next-flake.lock"
+          cp flake.lock "$next"
+          nix flake update nixpkgs --output-lock-file "$next"
+          if cmp -s flake.lock "$next" && git diff --quiet -- neo/starter/flake.lock; then
+            exit 0
+          fi
+          digest=$(cat "$next" neo/starter/flake.lock | sha256sum | cut -d ' ' -f1)
+          cat > ".changes/nixpkgs-$digest.md" <<'NOTE'
+          ---
+          group: platform
+          component: Framework
+          category: Improved
+          impact: none
+          ---
+          ## Summary
+          Refresh the Nixpkgs inputs for the framework and starter to pick up dependency updates.
+          NOTE
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+      - name: Update the root lock and open a pull request
+        id: update
+        if: steps.locks.outputs.changed == 'true'
+        uses: DeterminateSystems/update-flake-lock@a0d10adf290e6cb2831f243fd4ac58873b078efa
+        with:
+          # A dedicated token lets PR checks start without a maintainer approving the run.
+          token: ${{ secrets.FLAKE_UPDATE_TOKEN || github.token }}
+          inputs: nixpkgs
+          nix-options: --offline
+          base: main
+          branch: automation/flake-lock
+          commit-msg: 'chore(nix): update flake.lock'
+          pr-title: 'chore(nix): update flake.lock'
+          pr-body: Refresh the framework and starter Nixpkgs pins. The CI gate checks public cache availability before the update can merge.
+      - name: Enable auto-merge through the protected queue
+        if: steps.update.outputs.pull-request-number != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.FLAKE_UPDATE_TOKEN || github.token }}
+          PR: ${{ steps.update.outputs.pull-request-number }}
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/rules/branches/main" |
+            jq -e 'add | (any(.[]; .type == "merge_queue") and any(.[]; .type == "required_status_checks" and
+              any(.parameters.required_status_checks[]; .context == "CI gate" and .integration_id == 15368))) or
+              error("main must require the merge queue and CI gate")' >/dev/null
+          pr=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json autoMergeRequest,baseRefName,headRefName,headRefOid,isCrossRepository,state |
+            jq -ce 'select(.baseRefName == "main" and .headRefName == "automation/flake-lock" and
+              .isCrossRepository == false and .state == "OPEN")')
+          if jq -e '.autoMergeRequest == null' <<< "$pr" >/dev/null; then
+            head=$(jq -er '.headRefOid' <<< "$pr")
+            gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --auto --match-head-commit "$head"
+          fi

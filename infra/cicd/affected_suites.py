@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Select local Cabal components using the dependency graph Cabal actually solved."""
+"""Select framework packages and checks whose Nix derivations changed."""
 
 import argparse
 import json
@@ -21,9 +21,8 @@ def manifests():
 
 
 def classify(paths, files):
-    """Route checks before setting up Nix. Only the resolved plan can select suites."""
     directories = {file.parent for file in files}
-    candidates = []
+    package_changed = False
     reason = None
     cabal_input = "none"
     for path in paths:
@@ -44,74 +43,47 @@ def classify(paths, files):
             reason = reason or f"Standalone scenario or compiler fixture: {path!r}"
         elif directory is not None:
             if path.suffix in {".hs", ".lhs"} or path.name == "package.nix":
-                candidates.append(path)
+                package_changed = True
             else:
                 reason = reason or f"Unclassified package input or fixture: {path!r}"
         elif path.parts[0] not in {"docs", "website", "installer", ".agents", ".hlint", "neo"}:
             reason = reason or f"Shared or unclassified input: {path!r}"
     if reason:
         print(f"{reason}: full framework checks", file=sys.stderr)
-        return "full", cabal_input, []
-    return "affected" if candidates else "none", cabal_input, candidates
+        return "full", cabal_input
+    return "affected" if package_changed else "none", cabal_input
 
 
-def graph(plan, root, files):
-    entries = plan["install-plan"]
-    ids = {unit["id"] for unit in entries}
-    if len(ids) != len(entries):
-        raise ValueError("duplicate unit IDs")
-    units = {}
-    owners = {}
-    consumers = {}
-    for unit in entries:
-        if unit.get("style") != "local":
-            continue
-        key = unit["id"]
-        directory = Path(unit["pkg-src"]["path"]).resolve().relative_to(root)
-        manifest = directory / (unit["pkg-name"] + ".cabal")
-        if manifest not in files or unit["pkg-src"]["type"] != "local":
-            raise ValueError(f"unverified package source for {key}")
-        owners.setdefault(directory, set()).add(key)
-        component = unit["component-name"]
-        package = unit["pkg-name"]
-        units[key] = f"{package}:lib:{package}" if component == "lib" else f"{package}:{component}"
-        for dependency in unit["depends"] + unit["exe-depends"]:
-            if dependency not in ids:
-                raise ValueError(f"missing dependency {dependency} of {key}")
-            consumers.setdefault(dependency, set()).add(key)
-    if len(owners) != len(files) or len(set(units.values())) != len(units):
-        raise ValueError("incomplete or ambiguous local package/component coverage")
-    return units, owners, consumers
+def derivations(flake, system):
+    output = subprocess.check_output([
+        "nix", "eval", "--json", "--no-update-lock-file", "--no-allow-import-from-derivation",
+        f"{flake}#legacyPackages.{system}.ciFramework",
+        "--apply", "builtins.mapAttrs (_: builtins.mapAttrs (_: drv: drv.drvPath))",
+    ])
+    return json.loads(output)
 
 
-def select(plan, root, paths, files):
-    units, owners, consumers = graph(plan, root, files)
-    directories = set()
-    for path in paths:
-        directory = next((p for p in path.parents if p in owners), None)
-        if directory is None:
-            raise ValueError(f"no current Cabal owner for {path!r}")
-        directories.add(directory)
-
-    build, tests = set(), set()
-    for directory in directories:
-        affected = set(owners[directory])
-        pending = list(affected)
-        while pending:
-            for consumer in consumers.get(pending.pop(), ()):
-                if consumer not in affected:
-                    affected.add(consumer)
-                    pending.append(consumer)
-
-        targets = {units[key] for key in affected}
-        suites = {target for target in targets if ":test:" in target}
-        if not suites:
-            raise ValueError(f"no runnable consumer for {directory}")
-        tests.update(suites)
-        build.update(targets)
-    if not tests:
-        raise ValueError("empty suite selection")
-    return sorted(build), sorted(tests)
+def changed_targets(base, head, system):
+    prefixes = {
+        "packages": "packages",
+        "checks": "checks",
+        "live": "packages",
+    }
+    targets = set()
+    live = False
+    if base.keys() != prefixes.keys() or head.keys() != prefixes.keys():
+        raise ValueError("unrecognized framework derivation groups")
+    for group, prefix in prefixes.items():
+        before, after = base[group], head[group]
+        if before.keys() != after.keys():
+            raise ValueError(f"{group} were added, removed or renamed")
+        for name, derivation in after.items():
+            if before[name] != derivation:
+                targets.add(f".#{prefix}.{system}.{name}")
+                live = live or group == "live"
+    if not targets:
+        raise ValueError("no named derivations cover the changed files")
+    return sorted(targets), live
 
 
 def main():
@@ -120,9 +92,10 @@ def main():
     parser.add_argument("--scope-only", action="store_true")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    paths = git_paths("diff", "--no-renames", "--name-only", "-z", args.base, "HEAD", "--")
+    base_sha = subprocess.check_output(["git", "rev-parse", f"{args.base}^{{commit}}"], text=True).strip()
+    paths = git_paths("diff", "--no-renames", "--name-only", "-z", base_sha, "HEAD", "--")
     files = manifests()
-    mode, cabal_input, candidates = classify(paths, files)
+    mode, cabal_input = classify(paths, files)
     if args.scope_only:
         print(mode)
         if args.output:
@@ -133,14 +106,24 @@ def main():
         parser.error("No framework changes to test")
     if mode == "affected":
         try:
-            plan = json.loads(Path("dist-newstyle/cache/plan.json").read_text())
-            build, tests = select(plan, Path.cwd().resolve(), candidates, files)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-            print(f"Unreliable Cabal selection ({error}): full framework checks", file=sys.stderr)
+            base = f"git+{Path.cwd().resolve().as_uri()}?rev={base_sha}"
+            system = subprocess.check_output(
+                ["nix", "eval", "--impure", "--raw", "--expr", "builtins.currentSystem"], text=True
+            ).strip()
+            before = derivations(base, system)
+            after = derivations(".", system)
+            targets, live = changed_targets(before, after, system)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            print(f"Unreliable Nix selection ({error}): full framework checks", file=sys.stderr)
         else:
-            print("Selected suites:", *tests, flush=True)
-            subprocess.run(["cabal", "build", *build], check=True)
-            subprocess.run(["cabal", "test", "--jobs=1", "--test-show-details=direct", *tests], check=True)
+            print("Selected derivations:", *targets, flush=True)
+            subprocess.run([
+                "nix", "build", "--no-link", "--no-update-lock-file",
+                "--no-allow-import-from-derivation", "--print-build-logs", *targets,
+            ], check=True)
+            if args.output:
+                with args.output.open("a") as output:
+                    print(f"live={str(live).lower()}", file=output)
             return
     if args.output is None:
         parser.error("A full run requires the workflow's output file")

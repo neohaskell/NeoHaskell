@@ -25,5 +25,8 @@
     (pkgs.lib.getBin pkgs.ffmpeg-headless)
     pkgs.python3
   ];
+  postCheck = ''
+    grep -Fx 'Integration.Video.ExtractAudio' dist/test/*-nh-integration-video-test.log
+  '';
   passthru.neoRuntimeDeps = [ pkgs.ffmpeg-headless ];
 }
