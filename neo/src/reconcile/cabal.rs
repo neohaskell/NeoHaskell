@@ -18,8 +18,6 @@ pub(super) fn shell_packages(config: &ResolvedConfig) -> std::collections::BTree
             DependencySource::Framework(_) | DependencySource::Hackage(_) => Some(dep.name.as_str()),
             _ => None,
         }))
-        // The pinned GHC already supplies these boot libraries.
-        .filter(|name| !matches!(*name, "base" | "bytestring" | "text"))
         .collect()
 }
 

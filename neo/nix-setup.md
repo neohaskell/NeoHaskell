@@ -130,5 +130,6 @@ the dependency and rebuild to drop FFmpeg if no other package needs it.
 The generated `cabal.project` uses installed framework libraries. Run
 standalone Cabal commands inside the project shell, for example
 `nix develop .#ci --command cabal build all`. Cabal reads the project's
-freeze and local settings as usual. Git and file dependencies still build
-from their selected sources.
+freeze and local settings as usual. Use `neo build` and `neo test` for
+Git or file dependencies. Direct Nix app builds and checks cannot read
+those source selections from `cabal.project`.

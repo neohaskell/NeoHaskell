@@ -15,9 +15,12 @@
       # BEGIN NEO PROJECT
       name = "starter";
       isLibrary = false;
+      externalSources = false;
       shellPackages = [
         "QuickCheck"
         "aeson"
+        "base"
+        "bytestring"
         "hspec"
         "nh-contracts"
         "nh-contracts-test-kit"
@@ -30,19 +33,26 @@
         "nhcore"
         "nhintegrations"
         "quickcheck-instances"
+        "text"
         "uuid"
       ];
       # END NEO PROJECT
     in flake-utils.lib.eachSystem supportedSystems (system:
       let
         pkgs = framework.legacyPackages.${system};
-        project = framework.lib.mkNeoProject {
+        mkProject = framework.lib.mkNeoProject or
+          (throw "Set neo-version in neo.json to a framework revision with mkNeoProject and split packages.");
+        project = mkProject {
           inherit system;
-          packages = shellPackages;
+          # Nixpkgs marks libraries bundled with GHC as null.
+          packages = builtins.filter (name: (pkgs.haskellPackages.${name} or false) != null) shellPackages;
         };
         toolchain = framework.packages.${system}.neo-toolchain;
         hasApplication = builtins.pathExists (./. + "/${name}.cabal");
-        application = framework.lib.mkNeoProject {
+        # callCabal2nix cannot resolve source overrides from cabal.project.
+        application = if externalSources then
+          throw "Use neo build or neo test to honor Git and file dependencies in cabal.project."
+        else mkProject {
           inherit system;
           package = { callCabal2nix, hspec-discover }:
             pkgs.haskell.lib.compose.addTestToolDepend hspec-discover (callCabal2nix name ./. { });

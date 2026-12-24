@@ -319,6 +319,7 @@ fn generate_selects_installed_packages_and_keeps_external_sources() {
     }
     assert_eq!(sources.matches("source-repository-package").count(), 1);
     assert!(sources.contains("https://example.org/repo.git"));
+    assert!(flake.contains("externalSources = true;"));
     assert!(!sources.contains("neohaskell.git"));
 }
 

@@ -43,9 +43,7 @@ common common_cfg
     TypeOperators
 
   build-depends:
-{% for package in common_packages %}
-    {{ package }}{% if not loop.last %},{% endif %}
-{% endfor %}
+    {{ common_packages | join(",\n    ") }}
 {% for dep, ver in dependencies %}
     , {{ dep }} {{ ver }}
 {% endfor %}
@@ -88,9 +86,7 @@ test-suite {{ name }}-test
   build-depends:
     base,
     {{ name }},
-{% for package in test_packages %}
-    {{ package }}{% if not loop.last %},{% endif %}
-{% endfor %}
+    {{ test_packages | join(",\n    ") }}
 {% if test_modules %}
   other-modules:
 {% for module in test_modules %}

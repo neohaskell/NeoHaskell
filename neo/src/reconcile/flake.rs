@@ -1,4 +1,4 @@
-use crate::reconcile::resolve::ResolvedConfig;
+use crate::reconcile::resolve::{DependencySource, ResolvedConfig};
 #[cfg(test)]
 use crate::reconcile::source::{FrameworkOrigin, FrameworkSource, FullSha};
 use crate::errors::NeoError;
@@ -44,6 +44,9 @@ fn render(config: &ResolvedConfig) -> miette::Result<String> {
             name => nix_string(&config.name)?,
             is_library => config.kind.is_library(),
             packages => packages,
+            external_sources => config.dependencies.iter().any(|dep| {
+                matches!(dep.source, DependencySource::File(_) | DependencySource::Git { .. })
+            }),
         },
     ).map_err(|error| NeoError::TemplateError {
         template: "flake.nix".to_string(),
@@ -103,7 +106,7 @@ mod tests {
 
     #[test]
     fn renders_selected_packages_in_native_shells() {
-        use crate::reconcile::resolve::{DependencySource, ResolvedDependency};
+        use crate::reconcile::resolve::ResolvedDependency;
 
         let mut config = real_config();
         config.dependencies = vec![
@@ -114,6 +117,10 @@ mod tests {
             ResolvedDependency {
                 name: "extra".to_string(),
                 source: DependencySource::Hackage(String::new()),
+            },
+            ResolvedDependency {
+                name: "containers".to_string(),
+                source: DependencySource::Hackage(">=0.7 && <0.8".to_string()),
             },
             ResolvedDependency {
                 name: "sibling".to_string(),
@@ -127,6 +134,8 @@ mod tests {
         assert!(out.contains("inherit (project) devShells"));
         assert!(out.contains(r#""nh-event-store-postgres""#));
         assert!(out.contains(r#""extra""#));
+        assert!(out.contains(r#""base""#));
+        assert!(out.contains(r#""containers""#));
         assert!(!out.contains("sibling"));
         assert!(!out.contains("haskell.nix"));
 
@@ -134,6 +143,8 @@ mod tests {
         let out = render(&config).unwrap();
         assert!(!out.contains("nh-event-store-postgres"));
         assert!(!out.contains(r#""extra""#));
+        assert!(!out.contains(r#""containers""#));
+        assert!(out.contains(r#""base""#));
     }
 
     #[test]
