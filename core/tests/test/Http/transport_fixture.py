@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Synthetic loopback transport regressions.
 
-Run from the repository root with `nix develop .#ci --command`.
-The fixture uses the caller's Cabal and process-private Linux trust bundles.
+Run from the repository root with `nix develop .#framework-fixtures --command`.
+The fixture uses the caller's GHC and process-private Linux trust bundles.
 No external provider or globally installed fixture CA is used.
 """
 import argparse
@@ -10,6 +10,7 @@ import contextlib
 import gzip
 import http.client
 import http.server
+from itertools import takewhile
 import json
 import os
 from pathlib import Path
@@ -152,8 +153,17 @@ def repl(fixture, directory, name, expressions, env):
     if compiler_dir := env.get("NH_FIXTURE_GHC"):
         command = [str(Path(compiler_dir) / "ghci"), "-ignore-dot-ghci", "-v0",
                    "-XGHC2021", "-XNoImplicitPrelude", "-XBlockArguments",
-                   "-package", "nh-http", "-package", "nh-foundations",
-                   "-package", "crypton-x509-store"]
+                   "-package", "nh-foundations", "-package", "crypton-x509-store"]
+        if name == "secure-internal-body":
+            package = ROOT / "packages/nh-http"
+            manifest = (package / "nh-http.cabal").read_text()
+            extension_lines = manifest.split("\n  default-extensions:\n", 1)[1].splitlines()
+            extensions = takewhile(lambda line: line.startswith("    "), extension_lines)
+            command.extend(f"-X{line.strip()}" for line in extensions)
+            command.extend(["-hide-package", "nh-http", f"-i{package / 'src'}",
+                            str(package / "src/Http/Client/Internal.hs")])
+        else:
+            command.extend(["-package", "nh-http"])
     else:
         command = ["cabal", "repl", "lib:nh-http",
                    "--project-file=cabal.project.dev", "--offline", "-j1", "-v0",
