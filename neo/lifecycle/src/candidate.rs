@@ -1239,40 +1239,17 @@ fn starter(contract: &Contract, core: &Value, files: &BTreeMap<&str, &[u8]>) -> 
         )?;
         Ok(bytes)
     };
-    let flake = std::str::from_utf8(lookup("-flake.nix", "flake_sha256")?)
-        .map_err(|_| MetadataError::Starter)?;
-    let project = std::str::from_utf8(lookup("-cabal.project", "cabal_project_sha256")?)
-        .map_err(|_| MetadataError::Starter)?;
+    lookup("-flake.nix", "flake_sha256")?;
+    lookup("-cabal.project", "cabal_project_sha256")?;
     let lock = contract.decode(
         lookup("-flake.lock", "lock_sha256")?,
         "max_metadata_file_bytes",
         true,
         false,
     )?;
-    let revision = string(&input["framework_revision"])?;
-    let captures = |pattern: &str, text: &str| -> Result<Vec<String>> {
-        let pattern = regex::Regex::new(pattern).map_err(|_| MetadataError::Starter)?;
-        Ok(pattern
-            .captures_iter(text)
-            .map(|capture| capture[1].to_owned())
-            .collect())
-    };
-    let revisions = captures(r"\?rev=([0-9a-f]{40})", flake)?;
-    let declarations = captures(
-        r#"(?m)^[\s\x1c-\x1f]*neohaskellCommit[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([0-9a-f]{40})"[\s\x1c-\x1f]*;"#,
-        flake,
-    )?;
-    let tags = captures(
-        r"(?m)^[\s\x1c-\x1f]*tag:[\s\x1c-\x1f]*([0-9a-f]{40})[\s\x1c-\x1f]*$",
-        project,
-    )?;
     let locked = &lock["nodes"]["neohaskell"]["locked"];
     ensure(
-        revisions == [revision]
-            && declarations == [revision]
-            && (project == "packages:\n  *.cabal\n"
-                || (!tags.is_empty() && tags.iter().all(|tag| tag == revision)))
-            && locked["rev"] == revision
+        locked["rev"] == input["framework_revision"]
             && locked["narHash"] == input["framework_nar_hash"],
         MetadataError::Starter,
     )?;

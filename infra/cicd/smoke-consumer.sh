@@ -106,6 +106,20 @@ print(json.dumps({
 PY
 }
 
+verify_default_shell() {
+    bash -e -c '
+        unset PATH
+        source .neo/env-cache.sh
+        [ "$(command -v ghc)" = "$NIX_GHC" ] || { printf "%s\n" "The cached shell does not prioritize wrapped GHC" >&2; exit 1; }
+        [ "$(command -v ghc-pkg)" = "$NIX_GHCPKG" ] || { printf "%s\n" "The cached shell does not prioritize wrapped ghc-pkg" >&2; exit 1; }
+        pkg-config --cflags --libs libpq zlib >/dev/null
+        if command -v postgres >/dev/null || command -v ffmpeg >/dev/null; then
+            printf "%s\n" "The default CI shell includes capability runtime tools" >&2
+            exit 1
+        fi
+    '
+}
+
 if [ "${1:-}" = --verify-plan ]; then
     [ "$#" -le 2 ] || fail "Usage: $0 --verify-plan [FRAMEWORK_COMMIT]"
     verify_plan "${2:-}"
@@ -166,6 +180,9 @@ if [ -n "${EXPECTED_TOOLCHAIN:-}" ]; then
     nix build --offline --no-link --option max-jobs 0 --option builders '' "$selected"
 fi
 run build
+if [ -r .neo/env-cache.sh ]; then
+    verify_default_shell
+fi
 if [ "$#" -eq 3 ] || [ -n "${EXPECTED_TOOLCHAIN:-}" ] || [ -r .neo/env-cache.sh ]; then
     verify_plan "${3:-}"
 fi

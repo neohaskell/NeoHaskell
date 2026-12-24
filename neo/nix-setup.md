@@ -25,6 +25,20 @@ installer uses an existing sudo credential or a passwordless rule. If your
 administrator requires a fresh password for every command, use the manual
 setup below.
 
+## Upgrade an older CLI
+
+`neo update` updates the installed `neo` and `neoctl` commands and their toolchain. It leaves project files and framework pins alone. Project commands such as `neo build` still regenerate managed files from `neo.json`.
+
+Clients through 0.20.3 can reject a release because the new starter no longer lists framework Git tags. Once that release is available, rerun the official installer as your usual user. It verifies the current release and replaces the managed commands in place, even if you skipped versions.
+
+```sh
+curl -fsSL https://neohaskell.org/install | sh
+neo --version
+neoctl --version
+```
+
+Check that both versions match the release. Use `neo update` for later upgrades. To restore the saved pair, run `neo update --rollback`.
+
 ## Resume an interrupted update
 
 Run `neo update` again. The updater checks the selected release and fetches
@@ -120,7 +134,8 @@ It no longer loads custom `nix/hix.nix` overrides.
 
 `neo build`, `neo test`, and `neo run` use the
 `ci` shell. It supplies GHC 9.10.3, the framework libraries, and the packages
-selected in `neo.json`. Run `nix develop .#dev` for the language server,
+selected in `neo.json`. Both shells include `pkg-config`, libpq and zlib.
+Run `nix develop` or `nix develop .#dev` for the language server,
 HLint, Fourmolu, and Hoogle.
 
 Add `"hackage:nh-integration-video": "*"` under `dependencies` in `neo.json`

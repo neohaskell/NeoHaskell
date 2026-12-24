@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import platform
 import pwd
+import re
 import shutil
 import subprocess
 import tempfile
@@ -25,6 +26,7 @@ NIX = Path("/nix/var/nix/profiles/default/bin/nix")
 CACHE = "https://neohaskell.cachix.org"
 KEY_NAME = "neohaskell.cachix.org-1"
 MEMBER = Path("share/neohaskell/toolchain")
+TRANSITION_PREVIOUS = "0.20.0"
 TARGETS = {"aarch64": ("aarch64-linux", "aarch64-unknown-linux-gnu"),
            "x86_64": ("x86_64-linux", "x86_64-unknown-linux-gnu")}
 
@@ -167,13 +169,9 @@ def release_fixture(version, source, snapshot, projection, public_root, cache, k
                    pair, toolchain, package, cache / archive)
 
 
-def exercise(root, executable, user, old, target, sudoers, legacy=None):
-    state = root / "state"
-    active = state / "active"
-    trace = state / "fixture-operations.jsonl"
-
+def fixture_invoker(root, executable, user, legacy=None):
     def invoke(operation, argument, *, installer=executable, prompt_reply=None, interrupt_when=None,
-               bootstrap_locator=None):
+               bootstrap_locator=None, expect_review=True):
         command = [str(installer), "--exact", "installation::dashboard::tests::terminal_owner_fixture",
                    "--ignored", "--nocapture"]
         scenario = {"operation": operation, "version": argument}
@@ -181,15 +179,91 @@ def exercise(root, executable, user, old, target, sudoers, legacy=None):
             scenario["bootstrap_locator"] = f"{bootstrap_locator.version}@{bootstrap_locator.candidate_id}"
         (root / "scenario.json").write_text(json.dumps(scenario))
         (root / "result.json").unlink(missing_ok=True)
-        approval = b"\r" if installer == legacy and operation == "update" else b"i"
+        approval = None
+        if expect_review:
+            approval = b"\r" if installer == legacy and operation == "update" else b"i"
         status, transcript = drive(command, root, "signed-owner", approval, piped=True, shell="/bin/bash", user=user,
                                    prompt_reply=prompt_reply, interrupt_when=interrupt_when)
         assert status == 0, transcript
         result = json.loads((root / "result.json").read_text())
+        result["transcript"] = transcript.decode(errors="replace")
         if result["outcome"] == "failed":
-            print(transcript.decode(errors="replace").split("\x1b[?1049l")[-1], flush=True)
+            print(result["transcript"].split("\x1b[?1049l")[-1], flush=True)
         print(f"{installer.name} {operation} {argument}: {result['outcome']}", flush=True)
         return result
+
+    return invoke
+
+
+def exercise_transition(root, executable, old, target, legacy, invoke):
+    state = root / "state"
+    active = state / "active"
+    receipt = state / "installation.json"
+
+    def selection(release):
+        return {"version": release.version, "candidate_id": release.candidate_id}
+
+    def check_active(release):
+        assert active.resolve(strict=True) == release.pair
+        committed = json.loads(receipt.read_bytes())["committed"]
+        assert committed["active"]["selection"] == selection(release), committed
+        env = dict(os.environ, HOME=str(root), XDG_STATE_HOME=str(root))
+        for tool in ("neo", "neoctl"):
+            command = root / "bin" / tool
+            assert command.resolve(strict=True) == (release.pair / "bin" / tool).resolve(strict=True)
+            assert run(command, "--version", env=env) == f"{tool} {release.version}"
+        return committed
+
+    report = invoke("install", old.version, installer=legacy)
+    assert report["outcome"] == "complete", report
+    check_active(old)
+    old_receipt = receipt.read_bytes()
+    old_link = (active.readlink(), active.lstat().st_ino)
+
+    report = invoke("update", target.version, installer=legacy, expect_review=False)
+    assert report["outcome"] == "failed", report
+    assert 'Verification("complete snapshot")' in report["transcript"], report
+    assert (active.readlink(), active.lstat().st_ino) == old_link
+    assert receipt.read_bytes() == old_receipt
+    check_active(old)
+    print(f"PASS {old.version} rejected the tag-free {target.version} snapshot without changing activation.",
+          flush=True)
+
+    report = invoke("install", None, installer=executable, bootstrap_locator=target)
+    assert report["outcome"] == "complete", report
+    assert check_active(target)["previous"]["selection"] == selection(old)
+
+    report = invoke("rollback", None, installer=executable)
+    assert report["outcome"] == "complete", report
+    check_active(old)
+    print(f"PASS bootstrap activated {target.version}@{target.candidate_id} and rollback restored {old.version}.",
+          flush=True)
+
+
+def transition_source(snapshot):
+    project = Path("neo/starter/cabal.project")
+    if (snapshot / project).read_bytes() != b"packages:\n  *.cabal\n":
+        raise ValueError("The transition target must use the tag-free starter Cabal project")
+    prior_project = subprocess.check_output([
+        "git", "-C", ROOT, "show", f"neo-v{TRANSITION_PREVIOUS}:{project}",
+    ])
+    lock = json.loads((snapshot / "neo/starter/flake.lock").read_bytes())
+    revision = lock["nodes"]["neohaskell"]["locked"]["rev"].encode("ascii")
+    prior_project, count = re.subn(rb"(?m)^(  tag: )[0-9a-f]{40}$",
+                                   lambda match: match[1] + revision, prior_project)
+    if count == 0:
+        raise ValueError("The previous starter Cabal project must contain framework tags")
+    previous_snapshot = snapshot.with_name("source-legacy")
+    shutil.copytree(snapshot, previous_snapshot)
+    (previous_snapshot / project).write_bytes(prior_project)
+    return previous_snapshot
+
+
+def exercise(root, executable, user, old, target, sudoers, legacy=None):
+    state = root / "state"
+    active = state / "active"
+    trace = state / "fixture-operations.jsonl"
+    invoke = fixture_invoker(root, executable, user, legacy)
 
     report = invoke("install", old.version, installer=legacy or executable)
     assert report["outcome"] == "complete", report
@@ -300,9 +374,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--test-binary", type=Path, required=True)
     parser.add_argument("--legacy-binary", type=Path,
-                        help="use the lifecycle test binary built from the neo-v0.19.1 tag")
+                        help="lifecycle test binary from neo-v0.19.1, or neo-v0.20.0 with --starter-transition")
+    parser.add_argument("--starter-transition", action="store_true",
+                        help="check the tag-free starter transition and bootstrap rollback")
     parser.add_argument("--user", default="jess")
     args = parser.parse_args()
+    if args.starter_transition and args.legacy_binary is None:
+        parser.error("--starter-transition requires --legacy-binary from neo-v0.20.0")
     if not Path("/.dockerenv").is_file() or os.geteuid() != 0:
         parser.error("run as root inside a disposable Docker container with its own Nix store")
     assert platform.machine() in TARGETS
@@ -319,7 +397,8 @@ def main():
         executable.chmod(0o755)
         legacy = None
         if args.legacy_binary is not None:
-            legacy = root / "neo-lifecycle-0.19.1"
+            legacy_version = TRANSITION_PREVIOUS if args.starter_transition else "0.19.1"
+            legacy = root / f"neo-lifecycle-{legacy_version}"
             shutil.copyfile(args.legacy_binary, legacy)
             legacy.chmod(0o755)
         state = root / "state"
@@ -343,9 +422,16 @@ def main():
             version = tomllib.loads((ROOT / "neo/Cargo.toml").read_text())["package"]["version"]
             major, minor, patch = (int(value) for value in version.split("."))
             previous = "0.19.1" if legacy is not None else f"{major}.{minor}.{patch - 1}"
+            if args.starter_transition:
+                previous = TRANSITION_PREVIOUS
+                old_snapshot = transition_source(snapshot)
+                with fixture._committed_source(old_snapshot) as source:
+                    old = release_fixture(previous, source, old_snapshot, projection, public_root,
+                                          cache, key, legacy)
             with fixture._committed_source(snapshot) as source:
-                old = release_fixture(previous, source, snapshot, projection, public_root,
-                                      cache, key, legacy or executable)
+                if not args.starter_transition:
+                    old = release_fixture(previous, source, snapshot, projection, public_root,
+                                          cache, key, legacy or executable)
                 target = release_fixture(version, source, snapshot, projection, public_root,
                                          cache, key, executable)
             for path in [root, state, cache, *cache.rglob("*"), state / "fixture-nix-cache-public-key"]:
@@ -355,7 +441,11 @@ def main():
             server_thread = threading.Thread(target=server.serve_forever)
             server_thread.start()
             try:
-                exercise(root, executable, user, old, target, sudoers, legacy)
+                if args.starter_transition:
+                    invoke = fixture_invoker(root, executable, user, legacy)
+                    exercise_transition(root, executable, old, target, legacy, invoke)
+                else:
+                    exercise(root, executable, user, old, target, sudoers, legacy)
             finally:
                 server.shutdown()
                 server_thread.join()

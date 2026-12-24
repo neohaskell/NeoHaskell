@@ -11,6 +11,8 @@ Generated apps use the framework's precompiled libraries. Adding a capability to
 
 ## Migration
 
+If you use NeoHaskell 0.20.3 or earlier, run `curl -fsSL https://neohaskell.org/install | sh` once after this release ships. Older updaters expect Git tags in the starter. Check that `neo --version` and `neoctl --version` match the new release. The upgrade leaves your projects unchanged.
+
 Use Linux on x86-64 or ARM64, or macOS on Apple silicon. The new shell does not support Intel macOS. If your project predates the framework package split, set `neo-version` in `neo.json` to a revision with the split packages and `mkNeoProject`, such as `53849361b53bf819ffe910164b311cc7f9fb4989`.
 
 Move package selections from custom `nix/hix.nix` settings into `neo.json`. For example, add `"hackage:extra": "*"` under `dependencies`. The generated flake no longer reads Haskell.nix overrides. Use `neo build` and `neo test` for Git and file dependencies. Direct Nix app targets cannot honor those source choices. Run standalone Cabal commands in `nix develop .#ci` so they can find the registered framework libraries. Use `nix develop .#dev` for editor tools.

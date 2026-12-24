@@ -1321,7 +1321,7 @@ def _starter_fields(core: Dict[str, Any], metadata: Dict[str, bytes], directory:
     for source_path, content in output.items():
         if _sha256(content) != expected_hashes[source_path]:
             raise ValueError("Starter bytes differ from build input identity: " + source_path)
-    _verify_starter_pin(output, starter)
+    _verify_starter_lock(output["neo/starter/flake.lock"], starter)
     expected_framework = (
         registry["source_inputs"]["engineering_starter_framework_revision"]
         if core["context"]["kind"] == "engineering"
@@ -1332,28 +1332,32 @@ def _starter_fields(core: Dict[str, Any], metadata: Dict[str, bytes], directory:
     return output
 
 
-def _verify_starter_pin(starter_files: Dict[str, bytes], starter: Dict[str, Any]) -> None:
-    try:
-        flake = starter_files["neo/starter/flake.nix"].decode("utf-8", "strict")
-        project = starter_files["neo/starter/cabal.project"].decode("utf-8", "strict")
-        lock_bytes = starter_files["neo/starter/flake.lock"]
-    except UnicodeDecodeError as error:
-        raise ValueError("Starter source metadata is malformed") from error
+def _verify_starter_lock(lock_bytes: bytes, starter: Dict[str, Any]) -> None:
     lock = _loads(lock_bytes, 32 * 1024 * 1024, 24, 2500000)
-    revisions = re.findall(r"\?rev=([0-9a-f]{40})", flake)
-    declarations = re.findall(r'(?m)^\s*neohaskellCommit\s*=\s*"([0-9a-f]{40})"\s*;', flake)
-    tags = re.findall(r"(?m)^\s*tag:\s*([0-9a-f]{40})\s*$", project)
     try:
         locked = lock["nodes"]["neohaskell"]["locked"]
     except (TypeError, KeyError) as error:
         raise ValueError("Starter lock has no pinned NeoHaskell input") from error
     if not isinstance(locked, dict):
         raise ValueError("Starter lock has no pinned NeoHaskell input")
+    if (locked.get("rev") != starter["framework_revision"]
+            or locked.get("narHash") != starter["framework_nar_hash"]):
+        raise ValueError("Starter Nix lock pins disagree with the build input identity")
+
+
+def _verify_starter_pin(starter_files: Dict[str, bytes], starter: Dict[str, Any]) -> None:
+    try:
+        flake = starter_files["neo/starter/flake.nix"].decode("utf-8", "strict")
+        project = starter_files["neo/starter/cabal.project"].decode("utf-8", "strict")
+    except UnicodeDecodeError as error:
+        raise ValueError("Starter source metadata is malformed") from error
+    _verify_starter_lock(starter_files["neo/starter/flake.lock"], starter)
+    revisions = re.findall(r"\?rev=([0-9a-f]{40})", flake)
+    declarations = re.findall(r'(?m)^\s*neohaskellCommit\s*=\s*"([0-9a-f]{40})"\s*;', flake)
+    tags = re.findall(r"(?m)^\s*tag:\s*([0-9a-f]{40})\s*$", project)
     revision = starter["framework_revision"]
     valid_project = project == "packages:\n  *.cabal\n" or (tags and all(tag == revision for tag in tags))
-    if (revisions != [revision] or declarations != [revision] or not valid_project
-            or locked.get("rev") != revision
-            or locked.get("narHash") != starter["framework_nar_hash"]):
+    if revisions != [revision] or declarations != [revision] or not valid_project:
         raise ValueError("Starter flake, Cabal, and Nix lock pins disagree")
 
 

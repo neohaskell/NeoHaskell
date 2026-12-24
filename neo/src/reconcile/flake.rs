@@ -131,7 +131,9 @@ mod tests {
         let out = render(&config).unwrap();
 
         assert!(out.contains("framework.lib.mkNeoProject"));
-        assert!(out.contains("inherit (project) devShells"));
+        assert!(out.contains("ci = consumerShell project.devShells.ci;"));
+        assert!(out.contains("dev = consumerShell project.devShells.dev;"));
+        assert!(out.contains("default = dev;"));
         assert!(out.contains(r#""nh-event-store-postgres""#));
         assert!(out.contains(r#""extra""#));
         assert!(out.contains(r#""base""#));

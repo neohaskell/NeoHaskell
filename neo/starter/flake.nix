@@ -47,6 +47,14 @@
           # Nixpkgs marks libraries bundled with GHC as null.
           packages = builtins.filter (name: (pkgs.haskellPackages.${name} or false) != null) shellPackages;
         };
+        consumerShell = shell: shell.overrideAttrs (old: {
+          nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.pkg-config ];
+          # libpq.pc also needs the pkg-config files from its private dependencies.
+          buildInputs = old.buildInputs ++ [ pkgs.libpq pkgs.zlib pkgs.openssl pkgs.curl ];
+          shellHook = old.shellHook + ''
+            export PATH="${project.ghc}/bin:$PATH"
+          '';
+        });
         toolchain = framework.packages.${system}.neo-toolchain;
         hasApplication = builtins.pathExists (./. + "/${name}.cabal");
         # callCabal2nix cannot resolve source overrides from cabal.project.
@@ -58,7 +66,11 @@
             pkgs.haskell.lib.compose.addTestToolDepend hspec-discover (callCabal2nix name ./. { });
         };
       in {
-        inherit (project) devShells;
+        devShells = rec {
+          ci = consumerShell project.devShells.ci;
+          dev = consumerShell project.devShells.dev;
+          default = dev;
+        };
         legacyPackages = pkgs;
         neoToolchains = {
           storePath = toolchain.outPath;
