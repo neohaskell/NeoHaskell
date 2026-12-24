@@ -662,6 +662,15 @@ fn test_neo_build_ci() {
         .success()
         .stdout(predicate::str::contains("Reconciling project artifacts"));
     assert!(project_path.join(format!("{}.cabal", project_name)).exists());
+
+    // Piped builds must work without raw terminal mode or an explicit CI flag.
+    neo_cmd()
+        .current_dir(&project_path)
+        .env_remove("CI")
+        .arg("build")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Build successful"));
 }
 
 #[test]
