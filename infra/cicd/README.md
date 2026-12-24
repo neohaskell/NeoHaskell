@@ -10,6 +10,18 @@ Pull requests run the checks selected in [CI](../../.github/workflows/ci.yml). T
 | Test a packaged CLI against this revision | `sh infra/cicd/smoke-consumer.sh /absolute/path/to/neo "$PWD" "$(git rev-parse HEAD)"` |
 | Run helper regression fixtures | `sh infra/cicd/tests.sh` |
 
+## Workflow checks
+
+Every PR and merge group runs workflow lint and the framework selection tests. Edits confined to `ci.yml` or `.github/ci-paths.yml` skip component builds. A same-repository PR with the `run-full-ci` label can rehearse those builds. A change to `release.yml` also selects the CLI package in the queue because its tests use the release workflow as a fixture.
+
+## Dependabot and the merge queue
+
+Maintainers must queue updates while [GitHub excludes the built-in token from merge queues](https://docs.github.com/en/code-security/tutorials/secure-your-dependencies/automate-dependabot-with-actions#enabling-automerge-on-a-pull-request). This temporarily suspends the patch and minor automation in [ADR-0074](../../docs/decisions/0074-dependabot-auto-merge.md). Major updates still require manual review and carry the `dependency-major` label.
+
+1. Review the current diff and head commit. A successful triage check only classifies the update.
+2. After approval and a green PR gate, add the reviewed head to the queue from the PR.
+3. Check that [CI](https://github.com/neohaskell/NeoHaskell/actions/workflows/ci.yml?query=event%3Amerge_group) starts on the queue commit. If no run appears, check the queue entry and its actor before retrying. The PR gate cannot replace the queue gate.
+
 ## Framework test selection
 
 An ordinary PR builds the framework packages and runs the named checks whose Nix derivations changed between the base and head. The comparison includes transitive inputs, such as a package used only by a conformance suite. Git's tracked Cabal manifests identify package directories before Nix runs. Markdown-only changes skip the framework job.
