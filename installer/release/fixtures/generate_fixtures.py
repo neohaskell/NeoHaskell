@@ -223,12 +223,12 @@ def _closure_material():
     quotient, remainder = divmod(EXPECTED_NAR_SIZE, len(all_paths))
     signatures = {
         "https://neohaskell.cachix.org": "neohaskell.cachix.org-1:" + base64.b64encode(b"\0" * 64).decode("ascii"),
-        "https://cache.iog.io": "hydra.iohk.io:" + base64.b64encode(b"\1" * 64).decode("ascii"),
+        "https://cache.nixos.org": "cache.nixos.org-1:" + base64.b64encode(b"\1" * 64).decode("ascii"),
     }
     entries = []
     for index, path in enumerate(all_paths):
         nar = hashlib.sha256(("synthetic-nar:" + path).encode("utf-8")).digest()
-        cache = "https://neohaskell.cachix.org" if path in root_paths_by_flat(root_paths) or index % 2 == 0 else "https://cache.iog.io"
+        cache = "https://neohaskell.cachix.org" if path in root_paths_by_flat(root_paths) or index % 2 == 0 else "https://cache.nixos.org"
         entries.append({
             "store_path": path,
             "nar_hash": "sha256-" + base64.b64encode(nar).decode("ascii"),

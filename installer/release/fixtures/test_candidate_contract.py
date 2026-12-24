@@ -75,6 +75,29 @@ def _write_candidate(directory, core, closure_bytes=None, receipt_table=None):
     return core_bytes
 
 
+class StarterPin(unittest.TestCase):
+    def test_precompiled_and_legacy_starter_sources(self):
+        files = {
+            f"neo/starter/{name}": (ROOT / "neo/starter" / name).read_bytes()
+            for name in ("flake.nix", "flake.lock", "cabal.project")
+        }
+        locked = json.loads(files["neo/starter/flake.lock"])["nodes"]["neohaskell"]["locked"]
+        revision = locked["rev"]
+        starter = {"framework_revision": revision, "framework_nar_hash": locked["narHash"]}
+        native = b"packages:\n  *.cabal\n"
+        legacy = native + f"source-repository-package\n  tag: {revision}\n".encode()
+        for project in (native, legacy):
+            files["neo/starter/cabal.project"] = project
+            candidate._verify_starter_pin(files, starter)
+        for project in (b"", native + b"source-repository-package\n", legacy.replace(revision.encode(), b"0" * 40)):
+            files["neo/starter/cabal.project"] = project
+            with self.assertRaisesRegex(ValueError, "pins disagree"):
+                candidate._verify_starter_pin(files, starter)
+        files["neo/starter/cabal.project"] = native
+        with self.assertRaisesRegex(ValueError, "pins disagree"):
+            candidate._verify_starter_pin(files, dict(starter, framework_nar_hash="invalid"))
+
+
 class CandidateContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -204,7 +227,7 @@ class CandidateContract(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "source-bound candidates"):
             candidate.parse_verification_selection(raw, forged, previous)
 
-    def test_build_cache_policy_retains_historical_candidate_signatures(self):
+    def test_current_closure_uses_only_active_caches_and_preserves_registry_identity(self):
         registry = candidate.contract_registry_projection()["registry"]
         keys = {item["key"] for item in registry["trusted_cache_keys"]}
         self.assertIn("hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=", keys)
@@ -215,20 +238,23 @@ class CandidateContract(unittest.TestCase):
             [cache["cache"] for cache in caches],
             ["https://neohaskell.cachix.org", "https://cache.nixos.org"],
         )
+        closure = json.loads((self.fixture_dir() / "closures.json").read_bytes())
+        locations = {row["cache"] for path in closure["paths"] for row in path["locations"]}
+        self.assertEqual(locations, {cache["cache"] for cache in caches})
         for unreviewed in (
             flake.replace(b"https://cache.nixos.org", b"https://cache.iog.io"),
             flake.replace(b"cache.nixos.org-1:", b"unreviewed-key:"),
         ):
             with self.assertRaisesRegex(ValueError, "trusted caches and keys differ"):
                 candidate.active_build_caches(unreviewed, registry)
-        legacy_flake = flake.replace(
+        fixture_with_extra_key = flake.replace(
             b'"https://cache.nixos.org"', b'"https://cache.iog.io" "https://cache.nixos.org"',
         ).replace(
             b'"cache.nixos.org-1:',
             b'"hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=" "cache.nixos.org-1:',
         )
         self.assertEqual(
-            candidate.active_build_caches(legacy_flake, registry, allow_retired_cache=True),
+            candidate.active_build_caches(fixture_with_extra_key, registry, allow_retired_cache=True),
             registry["trusted_cache_keys"],
         )
         self.assertEqual(

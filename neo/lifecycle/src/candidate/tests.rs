@@ -55,31 +55,8 @@ fn apply(directory: &Path, case: &Value) {
                 prefix.push(b',');
                 prefix.extend_from_slice(&raw[1..]);
                 raw = prefix;
-                let core_path = directory.join("candidate.json");
-                let mut core: Value =
-                    serde_json::from_slice(&fs::read(&core_path).unwrap()).unwrap();
-                core["build_inputs"]["starter"]["lock_sha256"] = hash(&raw).into();
-                core["auxiliary_assets"][name]["sha256"] = hash(&raw).into();
-                core["auxiliary_assets"][name]["size"] = raw.len().into();
-                let receipts_path = directory.join("build-receipts.json");
-                let mut receipts: Value =
-                    serde_json::from_slice(&fs::read(&receipts_path).unwrap()).unwrap();
-                for row in receipts["receipts"].as_array_mut().unwrap() {
-                    row["build_inputs_sha256"] =
-                        hash(&encode(&core["build_inputs"]).unwrap()).into();
-                    let role = row["role"].as_str().unwrap();
-                    let platform = row["platform"].as_str().unwrap();
-                    let entry = match role {
-                        "native-neo" => &mut core["native_neo"][platform],
-                        "native-installer" => &mut core["native_installers"][platform],
-                        _ => &mut core["packages"][platform][role.strip_prefix("nix-").unwrap()],
-                    };
-                    entry["build_receipt_sha256"] = hash(&encode(row).unwrap()).into();
-                }
-                fs::write(receipts_path, encode(&receipts).unwrap()).unwrap();
-                fs::write(core_path, encode(&core).unwrap()).unwrap();
-                changed_tables.insert("build-receipts.json");
             }
+            "replace-text" => raw = edit["text"].as_str().unwrap().as_bytes().to_vec(),
             "byteflip" => {
                 raw[edit["offset"].as_u64().unwrap() as usize] =
                     edit["byte"].as_u64().unwrap() as u8
@@ -125,7 +102,33 @@ fn apply(directory: &Path, case: &Value) {
                 }
             }
         }
-        fs::write(path, raw).unwrap();
+        fs::write(path, &raw).unwrap();
+        if let Some(key) = edit["starter_identity"].as_str() {
+            let core_path = directory.join("candidate.json");
+            let mut core: Value = serde_json::from_slice(&fs::read(&core_path).unwrap()).unwrap();
+            let identity = hash(&raw);
+            core["build_inputs"]["starter"][key] = json!(identity);
+            core["auxiliary_assets"][name]["sha256"] = identity.into();
+            core["auxiliary_assets"][name]["size"] = raw.len().into();
+            let receipts_path = directory.join("build-receipts.json");
+            let mut receipts: Value =
+                serde_json::from_slice(&fs::read(&receipts_path).unwrap()).unwrap();
+            let inputs_hash = hash(&encode(&core["build_inputs"]).unwrap());
+            for row in receipts["receipts"].as_array_mut().unwrap() {
+                row["build_inputs_sha256"] = json!(inputs_hash);
+                let role = row["role"].as_str().unwrap();
+                let platform = row["platform"].as_str().unwrap();
+                let entry = match role {
+                    "native-neo" => &mut core["native_neo"][platform],
+                    "native-installer" => &mut core["native_installers"][platform],
+                    _ => &mut core["packages"][platform][role.strip_prefix("nix-").unwrap()],
+                };
+                entry["build_receipt_sha256"] = hash(&encode(row).unwrap()).into();
+            }
+            fs::write(receipts_path, encode(&receipts).unwrap()).unwrap();
+            fs::write(core_path, encode(&core).unwrap()).unwrap();
+            changed_tables.insert("build-receipts.json");
+        }
     }
     if !changed_tables.is_empty() {
         let path = directory.join("candidate.json");

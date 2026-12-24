@@ -12,13 +12,11 @@ struct SharedToolchain {
     framework_revision: String,
 }
 
-pub async fn prepare(flake: &str) -> miette::Result<()> {
+pub async fn prepare(flake: &str, local_override: bool) -> miette::Result<()> {
     let Some(installed) = neo_lifecycle::installed_project_toolchain() else {
         return Ok(());
     };
-    if std::env::var_os("NEO_NEOHASKELL_SOURCE").is_some()
-        || std::env::var_os("NEO_SKIP_NETWORK").is_some()
-    {
+    if local_override || std::env::var_os("NEO_SKIP_NETWORK").is_some() {
         return Ok(());
     }
     let config = NeoConfig::load("neo.json")?;

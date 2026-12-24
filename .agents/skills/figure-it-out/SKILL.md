@@ -25,7 +25,7 @@ Present the framing and tradeoffs before committing to a long run. Reversible wo
 
 Decompose into coherent, independently-landable units. A Haskell unit may span types, instances, generated declarations and their consumers when they form one contract change. For planned migrations with temporary breakage, follow the declared phase boundaries and targeted checks in the **outcome-oriented-execution** principle skill. Sequence riskiest-unknown-first. Scaffold and verification come before features (the **foundational-thinking** principle skill).
 
-- Build the verification harness before the work, with the baseline captured from the pre-change state, so the check reads as "old value vs new value".
+- Build the verification harness before the work. Define its expected result or cite a saved baseline. Capture a baseline from the current code before you edit it when the claim needs a comparison.
 - For one-way-door design decisions, run the **architect** skill (it runs **arena**). Skip it for mechanical work whose shape is already concrete. A second arena over a settled design is over-engineering (the **minimal-change** principle skill).
 - Decide what fans out. Parallelize only across independent seams. Give implementation workers isolated worktrees or checkouts with explicit file ownership; read-only workers can use the shared source with independent outputs. A branch name alone does not isolate filesystem writes. Don't over-fan. Follow the delegation instructions in `AGENTS.md`.
 - Write the designed phase list down. That list is what the human reviews.

@@ -3,7 +3,7 @@ use crate::config::NeoConfig;
 use crate::errors::NeoError;
 use fs2::FileExt;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::Path;
 
 pub mod cabal;
@@ -15,6 +15,12 @@ pub mod modules;
 pub mod resolve;
 pub mod source;
 pub mod test_suite;
+
+#[derive(PartialEq, Eq)]
+pub(crate) enum ProjectArtifacts {
+    ExistingHaskellNix,
+    Generated,
+}
 
 pub(crate) struct ProjectLock {
     _file: std::fs::File,
@@ -43,7 +49,7 @@ impl ProjectLock {
         .map_err(|error| miette::miette!("waiting for the project reconciliation lock failed: {error}"))?
     }
 
-    pub(crate) async fn reconcile(&self, project_dir: &Path) -> miette::Result<()> {
+    pub(crate) async fn reconcile(&self, project_dir: &Path) -> miette::Result<ProjectArtifacts> {
         let config = NeoConfig::load(project_dir.join("neo.json"))?;
         run_locked(project_dir, &config, false).await
     }
@@ -74,7 +80,8 @@ fn write_generated_manifest(path: &Path, content: &[u8]) -> std::io::Result<()> 
 
 pub async fn run_project<P: AsRef<Path>>(project_dir: P) -> miette::Result<()> {
     let project_dir = project_dir.as_ref();
-    ProjectLock::acquire(project_dir).await?.reconcile(project_dir).await
+    let lock = ProjectLock::acquire(project_dir).await?;
+    require_generated(lock.reconcile(project_dir).await?)
 }
 
 pub async fn retry_guidance<P: AsRef<Path>>(project_dir: P) -> miette::Result<()> {
@@ -82,10 +89,60 @@ pub async fn retry_guidance<P: AsRef<Path>>(project_dir: P) -> miette::Result<()
     let _lock = ProjectLock::acquire(project_dir).await?;
     let config_path = project_dir.join("neo.json");
     let config = NeoConfig::load(&config_path)?;
-    run_locked(project_dir, &config, true).await
+    require_generated(run_locked(project_dir, &config, true).await?)
 }
 
-async fn run_locked(project_dir: &Path, config: &NeoConfig, explicit_retry: bool) -> miette::Result<()> {
+fn require_generated(artifacts: ProjectArtifacts) -> miette::Result<()> {
+    if artifacts == ProjectArtifacts::ExistingHaskellNix {
+        miette::bail!(
+            "This project uses existing Haskell.nix and Cabal manifests. Change neo-version in neo.json to a framework revision that supports the new project shell before regenerating."
+        );
+    }
+    Ok(())
+}
+
+fn locked_haskell_nix(project: &Path, framework_version: &str) -> miette::Result<bool> {
+    let Ok(pin) = source::FullSha::parse(framework_version) else {
+        return Ok(false);
+    };
+    if !project.join("flake.nix").is_file() {
+        return Ok(false);
+    }
+    let path = project.join("flake.lock");
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => {
+            return Err(NeoError::io_at("reading the project flake lock at", path, error).into());
+        }
+    };
+    let lock: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|error| miette::miette!("Could not read {}: {error}", path.display()))?;
+    let Some(root) = lock["root"].as_str() else {
+        return Ok(false);
+    };
+    let inputs = &lock["nodes"][root]["inputs"];
+    let Some(framework) = inputs["neohaskell"].as_str() else {
+        return Ok(false);
+    };
+    Ok(inputs["haskellNix"].is_string()
+        && lock["nodes"][framework]["locked"]["rev"].as_str() == Some(pin.as_str()))
+}
+
+async fn run_locked(
+    project_dir: &Path,
+    config: &NeoConfig,
+    explicit_retry: bool,
+) -> miette::Result<ProjectArtifacts> {
+    if locked_haskell_nix(project_dir, &config.neo_version)? {
+        if std::env::var_os("NEO_NEOHASKELL_SOURCE").is_some_and(|value| !value.is_empty()) {
+            miette::bail!(
+                "This project uses a locked Haskell.nix shell. Unset NEO_NEOHASKELL_SOURCE to use its existing manifests, or change neo-version in neo.json to a framework revision that supports the new project shell."
+            );
+        }
+        return Ok(ProjectArtifacts::ExistingHaskellNix);
+    }
+
     let source = source::FrameworkSource::resolve(&config.neo_version).await?;
     let guidance_plan = guidance::begin(project_dir, &source, explicit_retry)?;
     let mut env = Environment::new();
@@ -121,7 +178,7 @@ async fn run_locked(project_dir: &Path, config: &NeoConfig, explicit_retry: bool
         }
     }
 
-    Ok(())
+    Ok(ProjectArtifacts::Generated)
 }
 
 #[cfg(test)]
@@ -195,7 +252,7 @@ mod tests {
         let flake_content = fs::read_to_string(project_dir.join("flake.nix")).unwrap();
         assert!(flake_content.contains("description = \"A test project\""));
         assert!(flake_content.contains(&config.neo_version));
-        assert!(cabal_project.contains(&config.neo_version));
+        assert!(!cabal_project.contains(&config.neo_version));
         let active = fs::read_to_string(project_dir.join(".neo/agent-guidance/active.md")).unwrap();
         assert!(active.contains("status: unavailable"));
         assert!(active.contains(&config.neo_version));
@@ -272,18 +329,22 @@ mod tests {
         unsafe { std::env::set_var("NEO_SKIP_NETWORK", "1"); }
 
         run_project(project_dir).await.unwrap();
-        let cabal1 = fs::read_to_string(project_dir.join("my-project.cabal")).unwrap();
-        let proj1 = fs::read_to_string(project_dir.join("cabal.project")).unwrap();
-        let flake1 = fs::read_to_string(project_dir.join("flake.nix")).unwrap();
+        let artifacts = ["my-project.cabal", "cabal.project", "flake.nix", "tests/Spec.hs"];
+        for name in artifacts {
+            fs::File::open(project_dir.join(name)).unwrap()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(60)).unwrap();
+        }
+        let observe = |name| {
+            let path = project_dir.join(name);
+            let bytes = fs::read(&path).unwrap();
+            let modified = fs::metadata(path).unwrap().modified().unwrap();
+            (bytes, modified)
+        };
+        let before = artifacts.map(observe);
 
         run_project(project_dir).await.unwrap();
-        let cabal2 = fs::read_to_string(project_dir.join("my-project.cabal")).unwrap();
-        let proj2 = fs::read_to_string(project_dir.join("cabal.project")).unwrap();
-        let flake2 = fs::read_to_string(project_dir.join("flake.nix")).unwrap();
 
-        assert_eq!(cabal1, cabal2, "reconcile is not idempotent for .cabal");
-        assert_eq!(proj1, proj2, "reconcile is not idempotent for cabal.project");
-        assert_eq!(flake1, flake2, "reconcile is not idempotent for flake.nix");
+        assert_eq!(artifacts.map(observe), before);
     }
 
     #[tokio::test]

@@ -63,7 +63,7 @@ neo_path=$(nix build .#neo --no-link --print-out-paths)
 sh infra/cicd/smoke-consumer.sh "$neo_path/bin/neo" "$PWD" "$(git rev-parse HEAD)"
 ```
 
-Record the tested revision and the result of generation, build, tests and HTTP startup. Follow the [CI/CD commands](../../../infra/cicd/README.md) for release and public installer checks. The [CI workflow](../../../.github/workflows/ci.yml) owns IDE bundle freshness. Rebuild the lockfile install in `neo/assets/ide` and compare the temporary build output with its committed `dist` directory.
+Record the tested revision and the result of generation, build, tests and HTTP startup. Follow the [CI/CD commands](../../../infra/cicd/README.md) for release and current candidate installation checks. The [CI workflow](../../../.github/workflows/ci.yml) owns IDE bundle freshness. Rebuild the lockfile install in `neo/assets/ide` and compare the temporary build output with its committed `dist` directory.
 
 ## Source-owned agent guidance
 

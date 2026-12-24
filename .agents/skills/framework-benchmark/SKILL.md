@@ -7,7 +7,7 @@ description: Run matched baseline and treatment measurements for NeoHaskell fram
 
 Read [the benchmark checklist](../benchmark-checklist/SKILL.md) before selecting a workload or reporting a result. Measure the affected command, decider, storage or downstream completion boundary. For derivation or generated API changes, include representative consumer compilation.
 
-Write a protocol using [the runner contract](references/protocol.md). Run `python3 .agents/skills/framework-benchmark/scripts/compare.py <protocol.json>`. The runner alternates baseline and treatment, keeps raw logs and records input hashes. It reports medians and ranges, without deciding whether the difference is meaningful.
+To compare two variants of the current code, write a protocol using [the runner contract](references/protocol.md). Run `python3 .agents/skills/framework-benchmark/scripts/compare.py <protocol.json>`. The runner alternates baseline and treatment, keeps raw logs, and records input hashes. It reports medians and ranges. For a single candidate or a comparison with an earlier revision, sample the current candidate with the workload driver and cite any comparable saved measurements.
 
 Use a workload driver that independently checks the resulting state and emits completed work and error counts. Read that driver before measuring. Use a separate diagnostic run to identify the limiter. Compiled suite duration includes command startup and any build work. It is not request latency or framework throughput.
 

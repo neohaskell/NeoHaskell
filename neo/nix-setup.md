@@ -1,7 +1,8 @@
 # Configure Nix for NeoHaskell
 
 Set up a working multi-user Nix installation before you run the NeoHaskell
-release installer. The NeoHaskell Cachix cache provides the tools. The IOG and official Nix caches provide prebuilt dependencies. If you need Nix itself, follow the
+release installer. Current builds use NeoHaskell Cachix and the official Nix
+cache for prebuilt tools and dependencies. If you need Nix itself, follow the
 [official Nix installation instructions](https://nix.dev/install-nix.html).
 
 On Windows, use a WSL2 distribution with systemd enabled. Follow the Linux
@@ -10,7 +11,7 @@ multi-user Nix instructions inside that distribution.
 
 The release installer includes the prebuilt development toolchain on Apple Silicon, Linux ARM64, and Linux x86-64. Run `neo update` to install it for an existing managed installation. Projects with the same toolchain pin reuse it after Nix garbage collection. A project can still need to download or build its own dependencies.
 
-`neo build`, `neo run`, and `neo test` retain each project's development shell and package plan before running Cabal. The links are `.neo/dev-shell` and `.neo/package-plan`. To release their Nix garbage-collection roots, stop the project's running Neo commands and remove `.neo/nix`. Neo recreates the roots the next time it prepares the project.
+`neo build`, `neo run`, and `neo test` reuse the project's Nix shell through `.neo/dev-shell` and `.neo/env-cache.sh`. Neo refreshes the shell when `flake.nix` or `flake.lock` changes. To release their Nix garbage-collection roots, stop the project's running Neo commands and remove `.neo/nix`. Neo recreates the roots the next time it prepares the project.
 
 ## Run the installer as your ordinary user
 
@@ -24,6 +25,20 @@ Interactive setup can prompt for your sudo password. With `--yes`, the
 installer uses an existing sudo credential or a passwordless rule. If your
 administrator requires a fresh password for every command, use the manual
 setup below.
+
+## Upgrade an older CLI
+
+`neo update` updates the installed `neo` and `neoctl` commands and their toolchain. It leaves project files and framework pins alone.
+
+Clients through 0.20.3 can reject a release because the new starter no longer lists framework Git tags. Once that release is available, rerun the official installer as your usual user. It verifies the current release and replaces the managed commands in place, even if you skipped versions.
+
+```sh
+curl -fsSL https://neohaskell.org/install | sh
+neo --version
+neoctl --version
+```
+
+Check that both versions match the release. Use `neo update` for later upgrades. To restore the saved pair, run `neo update --rollback`.
 
 ## Resume an interrupted update
 
@@ -55,8 +70,8 @@ Keep existing features, caches, and keys, including the default Nix cache. Keep 
 
 ```ini
 extra-experimental-features = nix-command flakes
-extra-substituters = https://neohaskell.cachix.org https://cache.iog.io https://cache.nixos.org
-extra-trusted-public-keys = neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+extra-substituters = https://neohaskell.cachix.org https://cache.nixos.org
+extra-trusted-public-keys = neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
 ```
 
 Use the configuration source that manages your daemon.
@@ -84,12 +99,10 @@ nix.settings = {
 	extra-experimental-features = [ "nix-command" "flakes" ];
 	extra-substituters = [
 		"https://neohaskell.cachix.org"
-		"https://cache.iog.io"
 		"https://cache.nixos.org"
 	];
 	extra-trusted-public-keys = [
 		"neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc="
-		"hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ="
 		"cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
 	];
 };
@@ -111,13 +124,32 @@ checks whether the daemon can obtain the selected packages. If the installer
 reports a cache or signature error, check the cache URLs and public keys in
 the system configuration and confirm that the daemon has loaded the changes.
 
-On Linux and Apple silicon, the generated starter and neoctl use the framework
-revision's locked Nixpkgs, GHC 9.10.3 and compiled framework libraries. In that shell,
-`neo build`, `neo test` and `neo run` select `cabal.project.neo`. This manifest keeps the
-application and test targets, and imports the project's freeze and local
-settings when present. The standalone `cabal.project` also lists the pinned
-framework sources for building outside that shell.
+## Keep an existing project on its original framework
 
-Projects with additional dependencies or a custom `nix/hix.nix` still use
-Haskell.nix to resolve their complete Cabal plan. On framework revisions
-with the Nixpkgs package set, that path also defaults to GHC 9.10.3.
+Projects created by the 0.20.3 release can keep using their locked Haskell.nix shell. With the original `neo-version`, `neo build`, `neo test` and `neo run` use the project's existing Cabal files. They still need the old shell dependencies. Changes to `neo.json` dependencies do not regenerate those files in this mode. While the old pin is selected, Neo stops before overwriting manifests on `neo generate` or `neo guidance retry`. Unset `NEO_NEOHASKELL_SOURCE` to use the locked shell.
+
+To switch to precompiled packages, first save your changes and move any custom dependency selections from `nix/hix.nix` into `neo.json`. Set `neo-version` to a revision with the split framework packages, such as `53849361b53bf819ffe910164b311cc7f9fb4989`. Run `neo generate`, review the generated files, then run `neo build` and `neo test`.
+
+## Use the generated project
+
+The generated shells support x86-64 Linux, ARM64 Linux, and Apple silicon.
+Use a framework revision that provides the split packages and `mkNeoProject`.
+The flake reads the generated package list from `neo.json` settings.
+It no longer loads custom `nix/hix.nix` overrides.
+
+`neo build`, `neo test`, and `neo run` use the
+`ci` shell. It supplies GHC 9.10.3, the framework libraries, and the packages
+selected in `neo.json`. Both shells include `pkg-config`, libpq and zlib.
+Run `nix develop` or `nix develop .#dev` for the language server,
+HLint, Fourmolu, and Hoogle.
+
+Add `"hackage:nh-integration-video": "*"` under `dependencies` in `neo.json`
+and run `neo build` to make the video library and FFmpeg available. Remove
+the dependency and rebuild to drop FFmpeg if no other package needs it.
+
+The generated `cabal.project` uses installed framework libraries. Run
+standalone Cabal commands inside the project shell, for example
+`nix develop .#ci --command cabal build all`. Cabal reads the project's
+freeze and local settings as usual. Use `neo build` and `neo test` for
+Git or file dependencies. Direct Nix app builds and checks cannot read
+those source selections from `cabal.project`.

@@ -18,7 +18,7 @@ class FinalizerTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.inputs = self.root / "inputs"
         self.inputs.mkdir()
-        self.plan = {"build_revision": "a" * 40, "change_source": "b" * 40, "version": "0.19.1", "id": "plan"}
+        self.plan = {"build_revision": "a" * 40, "change_source": "b" * 40, "version": "9.8.7", "id": "plan"}
         (self.inputs / "plan.json").write_text(json.dumps(self.plan))
         (self.inputs / "publish").write_text("true\n")
         self.run = {"id": 71, "status": "completed", "conclusion": "success",

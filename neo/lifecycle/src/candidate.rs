@@ -118,7 +118,16 @@ pub(crate) fn declared_cache(index: usize) -> Result<DeclaredCache> {
     })
 }
 
-pub(crate) fn nix_cache_settings() -> Result<(String, String)> {
+// Recovery uses the signed registry's original indices, including retired entries.
+pub(crate) fn declared_nix_cache_settings() -> Result<(String, String)> {
+    cache_settings(|_| true)
+}
+
+pub(crate) fn active_nix_cache_settings() -> Result<(String, String)> {
+    cache_settings(|url| url != "https://cache.iog.io")
+}
+
+fn cache_settings(include: impl Fn(&str) -> bool) -> Result<(String, String)> {
     let contract = Contract::load()?;
     let entries = array(&contract.registry()["trusted_cache_keys"])?;
     let mut urls = Vec::new();
@@ -136,15 +145,17 @@ pub(crate) fn nix_cache_settings() -> Result<(String, String)> {
                     .any(|byte| byte.is_ascii_whitespace() || byte == b'#'),
             MetadataError::Identity,
         )?;
-        urls.push(url);
-        keys.push(key);
+        if include(url) {
+            urls.push(url);
+            keys.push(key);
+        }
     }
-    ensure(!entries.is_empty(), MetadataError::Identity)?;
+    ensure(!urls.is_empty(), MetadataError::Identity)?;
     Ok((urls.join(" "), keys.join(" ")))
 }
 
-pub(crate) fn nix_cache_urls() -> Result<String> {
-    nix_cache_settings().map(|(urls, _)| urls)
+pub(crate) fn active_nix_cache_urls() -> Result<String> {
+    active_nix_cache_settings().map(|(urls, _)| urls)
 }
 
 impl CacheWitness {
@@ -1239,40 +1250,17 @@ fn starter(contract: &Contract, core: &Value, files: &BTreeMap<&str, &[u8]>) -> 
         )?;
         Ok(bytes)
     };
-    let flake = std::str::from_utf8(lookup("-flake.nix", "flake_sha256")?)
-        .map_err(|_| MetadataError::Starter)?;
-    let project = std::str::from_utf8(lookup("-cabal.project", "cabal_project_sha256")?)
-        .map_err(|_| MetadataError::Starter)?;
+    lookup("-flake.nix", "flake_sha256")?;
+    lookup("-cabal.project", "cabal_project_sha256")?;
     let lock = contract.decode(
         lookup("-flake.lock", "lock_sha256")?,
         "max_metadata_file_bytes",
         true,
         false,
     )?;
-    let revision = string(&input["framework_revision"])?;
-    let captures = |pattern: &str, text: &str| -> Result<Vec<String>> {
-        let pattern = regex::Regex::new(pattern).map_err(|_| MetadataError::Starter)?;
-        Ok(pattern
-            .captures_iter(text)
-            .map(|capture| capture[1].to_owned())
-            .collect())
-    };
-    let revisions = captures(r"\?rev=([0-9a-f]{40})", flake)?;
-    let declarations = captures(
-        r#"(?m)^[\s\x1c-\x1f]*neohaskellCommit[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([0-9a-f]{40})"[\s\x1c-\x1f]*;"#,
-        flake,
-    )?;
-    let tags = captures(
-        r"(?m)^[\s\x1c-\x1f]*tag:[\s\x1c-\x1f]*([0-9a-f]{40})[\s\x1c-\x1f]*$",
-        project,
-    )?;
     let locked = &lock["nodes"]["neohaskell"]["locked"];
     ensure(
-        revisions == [revision]
-            && declarations == [revision]
-            && !tags.is_empty()
-            && tags.iter().all(|tag| tag == revision)
-            && locked["rev"] == revision
+        locked["rev"] == input["framework_revision"]
             && locked["narHash"] == input["framework_nar_hash"],
         MetadataError::Starter,
     )?;

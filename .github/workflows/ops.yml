@@ -90,8 +90,14 @@ jobs:
           install_url: https://releases.nixos.org/nix/nix-2.35.6/install
           install_sha256: 6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e
           set_as_trusted_user: false
-          extra_nix_config: accept-flake-config = true
-      - name: Install the public release and exercise a starter
+          extra_nix_config: |
+            accept-flake-config = true
+            http2 = false
+            extra-substituters = https://neohaskell.cachix.org?priority=30
+            extra-trusted-public-keys = neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
+      - name: Verify the current bootstrap and checksum rejection
+        run: python3 neo/lifecycle/scripts/test_bootstraps.py
+      - name: Install the checked-out CLI pair and exercise a starter
         run: sh infra/cicd/check-install.sh
 
   flake-lock:
@@ -127,19 +133,18 @@ jobs:
           install_url: https://releases.nixos.org/nix/nix-2.35.6/install
           install_sha256: 6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e
           set_as_trusted_user: false
-      - name: Refresh the starter pin and prepare the release fragment
+      - name: Check the framework pin and prepare the release fragment
         if: steps.calendar.outputs.update == 'true'
         id: locks
         shell: bash
         run: |
-          nix flake update haskellNix/nixpkgs-unstable --flake ./neo/starter
           next="$RUNNER_TEMP/next-flake.lock"
           cp flake.lock "$next"
           nix flake update nixpkgs --output-lock-file "$next"
-          if cmp -s flake.lock "$next" && git diff --quiet -- neo/starter/flake.lock; then
+          if cmp -s flake.lock "$next"; then
             exit 0
           fi
-          digest=$(cat "$next" neo/starter/flake.lock | sha256sum | cut -d ' ' -f1)
+          digest=$(sha256sum "$next" | cut -d ' ' -f1)
           cat > ".changes/nixpkgs-$digest.md" <<'NOTE'
           ---
           group: platform
@@ -148,7 +153,7 @@ jobs:
           impact: none
           ---
           ## Summary
-          Refresh the Nixpkgs inputs for the framework and starter to pick up dependency updates.
+          Update the framework's Nixpkgs pin. Generated apps use the pin from their selected framework revision.
           NOTE
           echo 'changed=true' >> "$GITHUB_OUTPUT"
       - name: Update the root lock and open a pull request
@@ -164,7 +169,7 @@ jobs:
           branch: automation/flake-lock
           commit-msg: 'chore(nix): update flake.lock'
           pr-title: 'chore(nix): update flake.lock'
-          pr-body: Refresh the framework and starter Nixpkgs pins. The CI gate checks public cache availability before the update can merge.
+          pr-body: Refresh the framework Nixpkgs pin. The CI gate checks public cache availability before the update can merge.
       - name: Enable auto-merge through the protected queue
         if: steps.update.outputs.pull-request-number != ''
         shell: bash
