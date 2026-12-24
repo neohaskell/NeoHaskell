@@ -118,7 +118,16 @@ pub(crate) fn declared_cache(index: usize) -> Result<DeclaredCache> {
     })
 }
 
-pub(crate) fn nix_cache_settings() -> Result<(String, String)> {
+// Recovery uses the signed registry's original indices, including retired entries.
+pub(crate) fn declared_nix_cache_settings() -> Result<(String, String)> {
+    cache_settings(|_| true)
+}
+
+pub(crate) fn active_nix_cache_settings() -> Result<(String, String)> {
+    cache_settings(|url| url != "https://cache.iog.io")
+}
+
+fn cache_settings(include: impl Fn(&str) -> bool) -> Result<(String, String)> {
     let contract = Contract::load()?;
     let entries = array(&contract.registry()["trusted_cache_keys"])?;
     let mut urls = Vec::new();
@@ -136,15 +145,17 @@ pub(crate) fn nix_cache_settings() -> Result<(String, String)> {
                     .any(|byte| byte.is_ascii_whitespace() || byte == b'#'),
             MetadataError::Identity,
         )?;
-        urls.push(url);
-        keys.push(key);
+        if include(url) {
+            urls.push(url);
+            keys.push(key);
+        }
     }
-    ensure(!entries.is_empty(), MetadataError::Identity)?;
+    ensure(!urls.is_empty(), MetadataError::Identity)?;
     Ok((urls.join(" "), keys.join(" ")))
 }
 
-pub(crate) fn nix_cache_urls() -> Result<String> {
-    nix_cache_settings().map(|(urls, _)| urls)
+pub(crate) fn active_nix_cache_urls() -> Result<String> {
+    active_nix_cache_settings().map(|(urls, _)| urls)
 }
 
 impl CacheWitness {

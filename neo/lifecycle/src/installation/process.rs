@@ -1231,8 +1231,8 @@ impl CandidateRecovery {
         if self.caches.is_empty() || self.caches.len() > 2 {
             return Err(invalid("recovery cache count"));
         }
-        let (urls, keys) =
-            crate::candidate::nix_cache_settings().map_err(|_| invalid("cache identity"))?;
+        let (urls, keys) = crate::candidate::declared_nix_cache_settings()
+            .map_err(|_| invalid("cache identity"))?;
         for cache in &self.caches {
             let url = urls
                 .split_ascii_whitespace()
@@ -1307,8 +1307,8 @@ fn exact_build(offline: bool) -> io::Result<Command> {
     if offline {
         command.arg("--offline");
     } else {
-        let urls =
-            crate::candidate::nix_cache_urls().map_err(|_| invalid("declared substituters"))?;
+        let urls = crate::candidate::active_nix_cache_urls()
+            .map_err(|_| invalid("active substituters"))?;
         command
             .args(["--option", "substitute", "true", "--option", "substituters"])
             .arg(urls);
@@ -1968,7 +1968,7 @@ mod tests {
             action: RecoveryAction::Fetch,
         };
         let mut command = Command::new("/bin/sh");
-        let (urls, keys) = crate::candidate::nix_cache_settings().unwrap();
+        let (urls, keys) = crate::candidate::active_nix_cache_settings().unwrap();
         let cache = urls.split_whitespace().next().unwrap();
         let key = keys.split_whitespace().next().unwrap();
         let (name, _) = key.split_once(':').unwrap();
@@ -1980,6 +1980,24 @@ mod tests {
             command.get_args().collect::<Vec<_>>(),
             [cache, key, signature.as_str()]
         );
+
+        // The second active cache retains its original signed registry index.
+        let official = "https://cache.nixos.org";
+        assert_eq!(
+            urls.split_whitespace().collect::<Vec<_>>(),
+            ["https://neohaskell.cachix.org", official]
+        );
+        let official_key = keys.split_whitespace().nth(1).unwrap();
+        assert!(official_key.starts_with("cache.nixos.org-1:"));
+        assert_eq!(crate::candidate::declared_cache(2).unwrap().url(), official);
+        recovery.caches[0].index = 2;
+        let mut command = Command::new("/bin/sh");
+        recovery
+            .append_caches(Path::new("/"), &mut command)
+            .unwrap();
+        let args = command.get_args().collect::<Vec<_>>();
+        assert_eq!(args[0], official);
+        assert_eq!(args[1], official_key);
 
         recovery.caches[0].index = usize::MAX;
         assert!(

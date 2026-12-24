@@ -353,9 +353,9 @@ def main():
         cache = state / "fixture-cache"
         projection, snapshot = fixture._write_source_snapshot(ROOT, root)
         key, public_key = setup_key(root)
-        # Mirror the full runtime policy for its preflight. All package reads
-        # use the signed fixture cache, including recovery of damaged files.
-        caches = projection["registry"]["trusted_cache_keys"]
+        # Preflight must accept the documented caches without any retired key.
+        caches = fixture.candidate.active_build_caches(
+            (ROOT / "flake.nix").read_bytes(), projection["registry"])
         urls = " ".join(entry["cache"] for entry in caches)
         keys = " ".join(entry["key"] for entry in caches)
         (nix_dir / "nix.conf").write_text(f"experimental-features = nix-command flakes\n"
