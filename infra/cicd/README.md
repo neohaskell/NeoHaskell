@@ -12,17 +12,18 @@ Pull requests run the checks selected in [CI](../../.github/workflows/ci.yml). T
 
 ## Framework test selection
 
-An ordinary PR runs Cabal suites owned by the changed packages and their reverse dependencies in Cabal's local component plan. Git's tracked Cabal manifests route changes without starting Nix. Cabal's resolved local sources determine ownership. The closest package owns its source files and Nix recipe. Both library dependencies and build tools propagate changes to consumers. A change to a nested test package therefore selects that package directly. The plan includes test-only dependencies such as `nh-contracts-test-kit` and `nh-file-upload-test-kit`.
+An ordinary PR builds the framework packages and runs the named checks whose Nix derivations changed between the base and head. The comparison includes transitive inputs, such as a package used only by a conformance suite. Git's tracked Cabal manifests identify package directories before Nix runs. Markdown-only changes skip the framework job.
 
-To inspect the selection locally, use `nix develop .#ci` and run these commands against the base commit and your committed changes.
+Run the scope check against the base commit and your committed changes.
 
 ```sh
-cabal build all --enable-tests --dry-run
 python3 -B infra/cicd/test_affected_suites.py
-python3 infra/cicd/affected_suites.py origin/main --scope-only
+python3 -B infra/cicd/affected_suites.py origin/main --scope-only
 ```
 
-For `affected`, run `python3 infra/cicd/affected_suites.py origin/main --output /dev/stdout` to build and execute the selected suites. The selector reports `full=true` to the workflow if the plan is incomplete, ownership is ambiguous or a changed package reaches no suite. Changes to package manifests also request full verification so moves and deletions cannot disappear from the current plan. A Markdown-only change selects no framework tests. Changes to shared build inputs, workflows, the starter or testbed scenarios select the full gate. Unknown paths or missing owners fall back to full verification. The merge queue and `run-full-ci` keep all suites and composite checks whenever the framework is selected. The generated consumer still has a separate gate.
+For `affected`, run `python3 -B infra/cicd/affected_suites.py origin/main --output /dev/stdout` to build the affected derivations. The workflow runs the core suites that need PostgreSQL or DNS when their test binaries change. Package manifest changes, standalone fixtures, shared inputs, and unreliable derivation comparisons trigger the full framework gate. The merge queue and `run-full-ci` run the full gate whenever the framework is selected.
+
+Run the flake checks with `nix flake check --no-allow-import-from-derivation`. The CI workflow also runs the compiler fixtures, doctests, and PostgreSQL testbed from Nix-built packages. The generated consumer has its own gate.
 
 ## Packaged application tools
 

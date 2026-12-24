@@ -149,9 +149,15 @@ def clean_env():
 def repl(fixture, directory, name, expressions, env):
     source = directory / (name + ".ghci")
     source.write_text(COMMON + expressions + "\n:quit\n")
-    command = ["cabal", "repl", "lib:nh-http",
-               "--project-file=cabal.project.dev", "--offline", "-j1", "-v0",
-               "--repl-options=-package crypton-x509-store"]
+    if compiler_dir := env.get("NH_FIXTURE_GHC"):
+        command = [str(Path(compiler_dir) / "ghci"), "-ignore-dot-ghci", "-v0",
+                   "-XGHC2021", "-XNoImplicitPrelude", "-XBlockArguments",
+                   "-package", "nh-http", "-package", "nh-foundations",
+                   "-package", "crypton-x509-store"]
+    else:
+        command = ["cabal", "repl", "lib:nh-http",
+                   "--project-file=cabal.project.dev", "--offline", "-j1", "-v0",
+                   "--repl-options=-package crypton-x509-store"]
     with source.open() as stream:
         with subprocess.Popen(command, cwd=ROOT, env=env, stdin=stream,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,

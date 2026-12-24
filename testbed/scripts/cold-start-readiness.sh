@@ -8,8 +8,16 @@ readonly ready_budget_ms=120000
 readonly bootstrap_budget_ms=120000
 readonly port=8080
 readonly base_url="${COLD_START_BASE_URL:-http://127.0.0.1:${port}}"
-cabal build exe:nhtestbed >/dev/null
-app_binary="$(cabal list-bin exe:nhtestbed)"
+if [[ ${TESTBED_BIN_DIR+x} ]]; then
+  app_binary="$TESTBED_BIN_DIR/nhtestbed"
+  if [[ -z "$TESTBED_BIN_DIR" || ! -f "$app_binary" || ! -x "$app_binary" ]]; then
+    printf 'TESTBED_BIN_DIR must contain an executable nhtestbed file. Current value is %q.\n' "$TESTBED_BIN_DIR" >&2
+    exit 1
+  fi
+else
+  cabal build exe:nhtestbed >/dev/null
+  app_binary="$(cabal list-bin exe:nhtestbed)"
+fi
 readonly app_binary
 readonly sizes=(1000 10000 100000)
 readonly log_dir="${TMPDIR:-/tmp}/neohaskell-cold-start"

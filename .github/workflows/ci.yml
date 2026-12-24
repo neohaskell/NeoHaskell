@@ -58,14 +58,6 @@ jobs:
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: .github/ci-paths.yml
-      - name: Lint CI workflow changes
-        if: steps.paths.outputs.ci-implementation == 'true'
-        run: |
-          archive="$RUNNER_TEMP/actionlint.tar.gz"
-          curl -fsSL --retry 3 -o "$archive" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
-          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint" -shellcheck= .github/workflows/ci.yml
       - id: select
         env:
           FULL: ${{ github.event_name == 'merge_group' || contains(github.event.pull_request.labels.*.name, 'run-full-ci') }}
@@ -149,6 +141,13 @@ jobs:
           RELEASE_PR_TITLE: ${{ github.event.pull_request.title }}
           RELEASE_PR_BODY: ${{ github.event.pull_request.body }}
         run: sh infra/cicd/release-notes.sh check "$BASE_SHA"
+      - name: Install actionlint for workflow tests
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: sh infra/cicd/tests.sh
 
   dialect:
@@ -208,65 +207,83 @@ jobs:
             http2 = false
             extra-substituters = https://neohaskell.cachix.org?priority=30
             extra-trusted-public-keys = neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
+      - name: Check the locked compiler and Cabal on cache.nixos.org
+        if: contains(fromJSON(needs.changes.outputs.filters), 'nix-lock')
+        run: |
+          cache=https://cache.nixos.org
+          key=cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+          public_only=(--option substituters "$cache" --option trusted-public-keys "$key"
+            --option require-sigs true --option accept-flake-config false
+            --option max-jobs 0 --option builders '' --no-allow-import-from-derivation)
+          nix eval "${public_only[@]}" --no-update-lock-file --raw .#packages.x86_64-linux.neo-toolchain.drvPath >/dev/null
+          packages=.#legacyPackages.x86_64-linux.haskellPackages
+          ghc=$(nix eval "${public_only[@]}" --no-update-lock-file --raw "$packages.ghc.outPath")
+          cabal=$(nix eval "${public_only[@]}" --no-update-lock-file --raw "$packages.cabal-install.outPath")
+          store=$(mktemp -d "$RUNNER_TEMP/public-cache-store.XXXXXX")
+          nix build "${public_only[@]}" --store "local?root=$store" --dry-run --no-link "$ghc" "$cabal"
+          # A dry run can exit zero with missing paths. Verify public signatures across both closures.
+          nix store verify "${public_only[@]}" --store "$cache" --recursive --no-contents --sigs-needed 1 "$ghc" "$cabal"
       - &cachix
         uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18
         with:
           name: neohaskell
           skipPush: true
-      - run: echo "CABAL_DIR=$RUNNER_TEMP/framework-cabal" >> "$GITHUB_ENV"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.CABAL_DIR }}/store
-          key: framework-cabal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock', 'flake.nix', 'nix/*.nix', 'cabal.project*', '**/*.cabal') }}
-      - name: Prepare the CI shell and test databases
-        env:
-          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
-        run: |
-          nix develop .#ci --no-update-lock-file --profile "$RUNNER_TEMP/ci-profile" --command true
-          file_upload_db="nh_file_upload_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
-          cryptoerasure_db="nh_cryptoerasure_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
-          docker exec "$POSTGRES_CONTAINER" createdb -U neohaskell "$file_upload_db"
-          docker exec "$POSTGRES_CONTAINER" createdb -U neohaskell "$cryptoerasure_db"
-          {
-            echo "FILE_UPLOAD_TEST_DB=$file_upload_db"
-            echo "CRYPTOERASURE_TEST_DB=$cryptoerasure_db"
-          } >> "$GITHUB_ENV"
-      - name: Resolve the local component graph
-        run: |
-          nix develop "$RUNNER_TEMP/ci-profile" --command cabal configure --enable-tests --disable-documentation
-          nix develop "$RUNNER_TEMP/ci-profile" --command cabal build all --dry-run
-      - name: Build and test affected components
+      - name: Build and test affected derivations
         id: affected
         if: needs.changes.outputs.full-framework != 'true'
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
           LOG_LEVEL: Warn
         run: |
-          nix develop "$RUNNER_TEMP/ci-profile" --command python3 infra/cicd/affected_suites.py \
-            "$BASE_SHA" --output "$GITHUB_OUTPUT" | tee "$RUNNER_TEMP/cabal-tests.log"
-      - name: Build once and test every Cabal suite
+          python3 -B infra/cicd/affected_suites.py "$BASE_SHA" --output "$GITHUB_OUTPUT" \
+            2>&1 | tee "$RUNNER_TEMP/nix-affected.log"
+      - name: Run the framework flake checks
         if: &full-framework needs.changes.outputs.full-framework == 'true' || steps.affected.outputs.full == 'true'
-        env:
-          LOG_LEVEL: Warn
         run: |
-          nix develop "$RUNNER_TEMP/ci-profile" --command cabal build all
-          nix develop "$RUNNER_TEMP/ci-profile" --command cabal test all --jobs=1 \
-            --test-show-details=direct | tee "$RUNNER_TEMP/cabal-tests.log"
-          grep -Fx 'Integration.Video.ExtractAudio' "$RUNNER_TEMP/cabal-tests.log"
-          nix develop "$RUNNER_TEMP/ci-profile" --command cabal test nhcore-test-service \
-            --test-show-details=direct --test-option=--no-color --test-option=--match \
-            --test-option='Erasable key store' | tee "$RUNNER_TEMP/erasable-service.log"
-          grep -Ex '12 examples, 0 failures' "$RUNNER_TEMP/erasable-service.log"
-      - name: Check suite selection against the tested plan
-        run: nix develop "$RUNNER_TEMP/ci-profile" --command python3 -B infra/cicd/test_affected_suites.py
-      - name: Run doctest examples from the compiled package plan
+          nix flake check --no-update-lock-file --no-allow-import-from-derivation --print-build-logs \
+            2>&1 | tee "$RUNNER_TEMP/nix-checks.log"
+      - name: Build the framework packages and runtime fixtures
         if: *full-framework
         run: |
-          nix develop "$RUNNER_TEMP/ci-profile" --command bash -euo pipefail <<'DOCTEST'
-          doctest=$(nix build --no-link --print-out-paths .#legacyPackages.x86_64-linux.haskellPackages.doctest)
-          plan=dist-newstyle/cache/plan.json
-          compiler=$(jq -er '."compiler-id"' "$plan")
+          system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          package_names=$(nix eval --json --no-update-lock-file ".#legacyPackages.$system.ciFramework.packages" \
+            --apply builtins.attrNames | jq -er '.[]')
+          targets=(.#counter-runtime .#nhcore-live-tests)
+          while IFS= read -r package; do
+            targets+=(".#packages.$system.$package")
+          done <<< "$package_names"
+          nix build --no-link --no-update-lock-file --no-allow-import-from-derivation --print-build-logs "${targets[@]}" \
+            2>&1 | tee "$RUNNER_TEMP/nix-packages.log"
+      - name: Check suite selection
+        run: python3 -B infra/cicd/test_affected_suites.py
+      - name: Run core suites with PostgreSQL and DNS
+        if: needs.changes.outputs.full-framework == 'true' || steps.affected.outputs.full == 'true' || steps.affected.outputs.live == 'true'
+        env:
+          LOG_LEVEL: Warn
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          core_tests=$(nix build --no-link --no-update-lock-file --print-out-paths .#nhcore-live-tests)
+          export CRYPTOERASURE_TEST_DB="nh_cryptoerasure_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          export FILE_UPLOAD_TEST_DB="nh_file_upload_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          docker exec "$POSTGRES_CONTAINER" createdb -U neohaskell "$FILE_UPLOAD_TEST_DB"
+          docker exec "$POSTGRES_CONTAINER" createdb -U neohaskell "$CRYPTOERASURE_TEST_DB"
+          nix develop .#framework-runtime --no-update-lock-file --command bash -euo pipefail -s -- "$core_tests" <<'CORE_TESTS'
+          cd core/tests
+          for suite in "$1"/bin/nhcore-test*; do
+            "$suite" --no-color --fail-on=empty "+RTS" "-N2" "-RTS" \
+              2>&1 | tee "$RUNNER_TEMP/${suite##*/}.log"
+          done
+          "$1/bin/nhcore-test-service" --no-color --fail-on=empty --match 'Erasable key store' \
+            "+RTS" "-N2" "-RTS" 2>&1 | tee "$RUNNER_TEMP/erasable-service.log"
+          grep -Ex '12 examples, 0 failures' "$RUNNER_TEMP/erasable-service.log"
+          CORE_TESTS
+      - name: Run doctest examples from the Nix packages
+        if: *full-framework
+        run: |
+          nix develop .#framework-fixtures --no-update-lock-file --command bash -euo pipefail <<'DOCTEST'
           libdir=$(ghc --print-libdir)
+          base_id=$(ghc-pkg field base id --simple-output)
+          core_id=$(ghc-pkg field nhcore id --simple-output)
           for cabal_file in core/nhcore.cabal integrations/nhintegrations.cabal testbed/nhtestbed.cabal packages/*/*.cabal; do
             package=$(basename "$cabal_file" .cabal)
             package_dir=$(dirname "$cabal_file")
@@ -277,43 +294,39 @@ jobs:
                 *) echo "::error::Missing doctests in $package_dir"; exit 1 ;;
               esac
             fi
-            flags=("-package-db=$libdir/package.conf.d")
-            installed_packages="$CABAL_DIR/store/$compiler/package.db"
-            if [[ -d "$installed_packages" ]]; then flags+=("-package-db=$installed_packages"); fi
-            flags+=("-package-db=dist-newstyle/packagedb/$compiler" -hide-all-packages -w -XGHC2021)
+            flags=("-package-db=$libdir/package.conf.d" -hide-all-packages -w -XGHC2021)
             extensions=$(awk '/^  default-extensions:/ { active=1; next } active && /^    [[:alnum:]]+[[:space:]]*$/ { print $1; next } active { exit }' "$cabal_file")
             for extension in $extensions; do flags+=("-X$extension"); done
-            dependencies=$(jq -er --arg package "$package" '."install-plan"[] | select(."pkg-name" == $package and ."component-name" == "lib" and .style == "local") | .depends[]' "$plan")
+            dependencies=$(ghc-pkg field "$package" depends --simple-output)
             for dependency in $dependencies; do
-              # Respect the application Prelude mixin when loading the testbed in GHCi.
               case "$package:$dependency" in
-                nhtestbed:base-[0-9]*)
+                nhtestbed:"$base_id")
                   modules=$(ghc-pkg field base exposed-modules --simple-output | tr ',' '\n' |
-                    awk '$1 != "Prelude" {print $1}' | paste -sd, -)
+                    awk 'NF && $1 != "Prelude" {print $1}' | paste -sd, -)
                   flags+=(-package-id "$dependency ($modules)")
                   ;;
-                nhtestbed:nhcore-*) flags+=(-package-id "$dependency (Core as Prelude)") ;;
+                nhtestbed:"$core_id") flags+=(-package-id "$dependency (Core as Prelude)") ;;
                 *) flags+=(-package-id "$dependency") ;;
               esac
             done
             source_dirs=$(awk '/^library$/ { library=1; next } library && /^  hs-source-dirs:/ { sub(/^  hs-source-dirs:[[:space:]]*/, ""); print; active=1; next } active && /^    / { print; next } active { exit }' "$cabal_file")
             for directory in $source_dirs; do flags+=("-i$package_dir/$directory"); done
-            "$doctest/bin/doctest" "${flags[@]}" "${examples[@]}" 2>&1 | tee "$RUNNER_TEMP/$package-doctest.log"
+            doctest "${flags[@]}" "${examples[@]}" 2>&1 | tee "$RUNNER_TEMP/$package-doctest.log"
             grep -Eq '^Examples: [1-9][0-9]* +Tried: [1-9][0-9]* +Errors: 0 +Failures: 0$' "$RUNNER_TEMP/$package-doctest.log"
           done
           DOCTEST
       - name: Check compiler diagnostics
         if: *full-framework
         run: |
+          nix develop .#framework-fixtures --no-update-lock-file --command bash -euo pipefail <<'DIAGNOSTICS'
           for fixture in core/tests/test/Service/{OutboundIntegration,InboundIntegration,EventModel,Event}/check_compiler_rejections.py; do
-            nix develop "$RUNNER_TEMP/ci-profile" --command python3 "$fixture"
+            python3 "$fixture"
           done
+          DIAGNOSTICS
       - name: Test the HTTP transport fixtures
         if: *full-framework
         run: |
-          yaml=$(nix build --no-link --print-out-paths .#legacyPackages.x86_64-linux.python3Packages.pyyaml)
-          site=$(nix eval --raw .#legacyPackages.x86_64-linux.python3.sitePackages)
-          nix develop "$RUNNER_TEMP/ci-profile" --command env PYTHONPATH="$yaml/$site" \
+          nix develop .#framework-fixtures --no-update-lock-file --command env -u NH_FIXTURE_GHC \
             python3 -B -m unittest discover -s core/tests/test/Http -p 'test_transport_fixture.py' -v
       - name: Run byte transport fixtures
         if: *full-framework
@@ -321,7 +334,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/transport-evidence"
           for mode in tls proxy body secure-internal-body public-trust public-body; do
             evidence="$RUNNER_TEMP/transport-evidence/$mode"
-            nix develop "$RUNNER_TEMP/ci-profile" --command core/tests/test/Http/transport_fixture.py "$mode" \
+            nix develop .#framework-fixtures --no-update-lock-file --command core/tests/test/Http/transport_fixture.py "$mode" \
               --evidence-dir "$evidence" | tee "$evidence.report"
             test "$(grep -cFx "PASS script:core/tests/test/Http/transport_fixture.py#$mode" "$evidence.report")" -eq 1
             test "$(grep -c '^PASS script:' "$evidence.report")" -eq 1
@@ -330,30 +343,39 @@ jobs:
       - name: Run the maintained testbed and readiness checks
         if: *full-framework
         run: |
-          nix develop "$RUNNER_TEMP/ci-profile" --command bash testbed/scripts/run-tests.sh 2>&1 | tee "$RUNNER_TEMP/hurl.log"
+          testbed=$(nix build --no-link --no-update-lock-file --print-out-paths .#nhtestbed)
+          export TESTBED_BIN_DIR="$testbed/bin"
+          nix develop .#framework-runtime --no-update-lock-file --command bash testbed/scripts/run-tests.sh \
+            2>&1 | tee "$RUNNER_TEMP/hurl.log"
           diff -u \
             <(git ls-files 'testbed/tests/*.hurl' | sed 's@^testbed/tests/@@' | LC_ALL=C sort) \
             <(sed -nE 's@^Success .*/([^/]+/[^/]+\.hurl) \(.*@\1@p' "$RUNNER_TEMP/hurl.log" | LC_ALL=C sort)
-          nix develop "$RUNNER_TEMP/ci-profile" --command bash testbed/scripts/cold-start-readiness.sh
+          nix develop .#framework-runtime --no-update-lock-file --command bash testbed/scripts/cold-start-readiness.sh
       - name: Exercise one model through PostgreSQL Web and in-memory CLI
         if: *full-framework
-        run: nix develop "$RUNNER_TEMP/ci-profile" --command python3 testbed/scripts/verify-event-model-runtime.py
-      - name: Record the tested framework profile
+        run: |
+          counter_runtime=$(nix build --no-link --no-update-lock-file --print-out-paths .#counter-runtime)
+          export COUNTER_RUNTIME_BIN="$counter_runtime/bin/counter-runtime"
+          nix develop .#framework-runtime --no-update-lock-file --command python3 testbed/scripts/verify-event-model-runtime.py
+      - name: Select owned framework outputs
         if: needs.changes.outputs.trusted-queue == 'true'
-        run: nix path-info "$RUNNER_TEMP/ci-profile" > "$RUNNER_TEMP/verified-roots"
+        run: |
+          nix build --no-update-lock-file --no-link --print-out-paths \
+            .#nhcore .#nh-runtime .#nh-event-store-postgres .#nh-query-store-postgres \
+            .#nh-transport-web .#nh-file-upload-web .#nhintegrations .#nh-integration-pdf \
+            .#nh-integration-video > "$RUNNER_TEMP/verified-roots"
       - &stage-cache
         name: Stage tested outputs for the cache publisher
         if: needs.changes.outputs.trusted-queue == 'true'
         run: |
           stage="$RUNNER_TEMP/verified-store"
           mkdir -p "$stage"
-          while IFS= read -r root; do
-            nix-store --query --hash "$root" >> "$stage/hashes"
-            if ! nix-store --store https://neohaskell.cachix.org --query --hash "$root" >/dev/null 2>&1; then
-              nix copy --to "file://$stage/store?compression=zstd" "$root"
-            fi
-          done < "$RUNNER_TEMP/verified-roots"
-          cp "$RUNNER_TEMP/verified-roots" "$stage/roots"
+          python3 infra/cicd/nix_outputs.py x86_64-linux "$RUNNER_TEMP/verified-roots" > "$stage/outputs.json"
+          jq -e '[.outputs[] | select(.cached == false) | .narSize] | add // 0 | . <= 104857600' "$stage/outputs.json"
+          mapfile -t misses < <(jq -r '.outputs[] | select(.cached == false) | .outPath' "$stage/outputs.json")
+          if (( ${#misses[@]} )); then
+            nix-store --export "${misses[@]}" | zstd -T0 -q > "$stage/outputs.zst"
+          fi
       - &upload-cache
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         if: needs.changes.outputs.trusted-queue == 'true'
@@ -371,7 +393,9 @@ jobs:
           name: framework-reports
           path: |
             ${{ runner.temp }}/*-doctest.log
-            ${{ runner.temp }}/cabal-tests.log
+            ${{ runner.temp }}/nix-*.log
+            ${{ runner.temp }}/nhcore-test*.log
+            ${{ runner.temp }}/hurl.log
             ${{ runner.temp }}/erasable-service.log
             ${{ runner.temp }}/transport-evidence/
           if-no-files-found: ignore
@@ -436,10 +460,12 @@ jobs:
           "$RUNNER_TEMP/neo/bin/neo" generate --ci
           cp "$GITHUB_WORKSPACE/neo/starter/flake.lock" flake.lock
           "$RUNNER_TEMP/neo/bin/neo" test --ci
-      - name: Record the tested package and its reusable Rust dependencies
-        if: needs.changes.outputs.trusted-queue == 'true'
+      - name: Verify the packaged pair and select its reusable Rust dependencies
+        if: needs.changes.outputs.trusted-queue == 'true' || needs.changes.outputs.source-evidence == 'true'
         run: |
-          nix path-info "$RUNNER_TEMP/neo" > "$RUNNER_TEMP/verified-roots"
+          nix build .#neo-pair --no-update-lock-file --out-link "$RUNNER_TEMP/neo-pair" --print-out-paths > "$RUNNER_TEMP/verified-roots"
+          test "$(readlink -f "$RUNNER_TEMP/neo-pair/bin/neo")" = "$(readlink -f "$RUNNER_TEMP/neo/bin/neo")"
+          "$RUNNER_TEMP/neo-pair/bin/neoctl" --help
           nix build .#neo.rustDeps --no-update-lock-file --no-link --print-out-paths >> "$RUNNER_TEMP/verified-roots"
       - *stage-cache
       - *upload-cache
@@ -556,6 +582,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: ci-cache
+    env:
+      CACHES: https://cache.nixos.org https://neohaskell.cachix.org
+      CACHE_KEYS: >-
+        cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+        neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
     steps:
       - *nix
       - *cachix
@@ -563,37 +594,89 @@ jobs:
         with:
           pattern: verified-store-*
           path: ${{ runner.temp }}/verified-stores
-      - name: Import tested outputs without executing them
+      - *checkout
+      - name: Import only the verified queue outputs
         run: |
-          isolated="local?root=$(mktemp -d "$RUNNER_TEMP/ci-store.XXXXXX")"
-          echo "ISOLATED_STORE=$isolated" >> "$GITHUB_ENV"
-          for stage in "$RUNNER_TEMP"/verified-stores/verified-store-*; do
-            paste "$stage/roots" "$stage/hashes" | while IFS=$'\t' read -r root expected_hash; do
-              [[ "$root" =~ ^/nix/store/[0123456789abcdfghijklmnpqrsvwxyz]{32}-[A-Za-z0-9._+?=-]+$ ]]
-              if [[ -d "$stage/store" ]] && nix-store --store "file://$stage/store" --query --hash "$root" >/dev/null 2>&1; then
-                nix copy --from "file://$stage/store" --no-check-sigs "$root"
-                test "$(nix-store --query --hash "$root")" = "$expected_hash"
-                printf '%s\n' "$root" >> "$RUNNER_TEMP/cache-misses"
-              fi
-            done
+          nix eval --no-accept-flake-config --no-allow-import-from-derivation --no-update-lock-file --json \
+            .#legacyPackages.x86_64-linux.ciOwned --apply 'builtins.mapAttrs (_: p: [p.drvPath p.outPath])' > "$RUNNER_TEMP/owned.json"
+          tree=$(git rev-parse 'HEAD^{tree}')
+          cd "$RUNNER_TEMP/verified-stores"
+          jq -es --arg sha "$GITHUB_SHA" --arg tree "$tree" --slurpfile owned "$RUNNER_TEMP/owned.json" \
+            --arg framework "${{ needs.changes.outputs.framework }}" --arg package "${{ needs.changes.outputs.package }}" '
+            select(length == ([$framework, $package] | map(select(. == "true")) | length))
+            | select(all(.[]; (.outputs | length) > 0))
+            | select(all(.[].outputs[]; $owned[0][.attr] == [.drvPath, .outPath] and
+                (.cached | type == "boolean") and (.narSize | type == "number" and . > 0)))
+            | first as $first
+            | select(all(.[]; .commit == $sha and .tree == $tree and .system == "x86_64-linux"))
+            | [.[].outputs[]] | group_by(.outPath)
+            | select(length > 0 and all(.[]; (unique | length) == 1))
+            | map(first) as $outputs
+            | $first + {outputs: $outputs}
+          ' verified-store-*/outputs.json > "$RUNNER_TEMP/outputs.json"
+          manifest="$RUNNER_TEMP/outputs.json"
+          jq -e 'all(.outputs[]; (.outPath, .references[]) | test("^/nix/store/[0123456789abcdfghijklmnpqrsvwxyz]{32}-[A-Za-z0-9._+?=-]+$"))' "$manifest"
+          jq -r '.outputs[] | select(.cached == false) | .outPath' "$manifest" | sort > "$RUNNER_TEMP/cache-misses"
+          jq -e '[.outputs[] | select(.cached == false) | .narSize] | add // 0 | . <= 104857600' "$manifest"
+          for stage in verified-store-*; do
+            if [[ -f "$stage/outputs.zst" ]]; then
+              jq -r '[.outputs[] | select(.cached == false)] | ([.[].references[]] - [.[].outPath]) | unique[]' "$stage/outputs.json" |
+                xargs -r nix-store --option require-sigs true --option builders "" --option max-jobs 0 \
+                  --option substituters "$CACHES" --option trusted-public-keys "$CACHE_KEYS" --realise
+              zstd -dc "$stage/outputs.zst" | nix-store --import >> "$RUNNER_TEMP/imported"
+            fi
           done
+          touch "$RUNNER_TEMP/imported"
+          sort -u "$RUNNER_TEMP/imported" | diff -u "$RUNNER_TEMP/cache-misses" -
+          if [[ -s "$RUNNER_TEMP/cache-misses" ]]; then
+            nix path-info --stdin --json --json-format 1 < "$RUNNER_TEMP/cache-misses" |
+              jq -e --slurpfile receipt "$manifest" '
+                . as $actual | all($receipt[0].outputs[] | select(.cached == false);
+                  $actual[.outPath].narHash == .narHash and $actual[.outPath].narSize == .narSize
+                  and $actual[.outPath].references == .references)'
+            nix path-info -r --stdin < "$RUNNER_TEMP/cache-misses" | sort -u |
+              comm -23 - "$RUNNER_TEMP/cache-misses" > "$RUNNER_TEMP/references"
+            if [[ -s "$RUNNER_TEMP/references" ]]; then
+              nix store verify --stdin --no-contents --sigs-needed 1 --option trusted-public-keys "$CACHE_KEYS" < "$RUNNER_TEMP/references"
+            fi
+          fi
       - name: Publish the tested store paths
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CI_CACHE_AUTH_TOKEN }}
         run: |
           if [[ -s "$RUNNER_TEMP/cache-misses" ]]; then
             : "${CACHIX_AUTH_TOKEN:?The ci-cache environment requires a Cachix write token}"
+            device=$(ip route show default | awk 'NR == 1 {print $5}')
+            counter="/sys/class/net/$device/statistics/tx_bytes"
+            before=$(cat "$counter")
             cachix push neohaskell < "$RUNNER_TEMP/cache-misses"
+            echo "Runner network bytes sent during push (includes other traffic): $(($(cat "$counter") - before))" >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Verify the signed outputs in an empty store
         run: |
-          for stage in "$RUNNER_TEMP"/verified-stores/verified-store-*; do
-            paste "$stage/roots" "$stage/hashes" | while IFS=$'\t' read -r root expected_hash; do
-              nix-store --store "$ISOLATED_STORE" --option builders '' --option max-jobs 0 \
-                --option require-sigs true --option narinfo-cache-negative-ttl 0 --realise "$root"
-              test "$(nix-store --store "$ISOLATED_STORE" -q --hash "$root")" = "$expected_hash"
-            done
-          done
+          isolated="local?root=$(mktemp -d "$RUNNER_TEMP/ci-store.XXXXXX")"
+          manifest="$RUNNER_TEMP/outputs.json"
+          jq -r '.outputs[].outPath' "$manifest" > "$RUNNER_TEMP/readback"
+          xargs nix-store --store "$isolated" --option builders "" --option max-jobs 0 \
+            --option substituters "$CACHES" --option trusted-public-keys "$CACHE_KEYS" \
+            --option require-sigs true --option narinfo-cache-negative-ttl 0 --realise < "$RUNNER_TEMP/readback"
+          nix path-info --store "$isolated" --stdin --json --json-format 1 < "$RUNNER_TEMP/readback" |
+            jq -e --slurpfile receipt "$manifest" '. as $actual | all($receipt[0].outputs[];
+              $actual[.outPath].narHash == .narHash and $actual[.outPath].narSize == .narSize)'
+          while read -r path; do
+            key=${path##*/}
+            curl --fail --silent --show-error --retry 3 "https://neohaskell.cachix.org/${key%%-*}.narinfo" |
+              awk -v path="$path" '$1 == "FileSize:" { print path, $2; found=1 } END { exit !found }'
+          done < "$RUNNER_TEMP/cache-misses" > "$RUNNER_TEMP/payloads"
+          awk '{ bytes += $2 } END { print "Compressed NAR payload bytes:", bytes+0 }' "$RUNNER_TEMP/payloads" >> "$GITHUB_STEP_SUMMARY"
+          jq '[.outputs[] | select(.cached == false) | .narSize] | add // 0 | "New owned NAR bytes: \(.)"' -r "$manifest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: signed-outputs
+          path: ${{ runner.temp }}/outputs.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
 
   verify:
     name: Verify selected jobs
@@ -665,6 +748,11 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        if: needs.changes.outputs.publish-cache == 'true'
+        with:
+          name: signed-outputs
+          path: ${{ runner.temp }}/verified-source
       - name: Record the verified commit and tree
         if: needs.changes.outputs.source-evidence == 'true'
         env:

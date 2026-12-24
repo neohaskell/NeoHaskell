@@ -7,7 +7,8 @@ ci-implementation:
   - '.github/workflows/ci.yml'
   - '.hlint/{cabal_extensions,source_rules}.py'
   - 'infra/cicd/lint-dialect.sh'
-  - 'infra/cicd/{affected_suites,test_affected_suites}.py'
+  - 'infra/cicd/{affected_suites,test_affected_suites,nix_outputs,test_nix_outputs}.py'
+  - 'infra/cicd/tests.sh'
 dialect:
   - '*.{hs,lhs,cabal}'
   - '!(.agents|.github)/**/*.{hs,lhs,cabal}'
@@ -19,8 +20,12 @@ dialect:
 framework:
   - 'cabal.project*'
   - 'flake.{nix,lock}'
+  - 'neo/starter/flake.lock'
   - 'nix/{act,haskell-packages,mk-neo-project,shells}.nix'
   - '**/package.nix'
+nix-lock:
+  - 'flake.lock'
+  - 'neo/starter/flake.lock'
 ide:
   - 'neo/assets/ide/**'
 installer:

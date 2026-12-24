@@ -152,14 +152,23 @@ def main():
     parser.add_argument("--project-file", default=PROJECT)
     parser.add_argument("--builddir", default=os.environ.get("TESTBED_CABAL_BUILDDIR", "dist-newstyle"))
     options = parser.parse_args()
-    missing = [command for command in ("cabal", "createdb", "dropdb", "hurl", "lsof")
-               if not shutil.which(command)]
+    commands = ["createdb", "dropdb", "hurl", "lsof"]
+    binary = None
+    if "COUNTER_RUNTIME_BIN" in os.environ:
+        binary_path = os.environ["COUNTER_RUNTIME_BIN"]
+        binary = Path(binary_path).absolute()
+        if not binary.is_file() or not os.access(binary, os.X_OK):
+            parser.error(f"COUNTER_RUNTIME_BIN must point to an executable file. Current value is {binary_path!r}.")
+    else:
+        commands.insert(0, "cabal")
+    missing = [command for command in commands if not shutil.which(command)]
     expect(not missing, f"Missing required tools: {', '.join(missing)}")
     postgres_env = dict(os.environ, PGPASSWORD="neohaskell", PGCONNECT_TIMEOUT="5")
     postgres_env.pop("PGOPTIONS", None)
     with tempfile.TemporaryDirectory(prefix="counter-runtime-") as directory:
         work = Path(directory)
-        binary = build_fixture(options)
+        if binary is None:
+            binary = build_fixture(options)
         subprocess.run([binary], cwd=work, env=dict(os.environ, NEO_COUNTER_RUNTIME="model"),
                        check=True, timeout=15)
         verify_web(binary, work, postgres_env)
