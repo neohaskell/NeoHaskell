@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 from threading import Event, current_thread, main_thread
 import time
+from urllib.parse import quote
 
 import candidate
 import product
@@ -363,6 +364,35 @@ def publish_closure(roots, toolchain, system, caches, cache_environment, openssl
     return rows
 
 
+def rehearsal_closure(roots, toolchain, system, openssl, workspace):
+    pair = roots["pair"]
+    local = pair_closure(pair, toolchain, json.loads(output(*path_info_args("--recursive", pair))), system)
+    if not set(roots.values()) <= local.keys():
+        raise ValueError("The combined package does not include both independently built tools")
+    with tempfile.TemporaryDirectory(dir=workspace, prefix="rehearsal-") as temporary:
+        directory = Path(temporary).resolve(strict=True)
+        secret = directory / "key"
+        secret.touch(mode=0o600)
+        with secret.open("w") as key_file:
+            subprocess.run(["nix", "key", "generate-secret", "--key-name", "rehearsal-1"],
+                           stdout=key_file, check=True)
+        with secret.open("r") as key_file:
+            key = output("nix", "key", "convert-secret-to-public", stdin=key_file)
+        cache = (directory / "cache").as_uri()
+        destination = f"{cache}?compression=zstd&secret-key={quote(str(secret), safe='')}"
+        with timed_stage("rehearsal-cache-copy"):
+            subprocess.run(["nix", "copy", "--to", destination, pair], check=True)
+        caches = [{"cache": cache, "key": key}]
+        with timed_stage("cache-metadata"):
+            rows = closure_rows(local, {}, caches, openssl)
+        with timed_stage("cache-acquisition"):
+            verify_clean_store(pair, local, system, caches, directory)
+        for row in rows:
+            for location in row["locations"]:
+                location["cache"] = candidate.REHEARSAL_CACHE
+        return rows, key
+
+
 def verify_toolchain_link(pair, toolchain, system):
     if (Path(pair) / TOOLCHAIN_LINK).resolve(strict=True) != Path(toolchain):
         raise ValueError(f"The {system} pair exposes a different toolchain than the starter output {toolchain}")
@@ -406,6 +436,8 @@ def verify_pair_members(roots):
 
 
 def verify_platform(plan, target, out, pair, inputs, publish, openssl):
+    if openssl is None:
+        raise ValueError("An OpenSSL executable is required for signed closure verification")
     cache_environment = None
     if publish:
         token = os.environ.pop("CACHIX_AUTH_TOKEN", None)
@@ -452,20 +484,23 @@ def verify_platform(plan, target, out, pair, inputs, publish, openssl):
         observations["nix-" + role] = observe_versions(
             {name: Path(root) / "bin" / name for name in programs}, version, revision, target, verify_nix_toolchain)
     with tempfile.TemporaryDirectory() as temporary:
-        workspace = Path(temporary)
+        workspace = Path(temporary).resolve(strict=True)
         smoke_neoctl(pair / "bin" / "neoctl", workspace)
-        if not publish:
-            return
-        caches = candidate.active_build_caches(
-            candidate._read_worktree_file(product.ROOT, "flake.nix", 2 * 1024 * 1024),
-            candidate._registry()[1],
-        )
-        paths = publish_closure(roots, toolchain, system, caches, cache_environment, openssl, workspace)
+        if publish:
+            caches = candidate.active_build_caches(
+                candidate._read_worktree_file(product.ROOT, "flake.nix", 2 * 1024 * 1024),
+                candidate._registry()[1],
+            )
+            paths = publish_closure(roots, toolchain, system, caches, cache_environment, openssl, workspace)
+        else:
+            paths, rehearsal_key = rehearsal_closure(roots, toolchain, system, openssl, workspace)
     report = {
         "attempt": plan["id"], "revision": revision, "version": version, "target": target,
         "system": system, "roots": roots, "paths": paths, "observations": observations,
         "native": native, "starter_hashes": starter_hashes, "toolchain": toolchain,
     }
+    if not publish:
+        report["rehearsal_key"] = rehearsal_key
     write_metadata(out, f"platform-{target}.json", report)
 
 
@@ -475,7 +510,10 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--pair", type=Path, required=True)
     parser.add_argument("--inputs", type=Path, required=True)
-    parser.add_argument("--openssl", type=Path)
+    signing = parser.add_mutually_exclusive_group(required=True)
+    signing.add_argument("--openssl", type=Path)
+    signing.add_argument("--rehearsal-openssl", type=Path)
     args = parser.parse_args()
     plan = json.loads((args.inputs / "plan.json").read_bytes())
-    verify_platform(plan, args.target, args.out, args.pair, args.inputs, args.openssl is not None, args.openssl)
+    verify_platform(plan, args.target, args.out, args.pair, args.inputs, args.openssl is not None,
+                    args.openssl or args.rehearsal_openssl)

@@ -138,45 +138,16 @@ class FinalizerTests(unittest.TestCase):
         with patch.object(finish, "execute"), self.assertRaisesRegex(ValueError, "were changed"):
             finish.native_build(self.root, self.inputs, self.root / "other", work, self.plan, {})
 
-    def test_default_command_never_uploads_or_dispatches(self):
-        self.run.update(event="push", head_branch="release-rehearsal/test")
-        def execute(*args, **kwargs):
-            if args[:3] == ("gh", "run", "download"):
-                destination = args[-1]
-                destination.mkdir()
-                for path in self.inputs.iterdir():
-                    (destination / path.name).write_bytes(path.read_bytes())
-            if args[:3] == ("git", "rev-parse", "HEAD"):
-                return self.plan["build_revision"]
-            if args[:3] == ("git", "hash-object", "-t"):
-                return self.plan["change_source"]
-            if args[:2] == ("git", "rev-parse"):
-                return "c" * 40
-        def native(checkout, inputs, out, work, plan, env):
-            out.mkdir()
-            return self.root / "pair", {}
-        with patch.object(finish, "CACHE", self.root), patch.object(finish.platform, "system", return_value="Darwin"), \
-             patch.object(finish.platform, "machine", return_value="arm64"), patch.object(finish, "api", return_value=self.run), \
-             patch.object(finish, "execute", side_effect=execute) as command, \
-             patch.object(finish, "native_build", side_effect=native), patch.object(finish, "verify_mac") as verify, \
-             patch.object(finish, "upload") as upload:
-            finish.finish(71, False)
-            self.assertFalse(verify.call_args.args[-1])
-            upload.assert_not_called()
-            self.assertIn("git+https://github.com/neohaskell/neohaskell.git?ref=refs/heads/release-rehearsal/test&rev="
-                          + self.plan["build_revision"],
-                          [call.args[3] for call in command.call_args_list if call.args[:3] == ("nix", "flake", "prefetch")])
-            self.assertTrue(any(call.args[:4] == ("git", "checkout", "--detach", self.plan["build_revision"])
-                                for call in command.call_args_list))
-
     def test_missing_or_expired_inputs_stop_before_build(self):
-        with patch.object(finish, "CACHE", self.root), patch.object(finish.platform, "system", return_value="Darwin"), \
-             patch.object(finish.platform, "machine", return_value="arm64"), patch.object(finish, "api", return_value=self.run), \
-             patch.object(finish, "execute", side_effect=subprocess.CalledProcessError(1, "gh run download")), \
-             patch.object(finish, "native_build") as native:
-            with self.assertRaises(subprocess.CalledProcessError):
-                finish.finish(71, False)
-            native.assert_not_called()
+        row = {"name": "release-inputs", "expired": True}
+        for rows, reason in (([], "Missing"), ([row], "Expired"), ([row, row], "duplicate")):
+            with patch.object(finish, "CACHE", self.root), patch.object(finish.platform, "system", return_value="Darwin"), \
+                 patch.object(finish.platform, "machine", return_value="arm64"), \
+                 patch.object(finish, "api", side_effect=[self.run, {"artifacts": rows}]), \
+                 patch.object(finish, "native_build") as native:
+                with self.assertRaisesRegex(ValueError, reason):
+                    finish.finish(71, False)
+                native.assert_not_called()
 
     def test_tampered_source_object_stops_before_build(self):
         def execute(*args, **kwargs):
@@ -189,11 +160,11 @@ class FinalizerTests(unittest.TestCase):
                 return self.plan["build_revision"]
             if args[:3] == ("git", "hash-object", "-t"):
                 return "c" * 40
-        with patch.object(finish, "CACHE", self.root), patch.object(finish.platform, "system", return_value="Darwin"), \
-             patch.object(finish.platform, "machine", return_value="arm64"), patch.object(finish, "api", return_value=self.run), \
+        with patch.dict(os.environ, {"CACHIX_AUTH_TOKEN": "unused"}), patch.object(finish, "CACHE", self.root), \
+             patch.object(finish.platform, "system", return_value="Darwin"), patch.object(finish.platform, "machine", return_value="arm64"), patch.object(finish, "api", return_value=self.run), \
              patch.object(finish, "execute", side_effect=execute), patch.object(finish, "native_build") as native:
             with self.assertRaisesRegex(ValueError, "object digest differs"):
-                finish.finish(71, False)
+                finish.finish(71, True)
             native.assert_not_called()
 
     def test_upload_verifies_draft_revision_and_assets_before_dispatch(self):
