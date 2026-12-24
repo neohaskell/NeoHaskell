@@ -4,7 +4,7 @@ set -eu
 helpers=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 cd "$helpers/../.."
 set -- .github/workflows/ci.yml .github/workflows/release.yml .github/workflows/ops.yml
-actionlint -shellcheck= "$@"
+actionlint -shellcheck= .github/workflows/*.yml
 if grep -nE 'dist-newstyle|actions/cache|nightly-bench|bench\.py' "$@" ||
    grep -nE '\.agents/' "$2" "$3" ||
    git grep -nE 'cachix[[:space:]]+push' -- 'infra/cicd/*.sh' 'infra/cicd/*.py' ':!infra/cicd/tests.sh'; then

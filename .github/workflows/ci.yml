@@ -148,6 +148,10 @@ jobs:
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Check suite selection
+        run: python3 -B infra/cicd/test_affected_suites.py
+      - name: Verify the transport and gate workflow contracts
+        run: PYTHONPATH=core/tests/test/Http /usr/bin/python3 -B -m unittest test_transport_fixture.WorkflowTests
       - run: sh infra/cicd/tests.sh
 
   dialect:
@@ -254,8 +258,6 @@ jobs:
           done <<< "$package_names"
           nix build --no-link --no-update-lock-file --no-allow-import-from-derivation --print-build-logs "${targets[@]}" \
             2>&1 | tee "$RUNNER_TEMP/nix-packages.log"
-      - name: Check suite selection
-        run: python3 -B infra/cicd/test_affected_suites.py
       - name: Run core suites with PostgreSQL and DNS
         if: needs.changes.outputs.full-framework == 'true' || steps.affected.outputs.full == 'true' || steps.affected.outputs.live == 'true'
         env:

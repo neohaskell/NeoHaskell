@@ -8,6 +8,18 @@ import subprocess
 import sys
 
 
+WORKFLOW_INPUTS = {
+    ".github/ci-paths.yml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/dependabot-auto-merge.yml",
+    ".github/workflows/ops.yml",
+    ".github/workflows/release.yml",
+    "infra/cicd/affected_suites.py",
+    "infra/cicd/test_affected_suites.py",
+    "infra/cicd/tests.sh",
+}
+
+
 def git_paths(*args):
     data = subprocess.check_output(["git", *args])
     return [Path(p.decode("utf-8", "surrogateescape")) for p in data.split(b"\0") if p]
@@ -46,6 +58,8 @@ def classify(paths, files):
                 package_changed = True
             else:
                 reason = reason or f"Unclassified package input or fixture: {path!r}"
+        elif path.as_posix() in WORKFLOW_INPUTS:
+            continue
         elif path.parts[0] not in {"docs", "website", "installer", ".agents", ".hlint", "neo"}:
             reason = reason or f"Shared or unclassified input: {path!r}"
     if reason:
