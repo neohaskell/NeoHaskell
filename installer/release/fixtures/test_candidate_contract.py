@@ -75,6 +75,29 @@ def _write_candidate(directory, core, closure_bytes=None, receipt_table=None):
     return core_bytes
 
 
+class StarterPin(unittest.TestCase):
+    def test_precompiled_and_legacy_starter_sources(self):
+        files = {
+            f"neo/starter/{name}": (ROOT / "neo/starter" / name).read_bytes()
+            for name in ("flake.nix", "flake.lock", "cabal.project")
+        }
+        locked = json.loads(files["neo/starter/flake.lock"])["nodes"]["neohaskell"]["locked"]
+        revision = locked["rev"]
+        starter = {"framework_revision": revision, "framework_nar_hash": locked["narHash"]}
+        native = b"packages:\n  *.cabal\n"
+        legacy = native + f"source-repository-package\n  tag: {revision}\n".encode()
+        for project in (native, legacy):
+            files["neo/starter/cabal.project"] = project
+            candidate._verify_starter_pin(files, starter)
+        for project in (b"", native + b"source-repository-package\n", legacy.replace(revision.encode(), b"0" * 40)):
+            files["neo/starter/cabal.project"] = project
+            with self.assertRaisesRegex(ValueError, "pins disagree"):
+                candidate._verify_starter_pin(files, starter)
+        files["neo/starter/cabal.project"] = native
+        with self.assertRaisesRegex(ValueError, "pins disagree"):
+            candidate._verify_starter_pin(files, dict(starter, framework_nar_hash="invalid"))
+
+
 class CandidateContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

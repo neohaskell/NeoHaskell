@@ -1350,8 +1350,9 @@ def _verify_starter_pin(starter_files: Dict[str, bytes], starter: Dict[str, Any]
     if not isinstance(locked, dict):
         raise ValueError("Starter lock has no pinned NeoHaskell input")
     revision = starter["framework_revision"]
-    if (revisions != [revision] or declarations != [revision] or not tags
-            or any(tag != revision for tag in tags) or locked.get("rev") != revision
+    valid_project = project == "packages:\n  *.cabal\n" or (tags and all(tag == revision for tag in tags))
+    if (revisions != [revision] or declarations != [revision] or not valid_project
+            or locked.get("rev") != revision
             or locked.get("narHash") != starter["framework_nar_hash"]):
         raise ValueError("Starter flake, Cabal, and Nix lock pins disagree")
 

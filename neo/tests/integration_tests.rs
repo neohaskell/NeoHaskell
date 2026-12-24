@@ -53,82 +53,76 @@ fn check_project_nix_roots(git_checkout: bool) {
         &nix,
         r#"#!/bin/sh
 set -eu
+printf '%s\n' "$1" >> .nix-invocations
+test -z "${OFFLINE:-}"
 source="path:/nix/store/source-$REVISION"
 if [ -d .git ]; then source="$source?dir=group%20%26%20app"; fi
 case "$1" in
     --version) echo 'nix (test fixture)';;
-    store) printf '%s\n' '{"url":"fixture"}' ;;
     flake)
         case "$2" in
             prefetch)
                 if [ "${5:-}" = --out-link ]; then ln -s "/nix/store/source-$REVISION" "$6"; fi
                 printf '{"storePath":"/nix/store/source-%s","original":{"dir":"group & app"}}\n' "$REVISION"
                 ;;
-            lock) test -z "${OFFLINE:-}" ;;
+            lock) if [ ! -e flake.lock ]; then printf '{"version":1}\n' > flake.lock; fi ;;
             *) exit 2 ;;
         esac
         ;;
-    eval)
-        if [ "${NEO_NIX_PROJECT_DIR:-}" ]; then
-            printf '/nix/store/source-%s\n' "$REVISION"
-        elif [ "$2" = --impure ]; then
-            printf 'fixture-system\n'
-        else
-            test -z "${OFFLINE:-}"
-            printf '%s/nixpkgs\n' "$PWD"
-        fi
-        ;;
-    path-info)
-        shift
-        for path do test -e "$path"; done
-        ;;
+    eval) printf '/nix/store/source-%s\n' "$REVISION" ;;
     --realise) ln -s "$4" "$3" ;;
-
-    build)
-        test -z "${OFFLINE:-}"
-        test "$2 $3" = "${source}#neo-project-plan --out-link"
-        ln -s "$PWD/plan-$REVISION" "$4"
-        ;;
     print-dev-env)
-        test -z "${OFFLINE:-}"
-        test "$2 $3 $4" = "$source --json --profile"
+        test "$2 $3 $4" = "${source}#ci --json --profile"
         ln -s "$PWD/shell-$REVISION" "$5-1-link"
         ln -s "$(basename "$5")-1-link" "$5"
         if [ "${INTERRUPT_REFRESH:-}" ]; then kill -TERM $$; fi
-        ;;
-    develop)
-        shell="$PWD/shell-$REVISION"
-        if [ "$2" != '--command' ]; then
-            test "$2 $3 $4 $5" = "$shell --override-flake nixpkgs path:$PWD/nixpkgs"
-            test "$(cat .neo/package-plan)" = "plan-$REVISION"
-            test "$(cat .neo/dev-shell)" = "shell-$REVISION"
-        fi
-        for command do :; done
-        case "$command" in cabal\ *) ;; *) exit 2;; esac
-        printf '%s\n' "$command"
-        if [ "${HOLD_COMMAND:-}" ]; then
-            touch .running
-            for attempt in $(seq 1 200); do
-                if [ -e .release ]; then exit 0; fi
-                sleep 0.05
-            done
-            exit 3
-        fi
-        if [ "${FAIL_CABAL:-}" ]; then exit 42; fi
+        cat "$PWD/shell-$REVISION"
         ;;
     *) exit 2;;
 esac
 "#,
     )
     .unwrap();
+    let cabal = project.join("tools/cabal");
+    fs::write(
+        &cabal,
+        r#"#!/bin/sh
+set -eu
+test "$CACHE_TEST_REVISION" = "$REVISION"
+test "${AMBIENT_FIXTURE_SECRET:-}" = 'not-a-real-credential'
+test -z "${NIX_ENFORCE_PURITY:-}${NIX_LOG_FD:-}"
+test "${TZ:-}" = Pacific/Honolulu
+printf 'cabal %s\n' "$*"
+if [ "${HOLD_COMMAND:-}" ]; then
+    touch .running
+    for attempt in $(seq 1 200); do
+        if [ -e .release ]; then exit 0; fi
+        sleep 0.05
+    done
+    exit 3
+fi
+if [ "${FAIL_CABAL:-}" ]; then exit 42; fi
+"#,
+    )
+    .unwrap();
     fs::set_permissions(&nix, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&cabal, fs::Permissions::from_mode(0o755)).unwrap();
     std::os::unix::fs::symlink("nix", project.join("tools/nix-store")).unwrap();
-    fs::create_dir(project.join("nixpkgs")).unwrap();
-    for revision in ["1", "2"] {
-        for kind in ["shell", "plan"] {
-            let name = format!("{kind}-{revision}");
-            fs::write(project.join(&name), &name).unwrap();
-        }
+    for revision in ["1", "2", "3", "4"] {
+        fs::write(
+            project.join(format!("shell-{revision}")),
+            serde_json::json!({"variables": {
+                "SHELL": {"type": "exported", "value": "/bin/bash"},
+                "PATH": {"type": "exported", "value": project.join("tools")},
+                "TMPDIR": {"type": "exported", "value": "/invalid/nix-build-temp"},
+                "NIX_ENFORCE_PURITY": {"type": "exported", "value": "1"},
+                "NIX_LOG_FD": {"type": "exported", "value": "2"},
+                "TZ": {"type": "exported", "value": "UTC"},
+                "shellHook": {"type": "exported", "value": format!(
+                    "printf 'hook\\n' >> .shell-hooks\nexport CACHE_TEST_REVISION={revision}"
+                )}
+            }}).to_string(),
+        ).unwrap();
     }
     let path = std::env::join_paths(
         std::iter::once(project.join("tools"))
@@ -143,6 +137,10 @@ esac
             .env_remove("NEO_NEOHASKELL_SOURCE")
             .env("PATH", &path)
             .env("REVISION", revision)
+            .env("AMBIENT_FIXTURE_SECRET", "not-a-real-credential")
+            .env_remove("NIX_ENFORCE_PURITY")
+            .env_remove("NIX_LOG_FD")
+            .env("TZ", "Pacific/Honolulu")
             .args(["--ci", subcommand]);
         command
     };
@@ -152,14 +150,13 @@ esac
         .assert()
         .failure()
         .stdout(predicate::str::contains("cabal build all"));
-    assert_eq!(
-        fs::read_to_string(project.join(".neo/dev-shell")).unwrap(),
-        "shell-1"
-    );
-    assert_eq!(
-        fs::read_to_string(project.join(".neo/package-plan")).unwrap(),
-        "plan-1"
-    );
+    let env_cache = project.join(".neo/env-cache.sh");
+    let cached_script = fs::read_to_string(&env_cache).unwrap();
+    assert!(cached_script.contains("CACHE_TEST_REVISION"));
+    assert!(!cached_script.contains("not-a-real-credential"));
+    assert!(!cached_script.contains("/invalid/nix-build-temp"));
+    let cached_mtime = fs::metadata(&env_cache).unwrap().modified().unwrap();
+    let first_nix_invocations = fs::read_to_string(project.join(".nix-invocations")).unwrap();
     for (subcommand, action) in [("build", "build"), ("test", "test"), ("run", "run")] {
         command(subcommand, "1")
             .env("OFFLINE", "1")
@@ -168,6 +165,10 @@ esac
             .stdout(predicate::str::contains(format!("cabal {action} all")));
     }
 
+    assert_eq!(fs::read_to_string(project.join(".shell-hooks")).unwrap(), "hook\n");
+    assert_eq!(fs::read_to_string(project.join(".nix-invocations")).unwrap(), first_nix_invocations);
+    assert_eq!(fs::metadata(&env_cache).unwrap().modified().unwrap(), cached_mtime);
+
     let mut running = std::process::Command::new(env!("CARGO_BIN_EXE_neo"));
     running
         .current_dir(project)
@@ -175,6 +176,10 @@ esac
         .env_remove("NEO_NEOHASKELL_SOURCE")
         .env("PATH", &path)
         .env("REVISION", "1")
+        .env("AMBIENT_FIXTURE_SECRET", "not-a-real-credential")
+        .env_remove("NIX_ENFORCE_PURITY")
+        .env_remove("NIX_LOG_FD")
+        .env("TZ", "Pacific/Honolulu")
         .env("HOLD_COMMAND", "1")
         .args(["--ci", "run"])
         .stdout(Stdio::piped());
@@ -186,6 +191,7 @@ esac
     }
 
     let first = fs::read_link(&current).unwrap();
+    fs::write(project.join("flake.lock"), r#"{"version":2}"#).unwrap();
     command("build", "2")
         .env("INTERRUPT_REFRESH", "1")
         .assert()
@@ -200,13 +206,10 @@ esac
     assert_ne!(fs::read_link(&current).unwrap(), first);
     let old = current.with_file_name(first);
     assert_eq!(
-        fs::read_to_string(old.join("dev-shell")).unwrap(),
-        "shell-1"
+        fs::canonicalize(old.join("dev-shell")).unwrap(),
+        project.join("shell-1").canonicalize().unwrap(),
     );
-    assert_eq!(
-        fs::read_to_string(old.join("package-plan")).unwrap(),
-        "plan-1"
-    );
+    assert_eq!(fs::read_to_string(old.join("env-cache.sh")).unwrap(), cached_script);
     fs::write(project.join(".release"), "").unwrap();
     let lease = fs::File::open(old.join("lease")).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -220,6 +223,19 @@ esac
     drop(lease);
     command("build", "2").env("OFFLINE", "1").assert().success();
     assert!(!old.exists());
+
+    let second = fs::read_link(&current).unwrap();
+    let flake = project.join("flake.nix");
+    let original_flake = fs::read_to_string(&flake).unwrap();
+    fs::write(&flake, format!("{original_flake}\n# trigger a shell refresh\n")).unwrap();
+    command("build", "3").assert().success();
+    let third = fs::read_link(&current).unwrap();
+    assert_ne!(third, second);
+
+    fs::write(&env_cache, "truncated cache\n").unwrap();
+    command("build", "4").assert().success();
+    assert_ne!(fs::read_link(&current).unwrap(), third);
+    command("build", "4").env("OFFLINE", "1").assert().success();
     assert!(fs::symlink_metadata(current.join("project-source")).is_err());
     assert_eq!(fs::read_dir(current.parent().unwrap()).unwrap().count(), 2);
 }
@@ -265,6 +281,48 @@ fn generate_regenerates_project_defaults_without_a_build_toolchain() {
 }
 
 #[test]
+fn generate_selects_installed_packages_and_keeps_external_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path();
+    std::fs::create_dir(project.join("src")).unwrap();
+    std::fs::write(
+        project.join("neo.json"),
+        serde_json::json!({
+            "name": "example",
+            "version": "0.1.0",
+            "neo-version": "0123456789012345678901234567890123456789",
+            "dependencies": {
+                "nh-event-store-postgres": "*",
+                "hackage:nh-integration-video": "*",
+                "hackage:extra": "*",
+                "external-library": "git:example.org/repo.git#v1",
+            }
+        }).to_string(),
+    ).unwrap();
+    neo_cmd()
+        .current_dir(project)
+        .env("NEO_SKIP_NETWORK", "1")
+        .env_remove("NEO_NEOHASKELL_SOURCE")
+        .args(["--ci", "generate"])
+        .assert()
+        .success();
+
+    let flake = std::fs::read_to_string(project.join("flake.nix")).unwrap();
+    let app = std::fs::read_to_string(project.join("example.cabal")).unwrap();
+    let sources = std::fs::read_to_string(project.join("cabal.project")).unwrap();
+    assert!(flake.contains("mkNeoProject") && flake.contains("devShells"));
+    assert!(!flake.to_lowercase().contains("haskell.nix"));
+    assert!(!flake.contains("haskellNix"));
+    for package in ["nh-event-store-postgres", "nh-integration-video", "extra"] {
+        assert!(flake.contains(&format!("\"{package}\"")), "{package} missing from shell");
+        assert!(app.contains(package), "{package} missing from Cabal build");
+    }
+    assert_eq!(sources.matches("source-repository-package").count(), 1);
+    assert!(sources.contains("https://example.org/repo.git"));
+    assert!(!sources.contains("neohaskell.git"));
+}
+
+#[test]
 fn generate_preserves_unchanged_manifests() {
     use std::fs::{self, File, FileTimes};
     use std::time::{Duration, UNIX_EPOCH};
@@ -301,7 +359,7 @@ fn generate_preserves_unchanged_manifests() {
     generate();
 
     let original_time = UNIX_EPOCH + Duration::from_secs(1_000_000_000);
-    let manifests = ["generated-project.cabal", "cabal.project", "flake.nix"];
+    let manifests = ["generated-project.cabal", "cabal.project", "flake.nix", "tests/Spec.hs"];
     let original_bytes = manifests.map(|name| {
         let path = project.join(name);
         File::open(&path)
@@ -322,7 +380,10 @@ fn generate_preserves_unchanged_manifests() {
     write_config(updated_pin);
     fs::write(project.join("src/Extra.hs"), "module Extra where\n").unwrap();
     generate();
-    for (name, expected_change) in manifests.into_iter().zip(["Extra", updated_pin, updated_pin]) {
+    for name in ["cabal.project", "tests/Spec.hs"] {
+        assert_eq!(fs::metadata(project.join(name)).unwrap().modified().unwrap(), original_time, "{name}");
+    }
+    for (name, expected_change) in [("generated-project.cabal", "Extra"), ("flake.nix", updated_pin)] {
         let path = project.join(name);
         assert!(fs::read_to_string(&path).unwrap().contains(expected_change), "{name}");
         assert_ne!(fs::metadata(path).unwrap().modified().unwrap(), original_time, "{name}");
@@ -407,7 +468,6 @@ fn test_neo_new_ci() {
     assert!(cabal.contains("main-is: Spec.hs"), "test-suite must use the hspec-discover driver:\n{}", cabal);
     assert!(cabal.contains("hs-source-dirs: tests"), "test-suite must source from tests/:\n{}", cabal);
     assert!(cabal.contains("QuickCheck"), "test-suite must bundle QuickCheck:\n{}", cabal);
-    // cabal.project must enable the suite in the (haskell.nix) plan so it resolves offline.
     let cabal_project = std::fs::read_to_string(project_path.join("cabal.project")).unwrap();
     assert!(
         cabal_project.contains(&format!("package {}", project_name)) && cabal_project.contains("tests: True"),
@@ -589,27 +649,9 @@ fn test_neo_build_ci() {
 
     let project_path = temp.path().join(project_name);
 
-    // Without the IOHK + NeoHaskell binary caches wired into the generated flake,
-    // `neo build` would compile GHC and haskell.nix infrastructure from source —
-    // the "takes hours instead of minutes" failure mode. Verify the template
-    // configured both substituters before we attempt to build.
     let flake = std::fs::read_to_string(project_path.join("flake.nix")).unwrap();
-    assert!(
-        flake.contains("https://cache.iog.io"),
-        "generated flake.nix is missing the `cache.iog.io` substituter — neo build would rebuild GHC from source"
-    );
-    assert!(
-        flake.contains("https://neohaskell.cachix.org"),
-        "generated flake.nix is missing the `neohaskell.cachix.org` substituter — neo build would rebuild project deps from source"
-    );
-    assert!(
-        flake.contains("hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ="),
-        "generated flake.nix is missing the IOHK trusted-public-key — substituter URL alone won't trust the cache"
-    );
-    assert!(
-        flake.contains("neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc="),
-        "generated flake.nix is missing the NeoHaskell trusted-public-key"
-    );
+    assert!(flake.contains("https://neohaskell.cachix.org"));
+    assert!(flake.contains("neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc="));
 
     let mut cmd = neo_cmd();
     cmd.current_dir(&project_path)

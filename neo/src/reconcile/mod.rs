@@ -195,7 +195,7 @@ mod tests {
         let flake_content = fs::read_to_string(project_dir.join("flake.nix")).unwrap();
         assert!(flake_content.contains("description = \"A test project\""));
         assert!(flake_content.contains(&config.neo_version));
-        assert!(cabal_project.contains(&config.neo_version));
+        assert!(!cabal_project.contains(&config.neo_version));
         let active = fs::read_to_string(project_dir.join(".neo/agent-guidance/active.md")).unwrap();
         assert!(active.contains("status: unavailable"));
         assert!(active.contains(&config.neo_version));
@@ -272,18 +272,22 @@ mod tests {
         unsafe { std::env::set_var("NEO_SKIP_NETWORK", "1"); }
 
         run_project(project_dir).await.unwrap();
-        let cabal1 = fs::read_to_string(project_dir.join("my-project.cabal")).unwrap();
-        let proj1 = fs::read_to_string(project_dir.join("cabal.project")).unwrap();
-        let flake1 = fs::read_to_string(project_dir.join("flake.nix")).unwrap();
+        let artifacts = ["my-project.cabal", "cabal.project", "flake.nix", "tests/Spec.hs"];
+        for name in artifacts {
+            fs::File::open(project_dir.join(name)).unwrap()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(60)).unwrap();
+        }
+        let observe = |name| {
+            let path = project_dir.join(name);
+            let bytes = fs::read(&path).unwrap();
+            let modified = fs::metadata(path).unwrap().modified().unwrap();
+            (bytes, modified)
+        };
+        let before = artifacts.map(observe);
 
         run_project(project_dir).await.unwrap();
-        let cabal2 = fs::read_to_string(project_dir.join("my-project.cabal")).unwrap();
-        let proj2 = fs::read_to_string(project_dir.join("cabal.project")).unwrap();
-        let flake2 = fs::read_to_string(project_dir.join("flake.nix")).unwrap();
 
-        assert_eq!(cabal1, cabal2, "reconcile is not idempotent for .cabal");
-        assert_eq!(proj1, proj2, "reconcile is not idempotent for cabal.project");
-        assert_eq!(flake1, flake2, "reconcile is not idempotent for flake.nix");
+        assert_eq!(artifacts.map(observe), before);
     }
 
     #[tokio::test]

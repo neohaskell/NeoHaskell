@@ -461,7 +461,9 @@ jobs:
           export NEO_NEOHASKELL_SOURCE="$GITHUB_WORKSPACE"
           "$RUNNER_TEMP/neo/bin/neo" generate --ci
           cp "$GITHUB_WORKSPACE/neo/starter/flake.lock" flake.lock
+          "$RUNNER_TEMP/neo/bin/neo" build --ci
           "$RUNNER_TEMP/neo/bin/neo" test --ci
+          sh "$GITHUB_WORKSPACE/infra/cicd/smoke-consumer.sh" --verify-plan "$GITHUB_SHA"
       - name: Verify the packaged pair and select its reusable Rust dependencies
         if: needs.changes.outputs.trusted-queue == 'true' || needs.changes.outputs.source-evidence == 'true'
         run: |

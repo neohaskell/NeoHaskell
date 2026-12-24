@@ -43,19 +43,9 @@ common common_cfg
     TypeOperators
 
   build-depends:
-    base,
-    nhcore,
-    nh-foundations,
-    nh-contracts,
-    nh-schema,
-    nh-th,
-    nh-runtime,
-    nh-transport-web,
-    nhintegrations,
-    aeson,
-    bytestring,
-    text,
-    uuid
+{% for package in common_packages %}
+    {{ package }}{% if not loop.last %},{% endif %}
+{% endfor %}
 {% for dep, ver in dependencies %}
     , {{ dep }} {{ ver }}
 {% endfor %}
@@ -79,7 +69,7 @@ executable {{ name }}
   autogen-modules: {{ paths_module }}
   other-modules: {{ paths_module }}
   build-depends:
-    nh-launcher,
+    {{ launcher_package }},
     base,
     {{ name }}
   hs-source-dirs: launcher
@@ -98,10 +88,9 @@ test-suite {{ name }}-test
   build-depends:
     base,
     {{ name }},
-    nh-contracts-test-kit,
-    hspec,
-    QuickCheck,
-    quickcheck-instances
+{% for package in test_packages %}
+    {{ package }}{% if not loop.last %},{% endif %}
+{% endfor %}
 {% if test_modules %}
   other-modules:
 {% for module in test_modules %}

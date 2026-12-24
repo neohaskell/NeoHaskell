@@ -80,9 +80,9 @@ pub async fn run_test(path: &PathBuf, environment: &ProjectEnvironment, output_m
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| NeoError::SubprocessFailed {
-            operation: format!("spawning `nix develop --command hurl --test {}`", path.display()),
+            operation: format!("spawning `hurl --test {}`", path.display()),
             cause: format!("could not spawn child process: {}", e),
-            fix: "Ensure `nix` is installed and `hurl` is available inside `nix develop` (it is in this repo's flake). Re-run from the project root.".to_string(),
+            fix: "Check that Hurl is available in the retained project environment, then retry from the project directory.".to_string(),
         })?;
 
     let output = child.wait_with_output().await

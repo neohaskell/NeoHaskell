@@ -10,7 +10,7 @@ multi-user Nix instructions inside that distribution.
 
 The release installer includes the prebuilt development toolchain on Apple Silicon, Linux ARM64, and Linux x86-64. Run `neo update` to install it for an existing managed installation. Projects with the same toolchain pin reuse it after Nix garbage collection. A project can still need to download or build its own dependencies.
 
-`neo build`, `neo run`, and `neo test` retain each project's development shell and package plan before running Cabal. The links are `.neo/dev-shell` and `.neo/package-plan`. To release their Nix garbage-collection roots, stop the project's running Neo commands and remove `.neo/nix`. Neo recreates the roots the next time it prepares the project.
+`neo build`, `neo run`, and `neo test` reuse the project's Nix shell through `.neo/dev-shell` and `.neo/env-cache.sh`. Neo refreshes the shell when `flake.nix` or `flake.lock` changes. To release their Nix garbage-collection roots, stop the project's running Neo commands and remove `.neo/nix`. Neo recreates the roots the next time it prepares the project.
 
 ## Run the installer as your ordinary user
 
@@ -111,13 +111,24 @@ checks whether the daemon can obtain the selected packages. If the installer
 reports a cache or signature error, check the cache URLs and public keys in
 the system configuration and confirm that the daemon has loaded the changes.
 
-On Linux and Apple silicon, the generated starter and neoctl use the framework
-revision's locked Nixpkgs, GHC 9.10.3 and compiled framework libraries. In that shell,
-`neo build`, `neo test` and `neo run` select `cabal.project.neo`. This manifest keeps the
-application and test targets, and imports the project's freeze and local
-settings when present. The standalone `cabal.project` also lists the pinned
-framework sources for building outside that shell.
+## Use the generated project
 
-Projects with additional dependencies or a custom `nix/hix.nix` still use
-Haskell.nix to resolve their complete Cabal plan. On framework revisions
-with the Nixpkgs package set, that path also defaults to GHC 9.10.3.
+The generated shells support x86-64 Linux, ARM64 Linux, and Apple silicon.
+Use a framework revision that provides the split packages and `mkNeoProject`.
+The flake reads the generated package list from `neo.json` settings.
+It no longer loads custom `nix/hix.nix` overrides.
+
+`neo build`, `neo test`, and `neo run` use the
+`ci` shell. It supplies GHC 9.10.3, the framework libraries, and the packages
+selected in `neo.json`. Run `nix develop .#dev` for the language server,
+HLint, Fourmolu, and Hoogle.
+
+Add `"hackage:nh-integration-video": "*"` under `dependencies` in `neo.json`
+and run `neo build` to make the video library and FFmpeg available. Remove
+the dependency and rebuild to drop FFmpeg if no other package needs it.
+
+The generated `cabal.project` uses installed framework libraries. Run
+standalone Cabal commands inside the project shell, for example
+`nix develop .#ci --command cabal build all`. Cabal reads the project's
+freeze and local settings as usual. Git and file dependencies still build
+from their selected sources.

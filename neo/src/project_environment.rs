@@ -5,10 +5,13 @@ use fs2::FileExt;
 use miette::IntoDiagnostic;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::symlink;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
@@ -16,8 +19,19 @@ use tokio::process::Command;
 
 const GENERATION_PREFIX: &str = "generation-";
 const SHELL: &str = "dev-shell";
-const PLAN: &str = "package-plan";
-const NIXPKGS: &str = "nixpkgs";
+const ENVIRONMENT: &str = "env-cache.sh";
+const LOCAL_FRAMEWORK_SOURCE: &str = "framework-source";
+const EXPORTED_ENVIRONMENT: &str = r#"
+    eval "$1" >&2 || exit
+    unset HOME PWD OLDPWD SHLVL TERM TEMP TEMPDIR TMP TMPDIR NIX_BUILD_TOP
+    set -o posix
+    export -p
+"#;
+const ENTER_ENVIRONMENT: &str = r#"
+    source "$1" || exit
+    shift
+    exec "$@"
+"#;
 const DIRECTORY_SNAPSHOT: &str = r#"
     let root = builtins.getEnv "NEO_NIX_PROJECT_DIR";
     in builtins.path {
@@ -29,7 +43,7 @@ const DIRECTORY_SNAPSHOT: &str = r#"
                 !builtins.elem name [ ".env" ".DS_Store" ]
                 && builtins.match "result(-.*)?|.*[.]swp|.*~" name == null
                 && (type != "directory" || !builtins.elem name [
-                    ".neo" ".direnv" ".idea" "dist" "dist-newstyle" "uploads"
+                    ".git" ".neo" ".direnv" ".idea" "dist" "dist-newstyle" "uploads"
                 ])
             );
     }
@@ -48,23 +62,43 @@ struct FlakeReference {
 }
 
 #[derive(Deserialize)]
-struct StoreInfo {
-    url: String,
+struct ShellEnvironment {
+    variables: BTreeMap<String, ShellVariable>,
+}
+
+#[derive(Deserialize)]
+struct ShellVariable {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    value: serde_json::Value,
 }
 
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
 struct EnvironmentInputs {
     project: PathBuf,
-    source: String,
-    system: String,
-    store: String,
+    flake: [u8; 32],
+    configuration: [u8; 32],
+    local_source: Option<String>,
+    nix_context: [u8; 32],
+}
+
+#[derive(Deserialize, Serialize)]
+struct CachedEnvironment {
+    inputs: EnvironmentInputs,
+    bash: PathBuf,
+    script_digest: [u8; 32],
+}
+
+struct LocalFrameworkSnapshot {
+    flake: String,
+    stage: tempfile::TempDir,
 }
 
 pub(crate) struct ProjectEnvironment {
     current: PathBuf,
     generation: PathBuf,
-    shell: PathBuf,
-    nixpkgs: PathBuf,
+    bash: PathBuf,
     lease: Option<File>,
 }
 
@@ -77,7 +111,9 @@ impl ProjectEnvironment {
             NeoError::io_at("opening the project state directory", &state, error)
         })?;
         let lock = ProjectLock::acquire(&project).await?;
+        let observed_flake = flake_digest(&project)?;
         lock.reconcile(&project).await?;
+        let generated_flake = flake_digest(&project)?;
 
         let roots = state.join("nix");
         let current = roots.join("current");
@@ -86,94 +122,82 @@ impl ProjectEnvironment {
         })?;
         retire_generations(&roots, &current);
 
-        let git_checkout = gix::discover(&project).is_ok();
-        let source = snapshot(&project, git_checkout, None).await?;
+        let local_source = local_framework_snapshot(&roots).await?;
         let mut inputs = EnvironmentInputs {
+            flake: generated_flake,
+            configuration: Sha256::digest(read_file(&project.join("neo.json"))?).into(),
+            nix_context: nix_context(),
+            local_source: local_source.as_ref().map(|snapshot| snapshot.flake.clone()),
             project,
-            source,
-            system: nix_output(
-                "determining the Nix system",
-                &[
-                    "eval",
-                    "--impure",
-                    "--raw",
-                    "--expr",
-                    "builtins.currentSystem",
-                ],
-            )
-            .await?,
-            store: serde_json::from_str::<StoreInfo>(
-                &nix_output("identifying the Nix store", &["store", "info", "--json"]).await?,
-            )
-            .into_diagnostic()?
-            .url,
         };
-        if let Some(active) = current_generation(&current) {
-            if let Some(environment) = Self::reuse(&current, &active, &inputs).await? {
-                link_environment(&state)?;
-                return Ok(environment);
+        if observed_flake == generated_flake {
+            if let Some(active) = current_generation(&current) {
+                if let Some(environment) = Self::reuse(&current, &active, &inputs)? {
+                    link_environment(&state)?;
+                    return Ok(environment);
+                }
             }
         }
 
         if output_mode.is_ci() {
             println!("[info] Preparing the project Nix environment...");
         }
-        let mut lock_flake = Command::new("nix");
-        lock_flake.args(["flake", "lock"]);
-        if git_checkout {
-            lock_flake.arg(".");
-        } else {
-            lock_flake
-                .args([&inputs.source, "--output-lock-file"])
-                .arg(inputs.project.join("flake.lock"));
+        crate::prereqs::require_nix().await?;
+        let git_checkout = gix::discover(&inputs.project).is_ok();
+        if inputs.local_source.is_none() {
+            let mut lock_flake = Command::new("nix");
+            lock_flake.args(["flake", "lock"]);
+            if git_checkout {
+                lock_flake.arg(".");
+            } else {
+                let source = snapshot(&inputs.project, false, None).await?;
+                lock_flake
+                    .args([&source, "--output-lock-file"])
+                    .arg(inputs.project.join("flake.lock"));
+            }
+            run_nix("locking the project flake", &mut lock_flake).await?;
         }
-        run_nix("locking the project flake", &mut lock_flake).await?;
+        inputs.flake = flake_digest(&inputs.project)?;
 
         // Nix's indirect roots record these absolute paths. Publish an alias to the
         // directory without moving the links that Nix registered inside it.
-        let staged = tempfile::Builder::new()
-            .prefix(GENERATION_PREFIX)
-            .tempdir_in(&roots)
-            .map_err(|error| {
-                NeoError::io_at("staging the project environment in", &roots, error)
-            })?;
+        let staged = match local_source {
+            Some(snapshot) => snapshot.stage,
+            None => stage_generation(&roots)?,
+        };
         let stage = staged.path();
         let source_root = stage.join("project-source");
-        inputs.source = snapshot(&inputs.project, git_checkout, Some(&source_root)).await?;
-        let flake = &inputs.source;
-        crate::project_toolchain::prepare(flake).await?;
-        let plan = format!("{flake}#neo-project-plan");
-        let nixpkgs_attr = format!("{flake}#.neoShellNixpkgs.{}", inputs.system);
-        run_nix(
-            "retaining the project package plan",
-            Command::new("nix")
-                .args(["build", &plan, "--out-link"])
-                .arg(stage.join(PLAN)),
-        )
-        .await?;
-        run_nix(
-            "retaining the project development shell",
-            Command::new("nix")
-                .args(["print-dev-env", flake, "--json", "--profile"])
-                .arg(stage.join(SHELL)),
-        )
-        .await?;
-        let nixpkgs = nix_output(
-            "selecting Nixpkgs for the retained shell",
-            &["eval", "--raw", &nixpkgs_attr],
-        )
-        .await?;
-        retain_store_path(
-            "retaining Nixpkgs for the development shell",
-            &stage.join(NIXPKGS),
-            &nixpkgs,
-        )
-        .await?;
-        fs::remove_file(&source_root).map_err(|error| {
-            NeoError::io_at("releasing the staging flake source at", source_root, error)
-        })?;
+        let flake = snapshot(&inputs.project, git_checkout, Some(&source_root)).await?;
+        crate::project_toolchain::prepare(&flake, inputs.local_source.is_some()).await?;
+        let mut nix = Command::new("nix");
+        nix.args([
+            "print-dev-env",
+            &format!("{flake}#ci"),
+            "--json",
+            "--profile",
+        ])
+        .arg(stage.join(SHELL));
+        if let Some(source) = &inputs.local_source {
+            nix.args([
+                "--override-input",
+                "neohaskell",
+                source,
+                "--no-write-lock-file",
+            ]);
+        }
+        let json = capture_nix("retaining the project development shell", &mut nix).await?;
+        release_source_root(&source_root)?;
+        if inputs.local_source.is_some() {
+            release_source_root(&stage.join(LOCAL_FRAMEWORK_SOURCE))?;
+        }
+        let (bash, script_digest) = cache_shell(stage, &json).await?;
+        let cache = CachedEnvironment {
+            inputs,
+            bash,
+            script_digest,
+        };
         let inputs_file = stage.join("inputs.json");
-        let json = serde_json::to_vec(&inputs).into_diagnostic()?;
+        let json = serde_json::to_vec(&cache).into_diagnostic()?;
         fs::write(&inputs_file, json).map_err(|error| {
             NeoError::io_at(
                 "recording the project environment inputs at",
@@ -183,7 +207,7 @@ impl ProjectEnvironment {
         })?;
         link_environment(&state)?;
 
-        let selected = Self::lease(&current, stage)?;
+        let selected = Self::lease(&current, stage, cache.bash)?;
         let pointer = stage.join("publish");
         symlink(stage.file_name().unwrap(), &pointer)
             .and_then(|()| fs::rename(&pointer, &current))
@@ -195,43 +219,26 @@ impl ProjectEnvironment {
         Ok(selected)
     }
 
-    async fn reuse(
+    fn reuse(
         current: &Path,
         active: &Path,
         inputs: &EnvironmentInputs,
     ) -> miette::Result<Option<Self>> {
-        let cached = fs::read(active.join("inputs.json"))
+        let cached = read_file(&active.join("inputs.json"))
             .ok()
-            .and_then(|bytes| serde_json::from_slice::<EnvironmentInputs>(&bytes).ok());
-        if cached.as_ref() != Some(inputs) {
-            return Ok(None);
-        }
-        let (Ok(shell), Ok(plan), Ok(nixpkgs)) = (
-            shell_path(active),
-            fs::read_link(active.join(PLAN)),
-            fs::read_link(active.join(NIXPKGS)),
-        ) else {
+            .and_then(|bytes| serde_json::from_slice::<CachedEnvironment>(&bytes).ok());
+        let Some(cache) = cached.filter(|cache| {
+            cache.inputs == *inputs
+                && cache.bash.is_file()
+                && active.join(SHELL).is_file()
+                && script_matches(&active.join(ENVIRONMENT), cache.script_digest)
+        }) else {
             return Ok(None);
         };
-        let status = Command::new("nix")
-            .arg("path-info")
-            .args([&shell, &plan, &nixpkgs])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .status()
-            .await
-            .map_err(|error| {
-                NeoError::io_at("checking the retained Nix roots at", active, error)
-            })?;
-        if status.success() {
-            return Self::lease(current, active).map(Some);
-        }
-        Ok(None)
+        Self::lease(current, active, cache.bash).map(Some)
     }
 
-    fn lease(current: &Path, generation: &Path) -> miette::Result<Self> {
+    fn lease(current: &Path, generation: &Path, bash: PathBuf) -> miette::Result<Self> {
         let lease = generation_lock(generation)
             .and_then(|file| {
                 FileExt::lock_shared(&file)?;
@@ -240,36 +247,26 @@ impl ProjectEnvironment {
             .map_err(|error| {
                 NeoError::io_at("leasing the retained environment at", generation, error)
             })?;
-        let shell = shell_path(generation)
-            .map_err(|error| NeoError::io_at("reading the retained shell at", generation, error))?;
-        let nixpkgs = fs::read_link(generation.join(NIXPKGS)).map_err(|error| {
-            NeoError::io_at("reading the retained Nixpkgs at", generation, error)
-        })?;
         Ok(Self {
             current: current.to_owned(),
             generation: generation.to_owned(),
-            shell,
-            nixpkgs,
+            bash,
             lease: Some(lease),
         })
     }
 
-    pub(crate) fn cabal_command(&self, invocation: &str) -> miette::Result<Command> {
+    pub(crate) fn cabal_command(&self, arguments: &[&str]) -> miette::Result<Command> {
         let mut command = self.command()?;
-        // A framework shell supplies the project that uses its installed packages.
-        let script = format!(r#"{invocation} ${{NEO_CABAL_PROJECT:+--project-file="$NEO_CABAL_PROJECT"}}"#);
-        command.env_remove("NEO_CABAL_PROJECT").args(["bash", "-c", &script]);
+        command.arg("cabal").args(arguments);
         Ok(command)
     }
 
     pub(crate) fn command(&self) -> miette::Result<Command> {
-        let mut command = Command::new("nix");
+        let mut command = Command::new(&self.bash);
         command
-            .arg("develop")
-            .arg(&self.shell)
-            .args(["--override-flake", "nixpkgs"])
-            .arg(format!("path:{}", self.nixpkgs.display()))
-            .arg("--command");
+            .env_remove("BASH_ENV")
+            .args(["--noprofile", "--norc", "-c", ENTER_ENVIRONMENT, "neo"])
+            .arg(self.generation.join(ENVIRONMENT));
 
         // The child must keep the flock even if Neo exits before it does.
         let lease = self.lease.as_ref().unwrap().try_clone().map_err(|error| {
@@ -300,13 +297,8 @@ impl Drop for ProjectEnvironment {
     }
 }
 
-fn shell_path(generation: &Path) -> io::Result<PathBuf> {
-    let profile = fs::read_link(generation.join(SHELL))?;
-    fs::read_link(generation.join(profile))
-}
-
 fn link_environment(state: &Path) -> miette::Result<()> {
-    for name in [SHELL, PLAN] {
+    for name in [SHELL, ENVIRONMENT] {
         let alias = state.join(name);
         let target = Path::new("nix/current").join(name);
         if fs::read_link(&alias).as_ref().ok() != Some(&target) {
@@ -342,6 +334,13 @@ fn create_directory(path: &Path) -> io::Result<()> {
         }
         result => result,
     }
+}
+
+fn stage_generation(roots: &Path) -> miette::Result<tempfile::TempDir> {
+    tempfile::Builder::new()
+        .prefix(GENERATION_PREFIX)
+        .tempdir_in(roots)
+        .map_err(|error| NeoError::io_at("staging the project environment in", roots, error).into())
 }
 
 fn retire_generations(roots: &Path, current: &Path) {
@@ -420,8 +419,148 @@ async fn snapshot(
     Ok(source)
 }
 
-async fn nix_output(operation: &str, args: &[&str]) -> miette::Result<String> {
-    capture_nix(operation, Command::new("nix").args(args)).await
+fn read_file(path: &Path) -> miette::Result<Vec<u8>> {
+    fs::read(path).map_err(|error| NeoError::io_at("reading", path, error).into())
+}
+
+fn flake_digest(project: &Path) -> miette::Result<[u8; 32]> {
+    let mut digest = Sha256::new();
+    for name in ["flake.nix", "flake.lock"] {
+        let path = project.join(name);
+        match fs::read(&path) {
+            Ok(bytes) => {
+                digest.update([1]);
+                digest_field(&mut digest, &bytes);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => digest.update([0]),
+            Err(error) => return Err(NeoError::io_at("reading", path, error).into()),
+        }
+    }
+    Ok(digest.finalize().into())
+}
+
+fn digest_field(digest: &mut Sha256, bytes: &[u8]) {
+    digest.update((bytes.len() as u64).to_le_bytes());
+    digest.update(bytes);
+}
+
+fn nix_context() -> [u8; 32] {
+    let mut digest = Sha256::new();
+    digest.update(b"neo-ci-shell-v2");
+    for value in [std::env::consts::ARCH, std::env::consts::OS] {
+        digest_field(&mut digest, value.as_bytes());
+    }
+    for variable in ["NIX_CONFIG", "NIX_REMOTE", "NIX_PATH"] {
+        let value = std::env::var_os(variable).unwrap_or_default();
+        digest_field(&mut digest, value.as_os_str().as_bytes());
+    }
+    digest.finalize().into()
+}
+
+async fn local_framework_snapshot(roots: &Path) -> miette::Result<Option<LocalFrameworkSnapshot>> {
+    let Some(root) = std::env::var_os("NEO_NEOHASKELL_SOURCE").filter(|value| !value.is_empty())
+    else {
+        return Ok(None);
+    };
+    let root = PathBuf::from(root);
+    let root = fs::canonicalize(&root)
+        .map_err(|error| NeoError::io_at("resolving NEO_NEOHASKELL_SOURCE at", &root, error))?;
+    let file_url = reqwest::Url::from_file_path(&root)
+        .map_err(|()| miette::miette!("Invalid NeoHaskell source path: {}", root.display()))?;
+    let url = format!("git+{file_url}");
+    let stage = stage_generation(roots)?;
+    let json = capture_nix(
+        "reading the local NeoHaskell checkout",
+        Command::new("nix")
+            .args(["flake", "prefetch", "--json", &url, "--out-link"])
+            .arg(stage.path().join(LOCAL_FRAMEWORK_SOURCE)),
+    )
+    .await?;
+    let snapshot: FlakeSnapshot = serde_json::from_str(&json).into_diagnostic()?;
+    Ok(Some(LocalFrameworkSnapshot {
+        flake: format!("path:{}", snapshot.store_path),
+        stage,
+    }))
+}
+
+fn release_source_root(link: &Path) -> miette::Result<()> {
+    fs::remove_file(link).map_err(|error| {
+        NeoError::io_at("releasing the staging flake source at", link, error).into()
+    })
+}
+
+fn script_matches(path: &Path, expected: [u8; 32]) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
+        && fs::read(path).is_ok_and(|bytes| Sha256::digest(bytes)[..] == expected)
+}
+
+async fn cache_shell(stage: &Path, json: &str) -> miette::Result<(PathBuf, [u8; 32])> {
+    let environment: ShellEnvironment = serde_json::from_str(json).into_diagnostic()?;
+    let value = |name| {
+        environment
+            .variables
+            .get(name)
+            .and_then(|var| var.value.as_str())
+    };
+    let bash = value("SHELL")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute() && path.is_file())
+        .ok_or_else(|| {
+            miette::miette!("The project development shell did not provide an executable Bash.")
+        })?;
+    let hook = value("shellHook").unwrap_or_default();
+    let exports = environment.variables.iter().filter_map(|(name, variable)| {
+        let ambient = matches!(
+            name.as_str(),
+            "HOME"
+                | "PWD"
+                | "OLDPWD"
+                | "SHLVL"
+                | "TERM"
+                | "TEMP"
+                | "TEMPDIR"
+                | "TMP"
+                | "TMPDIR"
+                | "NIX_BUILD_TOP"
+                | "NIX_ENFORCE_PURITY"
+                | "NIX_LOG_FD"
+                | "TZ"
+                | "BASH_ENV"
+                | "ENV"
+                | "shellHook"
+        );
+        (variable.kind == "exported" && !ambient)
+            .then(|| variable.value.as_str().map(|value| (name, value)))
+            .flatten()
+    });
+    let output = capture_nix(
+        "reading the exported project environment",
+        Command::new(&bash).env_clear().envs(exports).args([
+            "--noprofile",
+            "--norc",
+            "-c",
+            EXPORTED_ENVIRONMENT,
+            "neo",
+            hook,
+        ]),
+    )
+    .await?;
+    let script = format!(
+        r#"neo_previous_path=${{PATH-}}
+neo_previous_data_dirs=${{XDG_DATA_DIRS-}}
+{output}
+export PATH="${{PATH}}${{neo_previous_path:+:$neo_previous_path}}"
+if [ -n "${{XDG_DATA_DIRS-}}" ]; then
+    export XDG_DATA_DIRS="${{XDG_DATA_DIRS}}${{neo_previous_data_dirs:+:$neo_previous_data_dirs}}"
+fi
+unset neo_previous_path neo_previous_data_dirs
+"#
+    );
+    let path = stage.join(ENVIRONMENT);
+    fs::write(&path, &script)
+        .and_then(|()| fs::set_permissions(&path, fs::Permissions::from_mode(0o600)))
+        .map_err(|error| NeoError::io_at("caching the project environment in", path, error))?;
+    Ok((bash, Sha256::digest(script).into()))
 }
 
 async fn retain_store_path(operation: &str, link: &Path, path: &str) -> miette::Result<()> {

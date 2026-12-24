@@ -11,15 +11,15 @@ pub struct GhciSession {
 
 impl GhciSession {
     pub async fn start(environment: &ProjectEnvironment) -> miette::Result<Self> {
-        let mut child = environment.cabal_command("cabal repl")?
+        let mut child = environment.cabal_command(&["repl"])?
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| NeoError::SubprocessFailed {
-                operation: "starting `cabal repl` (via `nix develop --command bash -c 'cabal repl'`)".to_string(),
+                operation: "starting `cabal repl`".to_string(),
                 cause: format!("could not spawn child process: {}", e),
-                fix: "Ensure `nix` is installed and on PATH (`which nix`), and that you are in a flake-enabled project directory.".to_string(),
+                fix: "Check that the retained project environment is readable, then retry from the project directory.".to_string(),
             })?;
 
         let stdin = child.stdin.take().ok_or_else(|| {

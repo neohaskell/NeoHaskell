@@ -1270,8 +1270,8 @@ fn starter(contract: &Contract, core: &Value, files: &BTreeMap<&str, &[u8]>) -> 
     ensure(
         revisions == [revision]
             && declarations == [revision]
-            && !tags.is_empty()
-            && tags.iter().all(|tag| tag == revision)
+            && (project == "packages:\n  *.cabal\n"
+                || (!tags.is_empty() && tags.iter().all(|tag| tag == revision)))
             && locked["rev"] == revision
             && locked["narHash"] == input["framework_nar_hash"],
         MetadataError::Starter,

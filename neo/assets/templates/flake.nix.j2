@@ -1,0 +1,7 @@
+      name = {{ name }};
+      isLibrary = {{ is_library }};
+      shellPackages = [
+{%- for package in packages %}
+        {{ package }}
+{%- endfor %}
+      ];
