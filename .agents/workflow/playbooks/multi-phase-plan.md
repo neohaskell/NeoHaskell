@@ -10,7 +10,7 @@
 6. Run `node .agents/skills/multi-phase-plan/scripts/check-plan.mjs <plan.md>` using the actual repository workflow path from `AGENTS.md` and fix every line it prints (the **encode-lessons-in-structure** principle skill).
 7. Hand back. Post the plan path and the script's output, then stop. Execution starts on the operator's explicit go, under the execution playbook the plan names.
 
-**Verification.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked (the **prove-it-works** principle skill). That sentence is the verification rule. Every verification block opens with it. The live block is mandatory. Ten lanes at the PR head drive the actual affected boundary, per **swarm** and `AGENTS.md`, concurrently or in batches within available capacity. Every required lane needs a result with its tested SHAs and method; a blocked or missing lane is not a pass. Each lane is one box with a concrete scenario, the evidence artifact it saves, and its pass predicate. One lane is the **Regression lane against trunk.** It runs the same load-bearing scenario on trunk and head. If trunk does not have the feature, the lane records that fact and gates the behavior the diff adds plus the end state the user waits for instead of inventing a trunk result. The perf gate is dual-sided. Trunk and head must both produce the named metric. If trunk lacks the feature, also isolate the work the diff adds and set an absolute budget for that work plus the end-to-end state the user waits for. Do not claim a ratio between unlike scenarios. The perf block names the metric, the interleaved probe, the trunk baseline measured first, and the rule with the number that fails. Independent review covers every changed interaction with screenshots and a video for visual interactions, or concrete API examples, compiler diagnostics and execution evidence for nonvisual interactions. Add an operator review gate only when the task completion boundary explicitly requires one. Otherwise write `**Review gate.** None. <PR id> has no operator review gate.` and no boxes under it. This does not remove independent verification or required branch reviews.
+**Verification.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked (the **prove-it-works** principle skill). That sentence is the verification rule. Every verification block opens with it. The live block is mandatory. Ten lanes at the PR head drive the actual affected boundary, per **swarm** and `AGENTS.md`, concurrently or in batches within available capacity. Every required lane needs a result with its tested SHA and method. A blocked or missing lane is not a pass. Each lane is one box with a concrete scenario, the evidence artifact it saves, and its pass predicate. The regression lane checks the contract at the PR head against an explicit expectation or a saved receipt. The perf block names the metric, the probe, the reference evidence if available, and the numeric failure threshold for the candidate. Interleave samples when comparing current-source variants. Compare like scenarios. Independent review covers every changed interaction with screenshots and a video for visual interactions, or concrete API examples, compiler diagnostics and execution evidence for nonvisual interactions. Add an operator review gate only when the task completion boundary explicitly requires one. Otherwise write `**Review gate.** None. <PR id> has no operator review gate.` and no boxes under it. This does not remove independent verification or required branch reviews.
 
 **Control skill.** Pick it by surface. Browser and web UIs use `control-ui`; CLIs and TUIs use `control-cli`. For framework/library/compiler work, lanes use representative compiler consumers, demanded pure results and executed Task/decision or command/storage/query/service flows. Use meaningful Hspec examples and QuickCheck properties with independently specified expectations; avoid tautological tests. A PR touching multiple boundaries gets lanes on each. Name the actual runner and evidence even where no control skill applies. Performance probes follow `benchmark-checklist`, covering affected framework flows and consumer compilation costs when relevant. A missing usable driver is a risk in Appendix C, not a reason to claim a pass.
 
@@ -69,9 +69,9 @@ Tests alone are not sufficient verification. A PR is verified only when its unit
 
 ### Boot recipe, for every live lane
 
-Each live lane uses an isolated checkout and fixtures/state at the declared PR head and baseline, through the available execution facilities. Drive the actual compiler, framework, CLI or UI boundary; share no mutable fixture or process state between lanes. Batch all ten lanes within capacity.
+Each live lane uses an isolated checkout at the declared PR head, with its own fixtures and process state. Drive the actual compiler, framework, CLI, or UI boundary. Batch all ten lanes within capacity.
 
-- [ ] <Provide an isolated checkout at the exact head/base SHAs and verify both revisions.>
+- [ ] <Provide an isolated checkout at the exact head SHA and record the PR base SHA as metadata.>
 - [ ] <Prepare the actual compiler/consumer or start required services and the surface. Wait for the named readiness predicate.>
 - [ ] <Deliver input through the actual boundary/runner or matching control skill. Name the read-only diagnostics and cleanup for owned resources.>
 - [ ] Save lane evidence under `.agents-state/<program>/swarm-<pr-id>/worker-<n>/` and return its paths with tested SHAs, method and results. Use screenshots for visual evidence and compiler output, assertions or traces for nonvisual evidence.
@@ -100,7 +100,7 @@ Each live lane uses an isolated checkout and fixtures/state at the declared PR h
 
 **Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes at the PR head, per the boot recipe and `AGENTS.md`.
 
-- [ ] Lane 1. Regression lane against trunk. Run <the same load-bearing scenario> at trunk and head. If trunk lacks the feature, record that and gate <the behavior the diff adds plus the end state the user waits for>. Save `<lane-evidence-path>`. Pass when <predicate>.
+- [ ] Lane 1. Regression lane. Run <the load-bearing scenario> at the PR head against <the expected contract or saved receipt>. Save `<lane-evidence-path>`. Pass when <predicate>.
 - [ ] Lane 2. <Scenario.> Save `<lane-evidence-path>`. Pass when <predicate>.
 - [ ] Lane 3. <Scenario.> Save `<lane-evidence-path>`. Pass when <predicate>.
 - [ ] Lane 4. <Scenario.> Save `<lane-evidence-path>`. Pass when <predicate>.
@@ -113,10 +113,10 @@ Each live lane uses an isolated checkout and fixtures/state at the declared PR h
 
 **Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] Metric. <What is measured at both trunk and head. If trunk lacks the feature, also name the diff-added work and the end-to-end state the user waits for.>
-- [ ] Probe. <The command or procedure, run at trunk and at the head, interleaved. Both sides must produce the metric.>
-- [ ] Baseline. Record the trunk <value> first.
-- [ ] Rule. <Head against trunk, with the number that fails. If the scenarios differ, add absolute budgets for the diff-added work and the user-visible end state instead of an invalid ratio.>
+- [ ] Metric. <What is measured at the PR head, including the end-to-end state the user waits for.>
+- [ ] Probe. <The command or procedure at the PR head. Interleave any current-source variants.>
+- [ ] Baseline. <Link comparable saved measurements or name a current-source control. If neither exists, record that and use an absolute budget.>
+- [ ] Rule. <The numeric threshold that fails the candidate. Use absolute budgets for unlike scenarios.>
 
 **Review gate.** <None., Visual., or Nonvisual.> Use None when no operator review gate was explicitly requested. For a requested gate, choose Visual when a visual interaction changes and Nonvisual otherwise. Omit the following boxes for None.
 

@@ -4,7 +4,7 @@ The JSON object has `claim`, `kind`, `completion`, `settings`, `samples`, `warmu
 
 `kind` is `runtime`, `compile` or `suite`. `settings` names workload, compiler and dependency versions, build flags, runtime settings and cache state. Record assumptions explicitly. `samples` is at least five measured samples per side. Warmups run first and remain in the evidence. Every sample runs baseline followed by treatment.
 
-Each side has `cwd`, `argv` and `inputs`. Commands are JSON arrays of literal arguments. `cwd` is a baseline or treatment checkout. `inputs` lists files relative to that directory whose contents identify the measured code, workload and configuration. Include relevant untracked fixtures. The runner hashes the files before and after the run and rejects input drift. Add a `prepare` argument array when each sample needs a defined clean state or edit. Preparation is outside the timer and remains in its own log.
+Each side has `cwd`, `argv` and `inputs`. Commands are JSON arrays of literal arguments. Set `cwd` to the working directory for that variant of the current code. `inputs` lists files relative to that directory whose contents identify the measured code, workload and configuration. Include relevant untracked fixtures. The runner hashes the files before and after the run and rejects input drift. Add a `prepare` argument array when each sample needs a defined clean state or edit. Preparation is outside the timer and remains in its own log.
 
 Choose one result contract.
 

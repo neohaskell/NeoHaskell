@@ -1,6 +1,6 @@
 # Build and release NeoHaskell
 
-Pull requests run the checks selected in [CI](../../.github/workflows/ci.yml). The merge queue verifies the combined tree before it reaches main. The release workflow checks that tree identity before using its build inputs. [Operations](../../.github/workflows/ops.yml) deploys website changes and tests the public installer on a weekly schedule.
+Pull requests run the checks selected in [CI](../../.github/workflows/ci.yml). The merge queue verifies the combined tree before it reaches main. The release workflow checks that tree identity before using its build inputs. [Operations](../../.github/workflows/ops.yml) deploys website changes and tests the current checkout’s bootstrap and CLI pair weekly.
 
 | Task | Command from the repository root |
 | --- | --- |
@@ -53,7 +53,7 @@ The queue records its signed output hashes alongside the verified commit and tre
 
 ### Upgrade from older clients
 
-Clients through 0.20.3 expect framework tags in the starter Cabal project. They also skip releases whose verified queue commit landed unchanged on main. Before announcing the first release with either change, test the [one-time installer upgrade](../../neo/nix-setup.md#upgrade-an-older-cli) on an existing installation. Include that step in the announcement. Preserve the exact queue and main commits in the manifest.
+Clients through 0.20.3 expect framework tags in the starter Cabal project. They also skip releases whose verified queue commit landed unchanged on main. Include the [one-time installer upgrade](../../neo/nix-setup.md#upgrade-an-older-cli) in the announcement for the first release with either change. Existing clients retain their original validation rules. Preserve the exact queue and main commits in the manifest.
 
 The release producer checks the starter source against the frozen inputs. The updater verifies the asset hashes and the locked framework revision and NAR hash. It treats the flake and Cabal source as opaque bytes.
 
@@ -73,18 +73,30 @@ If a Mac upload fails, rerun the same command against the same draft. If publica
 
 If workflow files change on main while a release is pending, GitHub can reject tag creation or a draft update with the default token. Configure `RELEASE_TAG_TOKEN` for this repository with Contents and Workflows write access for that case. Only draft reservation and publication use it. Never change the target commit to work around a permission error.
 
-### Weekly installation check
+### Test the current candidate
 
-Operations tests the public installer on both Linux architectures. For the equivalent Mac check, start a clean Apple silicon macOS VM with Nix and a trusted checkout. Run `sh infra/cicd/check-install.sh` inside the guest. The command installs the public stable tools into the guest account, checks that their versions match and exercises a new project. Keep the guest free of release credentials. VM scheduling is tracked in [#1137](https://github.com/neohaskell/NeoHaskell/issues/1137).
+Build and exercise only the revision under test. Never fetch, reinstall or run an earlier release for verification. Keep previous measurements as evidence. Historical public cache availability is outside the gate.
 
-### Test the starter release transition
+Operations runs these checks weekly on both Linux architectures. Run the same commands from a trusted checkout on Apple silicon.
 
-Use a disposable Linux Docker container with its own Nix store, a non-root `jess` account, and `sudo`, Python 3.11 or newer, Git, and OpenSSL. Run the fixture as root inside the container. It starts a Nix daemon and configures the container's Nix and sudo policy.
+```sh
+python3 neo/lifecycle/scripts/test_bootstraps.py
+sh infra/cicd/check-install.sh
+```
 
-1. In separate checkouts of the current revision and `neo-v0.20.0`, build both lifecycle test executables with `nix develop .#neo --command cargo test --manifest-path neo/Cargo.toml --locked -p neo-lifecycle --lib --no-run`. Use the executable paths printed by Cargo.
-2. From the current checkout, run `python3 neo/lifecycle/tests/test_managed_update_recovery.py --starter-transition --test-binary CURRENT_EXECUTABLE --legacy-binary PREVIOUS_EXECUTABLE`.
+The bootstrap tests exercise download and checksum failures using local inputs. The installation check builds the checkout’s `neo-pair`, installs it in a temporary Nix profile, verifies both command paths and versions, and exercises a new app against the checkout. The profile is separate from your managed installation.
 
-The fixture checks the old reader's rejection of the tag-free starter, the unchanged activation and receipt, then activation and rollback through the current bootstrap's exact candidate locator. It uses signed fixture outputs and a loopback release source.
+### Test managed installation and recovery
+
+Build the current lifecycle test executable with `nix develop .#neo --command cargo test --manifest-path neo/Cargo.toml --locked -p neo-lifecycle --lib --no-run`. Use the executable path printed by Cargo.
+
+Run the following command as root only inside a disposable Linux Docker container with its own Nix store, a non-root `jess` account, sudo, Python 3.11 or newer, Git and OpenSSL. The test starts a Nix daemon and configures the container's Nix and sudo policy.
+
+```sh
+python3 neo/lifecycle/tests/test_managed_update_recovery.py --test-binary CURRENT_EXECUTABLE
+```
+
+The current installer exercises signed install, interrupted repair, retry, update, rollback and bootstrap selection. Both candidate identities come from the same source snapshot. A version overlay distinguishes them. The fixture serves local release metadata and signed Nix archives.
 
 ### Cache configuration
 

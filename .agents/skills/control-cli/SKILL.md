@@ -133,7 +133,7 @@ If the CLI needs richer terminal control, use `pty.fork()` or an existing PTY li
 
 ## Profiling Recipes
 
-- Startup regression: capture baseline and treatment startup timings under the same machine, env, and command.
+- Startup regression. Capture current-candidate startup timings. Match the machine, environment, and command when comparing with saved timings or a current-source control.
 - Slow operation: start a CPU profile, perform the operation, stop the profile, and compare top self-time functions.
 - Memory leak: capture runtime-appropriate allocation, residency, or heap evidence before and after repeated operations. Force GC only when supported and relevant to the tested runtime.
 - Hang: capture the screen, active handles/resources, and a stack/CPU sample before interrupting.

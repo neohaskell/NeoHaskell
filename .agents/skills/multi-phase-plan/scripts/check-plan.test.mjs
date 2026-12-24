@@ -39,8 +39,8 @@ ${rule}
 ${Array.from({ length: 10 }, (_, i) => `- [ ] Lane ${i + 1}. Run consumer scenario ${i + 1}. Save \`.agents-state/lane-${i + 1}.txt\`. Pass when the expected compiler or runtime result is observed.`).join("\n")}
 **Verify, perf.** ${rule}
 - [ ] Metric. Consumer compilation seconds.
-- [ ] Probe. Interleave matched clean builds on trunk and head.
-- [ ] Baseline. Record the trunk median.
+- [ ] Probe. Sample clean consumer builds at the PR head.
+- [ ] Baseline. Reference the saved median for comparable clean consumer builds.
 - [ ] Rule. Fail above the specified budget.
 **Review gate.** Nonvisual. The operator reviews before merge.
 - [ ] Present compiler and execution evidence to the operator.
@@ -99,7 +99,7 @@ test("rejects a lane without a pass predicate", () => {
   runPlan(validPlan.replace("Pass when the expected compiler or runtime result is observed.", ""), 1, /lane 1 has no pass predicate/);
 });
 test("rejects a missing performance baseline", () => {
-  runPlan(validPlan.replace("- [ ] Baseline. Record the trunk median.\n", ""), 1, /expected \[Metric\., Probe\., Baseline\., Rule\.\]/);
+  runPlan(validPlan.replace("- [ ] Baseline. Reference the saved median for comparable clean consumer builds.\n", ""), 1, /expected \[Metric\., Probe\., Baseline\., Rule\.\]/);
 });
 test("rejects a missing verification gate rule", () => {
   runPlan(validPlan.replace(`**Verify, unit.** ${rule}`, "**Verify, unit.**"), 1, /does not open with the rule/);
