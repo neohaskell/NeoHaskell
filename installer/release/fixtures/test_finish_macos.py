@@ -68,6 +68,53 @@ class FinalizerTests(unittest.TestCase):
             env = finish.clean_environment()
         self.assertTrue({"GH_TOKEN", "GITHUB_TOKEN", "CACHIX_AUTH_TOKEN", "NIX_CONFIG", "PYTHONPATH"}.isdisjoint(env))
 
+    def starter_tools(self):
+        tools = self.root / "toolchain/bin"
+        tools.mkdir(parents=True)
+        for name, version in (("ghc", "9.10.3"), ("cabal", "3.16.1.0")):
+            command = tools / name
+            command.write_text(f'#!/bin/sh\ntest "$1" = --numeric-version && echo {version}\n')
+            command.chmod(0o755)
+        return tools
+
+    def test_starter_requires_compiler_and_cabal_without_editor_tools(self):
+        tools = self.starter_tools()
+        finish.verify_toolchain(tools.parent, finish.clean_environment())
+        for name in ("ghc", "cabal"):
+            with self.subTest(name=name):
+                (tools / name).chmod(0o644)
+                with self.assertRaises(PermissionError):
+                    finish.verify_toolchain(tools.parent, finish.clean_environment())
+                (tools / name).chmod(0o755)
+
+    def test_starter_rejects_an_invalid_compiler_version(self):
+        tools = self.starter_tools()
+        (tools / "ghc").write_text("#!/bin/sh\necho unavailable\n")
+        with self.assertRaisesRegex(ValueError, "Invalid ghc version"):
+            finish.verify_toolchain(tools.parent, finish.clean_environment())
+
+    def test_invalid_or_dangling_language_server_fails_verification(self):
+        tools = self.starter_tools()
+        hls = tools / "haskell-language-server"
+        hls.write_text("unsigned")
+        hls.chmod(0o755)
+        codesign = self.root / "codesign"
+        codesign.write_text('#!/bin/sh\n'
+                            'test "$1" = --verify && test "$2" = --strict && test "$3" = "$HLS" || exit 2\n'
+                            'exit 1\n')
+        codesign.chmod(0o755)
+        env = {"PATH": str(self.root), "HLS": str(hls)}
+        for case in ("unsigned", "dangling", "wrapper-only"):
+            if case == "dangling":
+                hls.unlink()
+                hls.symlink_to("missing")
+            elif case == "wrapper-only":
+                hls.unlink()
+                (tools / "haskell-language-server-wrapper").touch()
+            with self.subTest(case=case), self.assertRaises(subprocess.CalledProcessError) as error:
+                finish.verify_toolchain(tools.parent, env)
+            self.assertEqual(error.exception.returncode, 1)
+
     def test_retry_reuses_verified_native_binaries(self):
         work = self.root / "work"
         cache = work / "native"

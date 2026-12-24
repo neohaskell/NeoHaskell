@@ -87,6 +87,16 @@ def validate_inputs(inputs, run, publish):
     return plan
 
 
+def verify_toolchain(toolchain, env):
+    tools = toolchain / "bin"
+    for name in ("ghc", "cabal"):
+        version = execute(tools / name, "--numeric-version", env=env, capture=True)
+        require(re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", version), f"Invalid {name} version in {toolchain}")
+    hls = tools / "haskell-language-server"
+    if os.path.lexists(hls) or os.path.lexists(tools / "haskell-language-server-wrapper"):
+        execute("codesign", "--verify", "--strict", hls, env=env)
+
+
 def native_build(checkout, inputs, out, work, plan, env):
     pair = work / "neo-pair"
     execute("python3", "-B", "installer/release/assemble_candidate.py", "stage", "--inputs", inputs, cwd=checkout, env=env)
@@ -129,7 +139,7 @@ def native_build(checkout, inputs, out, work, plan, env):
         require("/nix/store/" not in execute("otool", "-l", path, env=env, capture=True),
                 f"Native binary references the Nix store at {path}")
     toolchain = (pair / "share/neohaskell/toolchain").resolve(strict=True)
-    execute("codesign", "--verify", "--strict", toolchain / "bin/haskell-language-server", env=env)
+    verify_toolchain(toolchain, env)
     execute("sh", "infra/cicd/smoke-consumer.sh", binary, cwd=checkout,
             env={**build_env, "EXPECTED_TOOLCHAIN": str(toolchain)})
     with tempfile.TemporaryDirectory(prefix="native-", dir=work) as temporary:
