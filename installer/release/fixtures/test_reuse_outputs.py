@@ -47,10 +47,32 @@ class ReuseTests(unittest.TestCase):
 
     def test_matching_pair_can_only_be_reused_with_builders_disabled(self):
         with patch.object(reuse.subprocess, "run") as run:
-            built = reuse.realize_pair(Path("pair"), {"outPath": "verified-output"}, reused=True)
+            built = reuse.realize_pair(Path("pair"), "x86_64-linux", "verified-output", reused=True)
         self.assertEqual([], built)
         run.assert_called_once_with(["nix", "build", "--log-format", "raw", "--out-link", "pair",
                                      *reuse.ACQUIRE_FLAGS, "verified-output"], check=True)
+
+    def test_distinct_mac_pair_build_reads_flake_cache_configuration(self):
+        derivation = "/nix/store/distinct-neo-pair.drv"
+        with patch.object(reuse.subprocess, "Popen") as launch:
+            process = launch.return_value.__enter__.return_value
+            process.stderr = [f"building '{derivation}'...\n"]
+            process.wait.return_value = 0
+            built = reuse.realize_pair(Path("pair"), "aarch64-darwin", "distinct-output", reused=False)
+        self.assertEqual([derivation], built)
+        launch.assert_called_once_with(["nix", "build", "--log-format", "raw", "--out-link", "pair",
+                                        *reuse.EVAL_FLAGS, ".#packages.aarch64-darwin.neo-pair"],
+                                       text=True, stderr=reuse.subprocess.PIPE)
+
+    def test_frozen_inputs_can_be_written_to_a_release_receipt(self):
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(reuse.subprocess, "check_output", return_value=b""), \
+             patch.object(reuse, "file_identity", return_value={"sha256": "a" * 64}):
+            directory = Path(temporary)
+            frozen = reuse.frozen_inputs(directory, {"id": "plan"})
+            reuse.write_metadata(directory, "reuse-x86_64-linux.json", {"inputs": frozen})
+            receipt = json.loads((directory / "reuse-x86_64-linux.json").read_bytes())
+        self.assertEqual(list(reuse.EVAL_FLAGS), receipt["inputs"]["nixEvalFlags"])
 
 
 if __name__ == "__main__":

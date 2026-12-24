@@ -88,13 +88,14 @@ def acquire_matches(matches, workspace):
     verify_matches(matches, paths, json.loads(output(*path_info_args(*paths))))
 
 
-def realize_pair(pair, requested, reused):
+def realize_pair(pair, system, requested_path, reused):
     build = ["nix", "build", "--log-format", "raw", "--out-link", str(pair)]
     if reused:
-        subprocess.run([*build, *ACQUIRE_FLAGS, requested["outPath"]], check=True)
+        subprocess.run([*build, *ACQUIRE_FLAGS, requested_path], check=True)
         return []
     derivations = set()
-    with subprocess.Popen([*build, requested["drvPath"] + "^out"], text=True, stderr=subprocess.PIPE) as process:
+    with subprocess.Popen([*build, *EVAL_FLAGS, f".#packages.{system}.neo-pair"],
+                          text=True, stderr=subprocess.PIPE) as process:
         for line in process.stderr:
             sys.stderr.write(line)
             if match := BUILD_LINE.fullmatch(line):
@@ -113,7 +114,7 @@ def frozen_inputs(inputs, plan):
     return {"plan": plan, "changedFiles": changes, "flakeLock": file_identity(Path("flake.lock"))["sha256"],
             "cargoLock": file_identity(Path("neo/Cargo.lock"))["sha256"],
             "starter": {role: file_identity(inputs / ("neo-starter-" + name))["sha256"]
-                        for role, name in STARTER.items()}, "nixEvalFlags": EVAL_FLAGS}
+                        for role, name in STARTER.items()}, "nixEvalFlags": list(EVAL_FLAGS)}
 
 
 def realize_release(system, inputs, pair, receipt):
@@ -126,8 +127,9 @@ def realize_release(system, inputs, pair, receipt):
     comparisons = compare_outputs(release, published)
     matches = [row for row in comparisons if row["match"] == "match"]
     acquire_matches(matches, pair.parent)
-    built = realize_pair(pair, release["neo-pair"], any(row["attr"] == "neo-pair" for row in matches))
-    if pair.resolve(strict=True).as_posix() != release["neo-pair"]["outPath"]:
+    pair_path = release["neo-pair"]["outPath"]
+    built = realize_pair(pair, system, pair_path, any(row["attr"] == "neo-pair" for row in matches))
+    if pair.resolve(strict=True).as_posix() != pair_path:
         raise ValueError("Realized pair differs from the frozen release output")
     if any(row["release"]["drvPath"] in built for row in matches):
         raise ValueError("The release rebuilt a verified queue output")

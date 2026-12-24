@@ -45,13 +45,31 @@ def outputs(owned, roots, closure):
     ]
 
 
+def include_cached_donor(owned, roots, rows):
+    if owned["neo-pair"]["outPath"] not in roots:
+        return
+    donor = owned["neo.rustDeps"]
+    path = donor["outPath"]
+    if any(row["outPath"] == path for row in rows) or not cached(path):
+        return
+    metadata = json.loads(command(
+        "nix", "path-info", "--store", "https://neohaskell.cachix.org",
+        "--json", "--json-format", "1", path,
+    ))[path]
+    rows.append({**donor, "cached": True, **{
+        key: metadata[key] for key in ("narHash", "narSize", "references")
+    }})
+
+
 def main(system, root_file):
     roots = set(Path(root_file).read_text().splitlines())
     closure = json.loads(command("nix", "path-info", "-r", "--json", "--json-format", "1", *sorted(roots)))
-    rows = outputs(inventory(system), roots, closure)
+    owned = inventory(system)
+    rows = outputs(owned, roots, closure)
     with ThreadPoolExecutor(max_workers=12) as pool:
         for row, hit in zip(rows, pool.map(cached, [row["outPath"] for row in rows])):
             row["cached"] = hit
+    include_cached_donor(owned, roots, rows)
     print(json.dumps({"system": system, "commit": command("git", "rev-parse", "HEAD"),
                       "tree": command("git", "rev-parse", "HEAD^{tree}"), "outputs": rows}))
 

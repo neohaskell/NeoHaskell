@@ -358,7 +358,7 @@ jobs:
           export COUNTER_RUNTIME_BIN="$counter_runtime/bin/counter-runtime"
           nix develop .#framework-runtime --no-update-lock-file --command python3 testbed/scripts/verify-event-model-runtime.py
       - name: Select owned framework outputs
-        if: needs.changes.outputs.trusted-queue == 'true'
+        if: needs.changes.outputs.source-evidence == 'true'
         run: |
           nix build --no-update-lock-file --no-link --print-out-paths \
             .#nhcore .#nh-runtime .#nh-event-store-postgres .#nh-query-store-postgres \
@@ -366,12 +366,14 @@ jobs:
             .#nh-integration-video > "$RUNNER_TEMP/verified-roots"
       - &stage-cache
         name: Stage tested outputs for the cache publisher
-        if: needs.changes.outputs.trusted-queue == 'true'
+        if: needs.changes.outputs.source-evidence == 'true'
         run: |
           stage="$RUNNER_TEMP/verified-store"
           mkdir -p "$stage"
           python3 infra/cicd/nix_outputs.py x86_64-linux "$RUNNER_TEMP/verified-roots" > "$stage/outputs.json"
           jq -e '[.outputs[] | select(.cached == false) | .narSize] | add // 0 | . <= 104857600' "$stage/outputs.json"
+          jq -c '.outputs[] | {attr, outPath, narSize, cached}' "$stage/outputs.json"
+          if [[ "$GITHUB_EVENT_NAME" != merge_group ]]; then exit 0; fi
           mapfile -t misses < <(jq -r '.outputs[] | select(.cached == false) | .outPath' "$stage/outputs.json")
           if (( ${#misses[@]} )); then
             nix-store --export "${misses[@]}" | zstd -T0 -q > "$stage/outputs.zst"
@@ -466,7 +468,6 @@ jobs:
           nix build .#neo-pair --no-update-lock-file --out-link "$RUNNER_TEMP/neo-pair" --print-out-paths > "$RUNNER_TEMP/verified-roots"
           test "$(readlink -f "$RUNNER_TEMP/neo-pair/bin/neo")" = "$(readlink -f "$RUNNER_TEMP/neo/bin/neo")"
           "$RUNNER_TEMP/neo-pair/bin/neoctl" --help
-          nix build .#neo.rustDeps --no-update-lock-file --no-link --print-out-paths >> "$RUNNER_TEMP/verified-roots"
       - *stage-cache
       - *upload-cache
 
@@ -634,11 +635,28 @@ jobs:
                 . as $actual | all($receipt[0].outputs[] | select(.cached == false);
                   $actual[.outPath].narHash == .narHash and $actual[.outPath].narSize == .narSize
                   and $actual[.outPath].references == .references)'
-            nix path-info -r --stdin < "$RUNNER_TEMP/cache-misses" | sort -u |
-              comm -23 - "$RUNNER_TEMP/cache-misses" > "$RUNNER_TEMP/references"
+            nix path-info -r --stdin < "$RUNNER_TEMP/cache-misses" | sort -u > "$RUNNER_TEMP/cache-closure"
+            comm -23 "$RUNNER_TEMP/cache-closure" "$RUNNER_TEMP/cache-misses" > "$RUNNER_TEMP/references"
             if [[ -s "$RUNNER_TEMP/references" ]]; then
               nix store verify --stdin --no-contents --sigs-needed 1 --option trusted-public-keys "$CACHE_KEYS" < "$RUNNER_TEMP/references"
             fi
+            jq -Rnc '[inputs | split("/")[-1] | split("-")[0]]' < "$RUNNER_TEMP/cache-misses" > "$RUNNER_TEMP/approved-hashes.json"
+            # Cachix expands the closure and checks this endpoint before it uploads.
+            queries=$(mktemp -d "$RUNNER_TEMP/cache-query.XXXXXX")
+            split -l 20000 "$RUNNER_TEMP/cache-closure" "$queries/paths-"
+            for batch in "$queries"/paths-*; do
+              jq -Rnc '[inputs | split("/")[-1] | split("-")[0]]' < "$batch" > "$queries/request.json"
+              curl -q --fail --silent --show-error --retry 3 --max-time 30 --json @"$queries/request.json" \
+                https://cachix.org/api/v1/cache/neohaskell/narinfo |
+                jq -es --slurpfile approved "$RUNNER_TEMP/approved-hashes.json" --slurpfile requested "$queries/request.json" '
+                  if length != 1 or (.[0] | type) != "array" then error("Invalid Cachix missing-path response")
+                  else
+                    .[0] as $missing
+                    | (($missing - $approved[0]) + ($missing - $requested[0]) | unique) as $unexpected
+                    | if ($unexpected | length) == 0 then true
+                      else error("Cachix would upload unapproved paths: \($unexpected)") end
+                  end'
+            done
           fi
       - name: Publish the tested store paths
         env:

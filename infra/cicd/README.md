@@ -47,6 +47,12 @@ GitHub builds Linux x86 and ARM packages. The workflow ends when both packages a
 
 Use an Apple silicon Mac with Nix, Python 3, Rustup, Xcode Command Line Tools and authenticated GitHub CLI access. For publication, install the Cachix CLI and supply a cache write token in `CACHIX_AUTH_TOKEN` locally. The GitHub environment secret stays on GitHub. The maintainer needs permission to upload draft assets and dispatch workflows.
 
+The queue records its signed output hashes alongside the verified commit and tree. The release compares them with the derivations after freezing the version and starter files. A Rust dependency output is eligible for reuse when it is already cached. It is a build input, so a miss does not add it to the publication roots. The protected publisher limits new project outputs to 100 MiB of uncompressed NAR data.
+
+### Upgrade from older clients
+
+Clients through 0.20.3 skip releases whose verified queue commit landed unchanged on main. Before announcing the first such release, verify an upgrade with the current bootstrap installer on an existing installation. Run `curl -fsSL https://neohaskell.org/install | sh` and check `neo --version`. Include this one-time step in the announcement. Preserve the exact queue and main commits in the manifest.
+
 ### Rehearse without publishing
 
 1. Apply the `run-full-ci` label to a pull request targeting main. Wait for its CI gate to pass.

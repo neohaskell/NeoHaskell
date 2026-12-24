@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from nix_outputs import cached, outputs
+from nix_outputs import cached, outputs, include_cached_donor
 
 
 class OwnedOutputs(unittest.TestCase):
@@ -15,6 +15,22 @@ class OwnedOutputs(unittest.TestCase):
         rows = outputs(self.owned, {"pair"}, self.closure)
         self.assertEqual({row["attr"] for row in rows}, {"neo-pair", "neo"})
         self.assertEqual(sum(row["narSize"] for row in rows), 20)
+
+    @patch("nix_outputs.cached", return_value=False)
+    @patch("nix_outputs.command")
+    def test_changed_rust_donor_is_not_a_publication_root(self, command, cached):
+        rows = outputs(self.owned, {"pair"}, self.closure)
+        include_cached_donor(self.owned, {"pair"}, rows)
+        self.assertEqual({row["attr"] for row in rows}, {"neo-pair", "neo"})
+        command.assert_not_called()
+
+    @patch("nix_outputs.cached", return_value=True)
+    @patch("nix_outputs.command", return_value='{"donor":{"narSize":217646648,"narHash":"abc","references":[]}}')
+    def test_signed_donor_can_be_included_in_queue_readback(self, command, cached):
+        rows = outputs(self.owned, {"pair"}, self.closure)
+        include_cached_donor(self.owned, {"pair"}, rows)
+        self.assertEqual(rows[-1]["narSize"], 217646648)
+        self.assertTrue(rows[-1]["cached"])
 
     def test_rejects_empty_or_third_party_roots(self):
         for roots in (set(), {"third-party"}, {"pair", "third-party"}):
