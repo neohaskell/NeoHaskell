@@ -1,7 +1,8 @@
 # Configure Nix for NeoHaskell
 
 Set up a working multi-user Nix installation before you run the NeoHaskell
-release installer. The NeoHaskell Cachix cache provides the tools. The IOG and official Nix caches provide prebuilt dependencies. If you need Nix itself, follow the
+release installer. Current builds use NeoHaskell Cachix and the official Nix
+cache for prebuilt tools and dependencies. If you need Nix itself, follow the
 [official Nix installation instructions](https://nix.dev/install-nix.html).
 
 On Windows, use a WSL2 distribution with systemd enabled. Follow the Linux
@@ -69,8 +70,8 @@ Keep existing features, caches, and keys, including the default Nix cache. Keep 
 
 ```ini
 extra-experimental-features = nix-command flakes
-extra-substituters = https://neohaskell.cachix.org https://cache.iog.io https://cache.nixos.org
-extra-trusted-public-keys = neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+extra-substituters = https://neohaskell.cachix.org https://cache.nixos.org
+extra-trusted-public-keys = neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
 ```
 
 Use the configuration source that manages your daemon.
@@ -98,12 +99,10 @@ nix.settings = {
 	extra-experimental-features = [ "nix-command" "flakes" ];
 	extra-substituters = [
 		"https://neohaskell.cachix.org"
-		"https://cache.iog.io"
 		"https://cache.nixos.org"
 	];
 	extra-trusted-public-keys = [
 		"neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc="
-		"hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ="
 		"cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
 	];
 };
