@@ -84,19 +84,19 @@ python3 neo/lifecycle/scripts/test_bootstraps.py
 sh infra/cicd/check-install.sh
 ```
 
-The bootstrap tests exercise download and checksum failures using local inputs. The installation check builds the checkout’s `neo-pair`, installs it in a temporary Nix profile, verifies both command paths and versions, and exercises a new app against the checkout. The profile is separate from your managed installation.
+The bootstrap tests exercise download and checksum failures using local inputs. The installation check builds the checkout’s `neo-pair`, installs it in a temporary Nix profile, verifies both command paths and versions, checks invalid update and rollback invocations, and exercises a new app with its generated lock and no source override. The profile is separate from your managed installation.
 
 ### Test managed installation and recovery
 
 Build the current lifecycle test executable with `nix develop .#neo --command cargo test --manifest-path neo/Cargo.toml --locked -p neo-lifecycle --lib --no-run`. Use the executable path printed by Cargo.
 
-Run the following command as root only inside a disposable Linux Docker container with its own Nix store, a non-root `jess` account, sudo, Python 3.11 or newer, Git and OpenSSL. The test starts a Nix daemon and configures the container's Nix and sudo policy.
+Run the following command as root only inside a disposable Linux Docker container with external networking disabled (`--network none`), its own Nix store, a non-root `jess` account, sudo, Python 3.11 or newer, Git and OpenSSL. The test starts a Nix daemon and configures the container's Nix and sudo policy.
 
 ```sh
 python3 neo/lifecycle/tests/test_managed_update_recovery.py --test-binary CURRENT_EXECUTABLE
 ```
 
-The current installer exercises signed install, interrupted repair, retry, update, rollback and bootstrap selection. Both candidate identities come from the same source snapshot. A version overlay distinguishes them. The fixture serves local release metadata and signed Nix archives.
+The current lifecycle test binary parses the installer arguments and exercises signed install, interrupted repair, retry, update, rollback and bootstrap selection. The disposable store uses small fixture executables so the test can damage and repair their files safely. Both candidate identities come from the same source snapshot. A version overlay distinguishes them. The fixture serves local release metadata and signed Nix archives.
 
 ### Cache configuration
 

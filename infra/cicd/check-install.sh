@@ -11,9 +11,9 @@ trap 'rm -rf "$work"' EXIT
 # Keep the CLI and its companion on the same derivation as the checkout.
 pair=$(nix build --no-update-lock-file --out-link "$work/pair" --print-out-paths .#neo-pair)
 export HOME="$work/home" XDG_STATE_HOME="$work/state" XDG_CACHE_HOME="$work/cache" XDG_CONFIG_HOME="$work/config"
-mkdir -p "$HOME"
+mkdir -p "$HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"
 profile="$work/profile"
-nix profile install --offline --profile "$profile" "$pair"
+nix profile add --offline --profile "$profile" "$pair"
 export PATH="$profile/bin:$PATH"
 for tool in neo neoctl; do
     test "$(realpath "$(command -v "$tool")")" = "$(realpath "$pair/bin/$tool")"
@@ -22,4 +22,14 @@ neo_version=$(neo --version)
 neoctl_version=$(neoctl --version)
 printf '%s\n' "$revision" "$pair" "$neo_version" "$neoctl_version"
 test "$neo_version" = "neo ${neoctl_version#neoctl }"
-sh "$helpers/smoke-consumer.sh" "$(command -v neo)" "$repo" "$revision"
+# Exercise the installed dispatch without contacting a release service.
+for operation in update rollback; do
+    status=0
+    neo "$operation" --version invalid >"$work/$operation.log" 2>&1 || status=$?
+    if [ "$status" -ne 2 ]; then
+        cat "$work/$operation.log" >&2
+        exit 1
+    fi
+done
+# The package job covers a local framework override. Keep the shipped lock here.
+sh "$helpers/smoke-consumer.sh" "$(command -v neo)"

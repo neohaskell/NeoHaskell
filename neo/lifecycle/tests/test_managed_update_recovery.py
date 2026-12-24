@@ -185,9 +185,12 @@ def fixture_invoker(root, executable, user):
                bootstrap_locator=None, expect_review=True):
         command = [str(executable), "--exact", "installation::dashboard::tests::terminal_owner_fixture",
                    "--ignored", "--nocapture"]
-        scenario = {"operation": operation, "version": argument}
+        scenario = [operation]
+        if argument is not None:
+            scenario.extend(["--version", argument])
         if bootstrap_locator is not None:
-            scenario["bootstrap_locator"] = f"{bootstrap_locator.version}@{bootstrap_locator.candidate_id}"
+            locator = f"{bootstrap_locator.version}@{bootstrap_locator.candidate_id}"
+            scenario.extend(["--candidate-locator", locator])
         (root / "scenario.json").write_text(json.dumps(scenario))
         (root / "result.json").unlink(missing_ok=True)
         approval = b"i" if expect_review else None
@@ -350,6 +353,8 @@ def main():
         cache = state / "fixture-cache"
         projection, snapshot = fixture._write_source_snapshot(ROOT, root)
         key, public_key = setup_key(root)
+        # Mirror the full runtime policy for its preflight. All package reads
+        # use the signed fixture cache, including recovery of damaged files.
         caches = projection["registry"]["trusted_cache_keys"]
         urls = " ".join(entry["cache"] for entry in caches)
         keys = " ".join(entry["key"] for entry in caches)
