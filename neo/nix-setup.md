@@ -27,7 +27,7 @@ setup below.
 
 ## Upgrade an older CLI
 
-`neo update` updates the installed `neo` and `neoctl` commands and their toolchain. It leaves project files and framework pins alone. Project commands such as `neo build` still regenerate managed files from `neo.json`.
+`neo update` updates the installed `neo` and `neoctl` commands and their toolchain. It leaves project files and framework pins alone.
 
 Clients through 0.20.3 can reject a release because the new starter no longer lists framework Git tags. Once that release is available, rerun the official installer as your usual user. It verifies the current release and replaces the managed commands in place, even if you skipped versions.
 
@@ -124,6 +124,12 @@ connect. A successful response confirms daemon access. The release installation
 checks whether the daemon can obtain the selected packages. If the installer
 reports a cache or signature error, check the cache URLs and public keys in
 the system configuration and confirm that the daemon has loaded the changes.
+
+## Keep an existing project on its original framework
+
+Projects created by the 0.20.3 release can keep using their locked Haskell.nix shell. With the original `neo-version`, `neo build`, `neo test` and `neo run` use the project's existing Cabal files. They still need the old shell dependencies. Changes to `neo.json` dependencies do not regenerate those files in this mode. While the old pin is selected, Neo stops before overwriting manifests on `neo generate` or `neo guidance retry`. Unset `NEO_NEOHASKELL_SOURCE` to use the locked shell.
+
+To switch to precompiled packages, first save your changes and move any custom dependency selections from `nix/hix.nix` into `neo.json`. Set `neo-version` to a revision with the split framework packages, such as `53849361b53bf819ffe910164b311cc7f9fb4989`. Run `neo generate`, review the generated files, then run `neo build` and `neo test`.
 
 ## Use the generated project
 

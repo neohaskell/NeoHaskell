@@ -1,6 +1,6 @@
 use crate::errors::NeoError;
 use crate::output::OutputMode;
-use crate::reconcile::ProjectLock;
+use crate::reconcile::{ProjectArtifacts, ProjectLock};
 use fs2::FileExt;
 use miette::IntoDiagnostic;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
@@ -95,7 +95,12 @@ struct LocalFrameworkSnapshot {
     stage: tempfile::TempDir,
 }
 
-pub(crate) struct ProjectEnvironment {
+pub(crate) enum ProjectEnvironment {
+    LockedHaskellNix(PathBuf),
+    Retained(RetainedEnvironment),
+}
+
+pub(crate) struct RetainedEnvironment {
     current: PathBuf,
     generation: PathBuf,
     bash: PathBuf,
@@ -106,13 +111,75 @@ impl ProjectEnvironment {
     pub(crate) async fn prepare(output_mode: &OutputMode) -> miette::Result<Self> {
         let project = std::env::current_dir()
             .map_err(|error| NeoError::io_at("reading the project directory", ".", error))?;
+        Self::prepare_in(project, output_mode).await
+    }
+
+    async fn prepare_in(project: PathBuf, output_mode: &OutputMode) -> miette::Result<Self> {
         let state = project.join(".neo");
         create_directory(&state).map_err(|error| {
             NeoError::io_at("opening the project state directory", &state, error)
         })?;
         let lock = ProjectLock::acquire(&project).await?;
         let observed_flake = flake_digest(&project)?;
-        lock.reconcile(&project).await?;
+        if lock.reconcile(&project).await? == ProjectArtifacts::ExistingHaskellNix {
+            crate::prereqs::require_nix().await?;
+            println!("[info] Using existing Haskell.nix and Cabal manifests.");
+            return Ok(Self::LockedHaskellNix(project));
+        }
+
+        RetainedEnvironment::prepare(project, state, observed_flake, output_mode)
+            .await
+            .map(Self::Retained)
+    }
+
+    pub(crate) fn uses_existing_manifests(&self) -> bool {
+        matches!(self, Self::LockedHaskellNix(_))
+    }
+
+    pub(crate) fn cabal_command(&self, arguments: &[&str]) -> miette::Result<Command> {
+        let mut command = self.command()?;
+        if self.uses_existing_manifests() {
+            // Some older shells select a separate Cabal project for prebuilt packages.
+            command
+                .env_remove("NEO_CABAL_PROJECT")
+                .env_remove("BASH_ENV")
+                .args([
+                    "bash",
+                    "-c",
+                    r#"exec cabal "$@" ${NEO_CABAL_PROJECT:+--project-file="$NEO_CABAL_PROJECT"}"#,
+                    "cabal",
+                ]);
+        } else {
+            command.arg("cabal");
+        }
+        command.args(arguments);
+        Ok(command)
+    }
+
+    pub(crate) fn command(&self) -> miette::Result<Command> {
+        match self {
+            Self::LockedHaskellNix(project) => {
+                let mut command = Command::new("nix");
+                command.current_dir(project).args([
+                    "develop",
+                    "--no-update-lock-file",
+                    ".",
+                    "--command",
+                ]);
+                Ok(command)
+            }
+            Self::Retained(environment) => environment.command(),
+        }
+    }
+}
+
+impl RetainedEnvironment {
+    async fn prepare(
+        project: PathBuf,
+        state: PathBuf,
+        observed_flake: [u8; 32],
+        output_mode: &OutputMode,
+    ) -> miette::Result<Self> {
         let generated_flake = flake_digest(&project)?;
 
         let roots = state.join("nix");
@@ -255,13 +322,7 @@ impl ProjectEnvironment {
         })
     }
 
-    pub(crate) fn cabal_command(&self, arguments: &[&str]) -> miette::Result<Command> {
-        let mut command = self.command()?;
-        command.arg("cabal").args(arguments);
-        Ok(command)
-    }
-
-    pub(crate) fn command(&self) -> miette::Result<Command> {
+    fn command(&self) -> miette::Result<Command> {
         let mut command = Command::new(&self.bash);
         command
             .env_remove("BASH_ENV")
@@ -288,7 +349,7 @@ impl ProjectEnvironment {
     }
 }
 
-impl Drop for ProjectEnvironment {
+impl Drop for RetainedEnvironment {
     fn drop(&mut self) {
         drop(self.lease.take());
         if current_generation(&self.current).as_ref() != Some(&self.generation) {
@@ -609,4 +670,71 @@ fn nix_error(operation: &str, cause: impl std::fmt::Display) -> miette::Report {
         fix: "Resolve the Nix error above and retry.".to_owned(),
     }
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn locked_haskell_nix_commands_preserve_existing_manifests() {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path();
+        let pin = "c0621f99b90760e8c7733284312b0fa814a06a3e";
+        let config = format!(r#"{{"name":"legacy","version":"0.1.0","neo-version":"{pin}"}}"#);
+        let lock = serde_json::json!({
+            "root": "root",
+            "version": 7,
+            "nodes": {
+                "root": {"inputs": {"haskellNix": "haskellNix", "neohaskell": "framework"}},
+                "framework": {"flake": false, "locked": {"rev": pin}}
+            }
+        });
+        let lock = lock.to_string();
+        let files = [
+            ("neo.json", config.as_str()),
+            (
+                "flake.nix",
+                "{ inputs.haskellNix.url = \"github:input-output-hk/haskell.nix\"; }",
+            ),
+            ("flake.lock", lock.as_str()),
+            ("cabal.project", "packages: .\n"),
+            ("legacy.cabal", "name: legacy\n"),
+        ];
+        let mut modified_times = Vec::new();
+        for (name, contents) in files {
+            fs::write(path.join(name), contents).unwrap();
+            modified_times.push(fs::metadata(path.join(name)).unwrap().modified().unwrap());
+        }
+
+        let environment = ProjectEnvironment::prepare_in(path.to_owned(), &OutputMode::Ci)
+            .await
+            .unwrap();
+        assert!(environment.uses_existing_manifests());
+        for action in ["build", "test", "run"] {
+            let command = environment.cabal_command(&[action, "all"]).unwrap();
+            let command = command.as_std();
+            assert_eq!(command.get_program(), "nix");
+            assert_eq!(command.get_current_dir(), Some(path));
+            let args = command.get_args().collect::<Vec<_>>();
+            assert_eq!(
+                &args[..4],
+                ["develop", "--no-update-lock-file", ".", "--command"]
+            );
+            assert_eq!(&args[args.len() - 2..], [action, "all"]);
+        }
+        for error in [
+            crate::reconcile::run_project(path).await.unwrap_err(),
+            crate::reconcile::retry_guidance(path).await.unwrap_err(),
+        ] {
+            assert!(error.to_string().contains("Change neo-version in neo.json"));
+        }
+        for ((name, contents), modified) in files.into_iter().zip(modified_times) {
+            assert_eq!(fs::read_to_string(path.join(name)).unwrap(), contents);
+            assert_eq!(
+                fs::metadata(path.join(name)).unwrap().modified().unwrap(),
+                modified
+            );
+        }
+    }
 }
