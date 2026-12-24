@@ -101,15 +101,16 @@ def native_build(checkout, inputs, out, work, plan, env):
         require(pair.resolve(strict=True).as_posix() == receipt["pair"], "Cached Mac package pair changed")
         shutil.copytree(cache / "binaries", out)
         for path in out.iterdir():
-            path.chmod(0o755)
+            if path.suffix != ".json":
+                path.chmod(0o755)
         print("Reusing the verified native Mac build", flush=True)
         return pair, build_env
-    execute("nix", "build", "--accept-flake-config", "--no-update-lock-file", "--out-link", pair,
-            f".#packages.{SYSTEM}.neo-pair", cwd=checkout, env=env)
+    out.mkdir()
+    execute("python3", "-B", "installer/release/reuse_outputs.py", "--system", SYSTEM,
+            "--inputs", inputs, "--pair", pair, "--receipt", out / f"reuse-{SYSTEM}.json", cwd=checkout, env=env)
     execute("rustup", "toolchain", "install", RUST, "--profile", "minimal", "--target", TARGET, env=env)
     execute("cargo", "build", "--release", "--locked", "--manifest-path", "neo/Cargo.toml", "--target", TARGET,
             "--package", "neo-lifecycle", "--bin", "neo-installer", cwd=checkout, env=build_env)
-    out.mkdir()
     installer = out / f"neo-installer-{TARGET}"
     shutil.copyfile(work / "cargo" / TARGET / "release/neo-installer", installer)
     binary = out / f"neo-{TARGET}"

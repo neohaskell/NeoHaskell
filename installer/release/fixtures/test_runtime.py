@@ -143,7 +143,7 @@ class RuntimeContract(unittest.TestCase):
                 CandidateFixtureCorpus(selected, root / "corpus")
             self.assertFalse((root / "escaped.cabal").exists())
 
-    def test_release_version_and_starter_seed_update_the_only_parse_fixture(self):
+    def test_fixture_versions_update_and_keep_their_own_starter_pins(self):
         with temporary_corpus_directory() as temporary:
             root = Path(temporary)
             selected = root / "next-release"
@@ -160,7 +160,8 @@ class RuntimeContract(unittest.TestCase):
                 manifest = selected / relative
                 manifest.write_text(manifest.read_text().replace(engineering_pin, release_pin))
             after = CandidateFixtureCorpus(selected, root / "corpus")
-            self.assertEqual({path.name for path in after.root.iterdir()}, {"current", "fixture-set.json", "runtime_cases.json", "source"})
+            self.assertEqual({path.name for path in after.root.iterdir()},
+                             {"current", "release", "fixture-set.json", "runtime_cases.json", "source"})
             directory = after.root / "current"
             parsed = candidate.parse_candidate((directory / "candidate.json").read_bytes(), directory)
             index = json.loads((after.root / "fixture-set.json").read_bytes())
@@ -169,6 +170,10 @@ class RuntimeContract(unittest.TestCase):
             self.assertIn(release_pin, (selected / registry["build"]["starter"]["flake"]).read_text())
             self.assertEqual(index["version"], updated_version)
             self.assertEqual(index["candidate_ids"], {"current": parsed.candidate_id})
+            directory = after.root / "release"
+            verified = candidate.parse_candidate((directory / "candidate.json").read_bytes(), directory)
+            self.assertEqual(verified.version, updated_version)
+            self.assertEqual(verified.core["build_inputs"]["starter"]["framework_revision"], index["source_revision"])
 
     def test_runtime_registry_matches_release_contract(self):
         registry_path = candidate.release.ROOT / "neo/lifecycle/contract/registry.json"

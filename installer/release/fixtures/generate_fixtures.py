@@ -17,6 +17,7 @@ from contextlib import contextmanager
 
 RELEASES = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RELEASES))
+import assemble_candidate
 import candidate
 
 
@@ -532,6 +533,25 @@ def write_seeded_candidate(corpus, directory, version):
                          candidate.contract_registry_projection(), _closure_material(), seeded=True)
 
 
+def prepare_release_candidate(directory, root, plan):
+    registry = candidate._registry()[1]
+    revision = plan["build_revision"]
+    old = registry["source_inputs"]["engineering_starter_framework_revision"].encode()
+    core = json.loads((directory / "candidate.json").read_bytes())
+    for name in assemble_candidate.STARTER.values():
+        asset = "neo-starter-" + name
+        raw = (directory / asset).read_bytes().replace(old, revision.encode())
+        (directory / asset).write_bytes(raw)
+        core["auxiliary_assets"][asset] = _identity(asset, raw)
+    core["context"], core["build_inputs"] = assemble_candidate.release_inputs(root, plan, revision, directory, registry)
+    receipts = _receipt_table(core)
+    core["build_receipts"] = _identity("build-receipts.json", receipts)
+    (directory / "build-receipts.json").write_bytes(receipts)
+    raw = candidate.canonical_json(core)
+    (directory / "candidate.json").write_bytes(raw)
+    return raw
+
+
 def _generate_corpus(source_root, output_root):
     projection, snapshot_root = _write_source_snapshot(source_root, output_root)
     version_path = "neo/Cargo.toml"
@@ -547,6 +567,11 @@ def _generate_corpus(source_root, output_root):
         if observed != expected:
             raise ValueError("Generated closure shape changed")
         identity = _write_candidate(output_root / "current", version, source, snapshot_root, projection, closure)
+        release_directory = output_root / "release"
+        shutil.copytree(output_root / "current", release_directory)
+        revision = source["revision"]
+        plan = assemble_candidate.release_plan(source["root"], revision, revision, version)
+        prepare_release_candidate(release_directory, source["root"], plan)
         manifest = {
             "schema_version": 1,
             "parse_only": True,

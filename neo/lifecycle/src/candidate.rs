@@ -673,11 +673,11 @@ fn context(contract: &Contract, core: &Value) -> Result<()> {
     for key in ["build_tree_sha256", "source_tree_sha256"] {
         hex(&ctx[key], 64)?;
     }
-    ensure(
-        (ctx["build_revision"] == ctx["change_source"]) == engineering,
-        MetadataError::Identity,
-    )?;
     if engineering {
+        ensure(
+            ctx["build_revision"] == ctx["change_source"],
+            MetadataError::Identity,
+        )?;
         let seed = &ctx["version_seed"];
         match string(&seed["kind"])? {
             "committed" => {

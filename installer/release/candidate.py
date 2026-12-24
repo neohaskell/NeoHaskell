@@ -23,7 +23,7 @@ CONTRACT_RELATIVE_PATH = "neo/lifecycle/contract/registry.json"
 PRODUCER_RECIPE = (
     "installer/release/product.py", CONFIG_RELATIVE_PATH, CONTRACT_RELATIVE_PATH,
     "installer/release/assemble_candidate.py", "installer/release/candidate.py",
-    "installer/release/installer_platform.py", ".github/workflows/release.yml",
+    "installer/release/installer_platform.py", "installer/release/reuse_outputs.py", ".github/workflows/release.yml",
     "infra/cicd/release-notes.sh", "infra/cicd/smoke-consumer.sh",
     "flake.nix", "nix/neo-package.nix", "neo/lifecycle/scripts/generate_bootstraps.py",
     "neo/lifecycle/src/english.json",
@@ -595,9 +595,7 @@ def _validate_context(core: Dict[str, Any], registry: Dict[str, Any], wire: Dict
     if kind == "release":
         _exact_keys(context, wire, "release_context")
         _commit(context["change_source"], "Release change source")
-        _commit(context["build_revision"], "Generated release build revision")
-        if context["build_revision"] == context["change_source"]:
-            raise ValueError("Release build revision must be the generated preparation")
+        _commit(context["build_revision"], "Release build revision")
         _sha(context["source_tree_sha256"], "Release source tree identity")
         _sha(context["build_tree_sha256"], "Release build tree identity")
         _sha(context["plan_id"], "Release plan identity")
@@ -1470,7 +1468,7 @@ def _validate_release_context(root: Path, core: Dict[str, Any], registry: Dict[s
     revision = context["build_revision"]
     source_tree, _source_index = _git_tree(root, source, registry["limits"])
     revision_tree, revision_index = _git_tree(root, revision, registry["limits"])
-    if source == revision or revision_tree != source_tree:
+    if revision_tree != source_tree:
         raise ValueError("Published main tree differs from its verified merge group")
     plan = {"change_source": source, "build_revision": revision, "version": core["version"],
             "contract_registry_sha256": contract_registry_sha256()}
