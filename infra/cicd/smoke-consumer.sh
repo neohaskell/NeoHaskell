@@ -180,12 +180,9 @@ if [ -n "${EXPECTED_TOOLCHAIN:-}" ]; then
     nix build --offline --no-link --option max-jobs 0 --option builders '' "$selected"
 fi
 run build
-if [ -r .neo/env-cache.sh ]; then
-    verify_default_shell
-fi
-if [ "$#" -eq 3 ] || [ -n "${EXPECTED_TOOLCHAIN:-}" ] || [ -r .neo/env-cache.sh ]; then
-    verify_plan "${3:-}"
-fi
+[ -r .neo/env-cache.sh ] || fail "No cached shell from neo build in $PWD"
+verify_default_shell
+verify_plan "${3:-}"
 free_port() { if curl --noproxy '*' -s --max-time 1 -o /dev/null "http://127.0.0.1:$1/"; then fail "Port $1 already serves HTTP"; fi; }
 free_port 8080
 run test

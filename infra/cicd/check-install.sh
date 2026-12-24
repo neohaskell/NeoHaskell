@@ -23,10 +23,11 @@ neoctl_version=$(neoctl --version)
 printf '%s\n' "$revision" "$pair" "$neo_version" "$neoctl_version"
 test "$neo_version" = "neo ${neoctl_version#neoctl }"
 # Exercise the installed dispatch without contacting a release service.
+invalid_request=$(python3 -c 'import json; print(json.load(open("neo/lifecycle/src/english.json"))["invalid_request"])')
 for operation in update rollback; do
     status=0
     neo "$operation" --version invalid >"$work/$operation.log" 2>&1 || status=$?
-    if [ "$status" -ne 2 ]; then
+    if [ "$status" -ne 2 ] || ! grep -Fq "$invalid_request" "$work/$operation.log"; then
         cat "$work/$operation.log" >&2
         exit 1
     fi
