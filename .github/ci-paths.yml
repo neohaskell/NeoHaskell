@@ -4,10 +4,10 @@ agent-tools:
   - '.agents/**'
 ci-implementation:
   - '.github/ci-paths.yml'
-  - '.github/workflows/{ci,dependabot-auto-merge}.yml'
+  - '.github/workflows/{ci,cache-recovery,dependabot-auto-merge}.yml'
   - '.hlint/{cabal_extensions,source_rules}.py'
   - 'infra/cicd/lint-dialect.sh'
-  - 'infra/cicd/{affected_suites,test_affected_suites,nix_outputs,test_nix_outputs}.py'
+  - 'infra/cicd/{affected_suites,test_affected_suites,nix_outputs,test_nix_outputs,test_cache_recovery}.py'
   - 'infra/cicd/tests.sh'
 dialect:
   - '*.{hs,lhs,cabal}'

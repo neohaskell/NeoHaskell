@@ -114,6 +114,8 @@ class ProjectSelection(unittest.TestCase):
         self.write("library/example.cabal", "name: example\n")
         self.commit("workspace package")
         self.write(".github/workflows/ci.yml", "name: CI\n")
+        self.write(".github/workflows/cache-recovery.yml", "name: Recovery\n")
+        self.write("infra/cicd/test_cache_recovery.py", "pass\n")
         self.write(".github/workflows/dependabot-auto-merge.yml", "name: Dependabot\n")
         self.write(".github/workflows/ops.yml", "name: Operations\n")
         self.write(".github/workflows/release.yml", "name: Release\n")

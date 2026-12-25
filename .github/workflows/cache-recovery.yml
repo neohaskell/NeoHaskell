@@ -1,0 +1,296 @@
+name: Recover package cache
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Plan only or publish up to 140 MiB of verified package outputs
+        type: choice
+        options: [plan, publish]
+        default: plan
+        required: true
+  workflow_call:
+    outputs:
+      receipt:
+        description: Signed outputs artifact ID after successful readback
+        value: ${{ jobs.publish-cache.outputs.receipt }}
+    secrets:
+      CI_CACHE_AUTH_TOKEN:
+        required: true
+    inputs:
+      framework:
+        type: boolean
+        required: true
+      package:
+        type: boolean
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cache-publisher-${{ github.event_name == 'workflow_dispatch' && 'manual' || github.run_id }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  package:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - &current-main
+        name: Require the protected main tip
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          [[ "$GITHUB_REPOSITORY" == neohaskell/NeoHaskell ]]
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_REF_PROTECTED" == true ]]
+          [[ "$MODE" == plan || "$MODE" == publish ]]
+          test "$GITHUB_SHA" = "$(gh api repos/neohaskell/NeoHaskell/git/ref/heads/main --jq .object.sha)"
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &nix
+        uses: DeterminateSystems/determinate-nix-action@dc616ff0f765e3d16f5719801515cdfbddd37cd2 # v3.24.4
+        with:
+          extra-conf: |
+            accept-flake-config = true
+            http2 = false
+            extra-substituters = https://neohaskell.cachix.org?priority=30
+            extra-trusted-public-keys = neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
+      - &cachix
+        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18
+        with:
+          name: neohaskell
+          skipPush: true
+      - name: Build and verify the Nix CLI package
+        run: |
+          nix build .#neo --no-update-lock-file --out-link "$RUNNER_TEMP/neo" --print-build-logs
+          "$RUNNER_TEMP/neo/bin/neo" --version
+          "$RUNNER_TEMP/neo/bin/neo" --help
+          nix run .#neo --no-update-lock-file -- --version
+      - name: Verify the packaged pair and select its reusable Rust dependencies
+        run: |
+          nix build .#neo-pair --no-update-lock-file --out-link "$RUNNER_TEMP/neo-pair" --print-out-paths > "$RUNNER_TEMP/verified-roots"
+          test "$(readlink -f "$RUNNER_TEMP/neo-pair/bin/neo")" = "$(readlink -f "$RUNNER_TEMP/neo/bin/neo")"
+          "$RUNNER_TEMP/neo-pair/bin/neoctl" --help
+      - name: Measure missing package outputs
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          stage="$RUNNER_TEMP/verified-store"
+          mkdir -p "$stage"
+          python3 infra/cicd/nix_outputs.py x86_64-linux "$RUNNER_TEMP/verified-roots" > "$stage/outputs.json"
+          manifest="$stage/outputs.json"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          jq -c '.outputs[] | {attr, outPath, narSize, cached}' "$manifest"
+          jq -e 'all(.outputs[]; .attr != "neo.rustDeps" or .cached)' "$manifest"
+          jq '[.outputs[] | select(.cached == false) | .outPath | split("/")[-1][:32]]' "$manifest" > "$RUNNER_TEMP/request.json"
+          if jq -e 'length > 0' "$RUNNER_TEMP/request.json"; then
+            curl -qfsS --retry 3 --max-time 30 --json @"$RUNNER_TEMP/request.json" \
+              https://cachix.org/api/v1/cache/neohaskell/narinfo > "$RUNNER_TEMP/missing.json"
+            jq -es --slurpfile request "$RUNNER_TEMP/request.json" '
+              length == 1 and (.[0] | type == "array") and (.[0] - $request[0] | length == 0)
+            ' "$RUNNER_TEMP/missing.json"
+          else
+            echo '[]' > "$RUNNER_TEMP/missing.json"
+          fi
+          jq -r --slurpfile batch "$RUNNER_TEMP/missing.json" '
+            [.outputs[] | select(.cached == false)] as $missing
+            | "Package recovery at \(.commit)",
+              "Missing NAR bytes: \([$missing[].narSize] | add // 0) / 146800640",
+              "    NAR bytes  Missing in batch  Store path",
+              ($missing[] | (.outPath | split("/")[-1][:32]) as $key
+                | "    \(.narSize)  \($batch[0] | index($key) != null)  \(.outPath)")
+          ' "$manifest" >> "$GITHUB_STEP_SUMMARY"
+          jq -e '[.outputs[] | select(.cached == false) | .narSize] | add // 0 | . <= 146800640' "$manifest"
+          if [[ "$MODE" != publish ]]; then exit 0; fi
+          mapfile -t misses < <(jq -r '.outputs[] | select(.cached == false) | .outPath' "$stage/outputs.json")
+          for path in "${misses[@]}"; do
+            nix-store --export "$path" | zstd -T0 -q > "$stage/${path##*/}.zst"
+          done
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: inputs.mode == 'publish'
+        with:
+          name: verified-store-${{ github.job }}
+          path: ${{ runner.temp }}/verified-store/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
+  publish-cache:
+    name: Publish tested Nix outputs
+    needs: package
+    if: >-
+      !cancelled() && github.repository == 'neohaskell/NeoHaskell' &&
+      ((github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main' &&
+        startsWith(github.ref, 'refs/heads/gh-readonly-queue/main/') &&
+        startsWith(github.workflow_ref, 'neohaskell/NeoHaskell/.github/workflows/ci.yml@')) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected &&
+        github.workflow_ref == 'neohaskell/NeoHaskell/.github/workflows/cache-recovery.yml@refs/heads/main' &&
+        needs.package.result == 'success' && inputs.mode == 'publish'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ci-cache
+    outputs:
+      receipt: ${{ steps.signed.outputs.artifact-id }}
+    env:
+      CACHES: https://cache.nixos.org https://neohaskell.cachix.org
+      CACHE_KEYS: >-
+        cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+        neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
+    steps:
+      - *nix
+      - *cachix
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          pattern: verified-store-*
+          path: ${{ runner.temp }}/verified-stores
+      - *checkout
+      - name: Import only verified outputs
+        run: |
+          nix eval --no-accept-flake-config --no-allow-import-from-derivation --no-update-lock-file --json \
+            .#legacyPackages.x86_64-linux.ciOwned --apply 'builtins.mapAttrs (_: p: [p.drvPath p.outPath])' > "$RUNNER_TEMP/owned.json"
+          tree=$(git rev-parse 'HEAD^{tree}')
+          cd "$RUNNER_TEMP/verified-stores"
+          jq -es --arg sha "$GITHUB_SHA" --arg tree "$tree" --slurpfile owned "$RUNNER_TEMP/owned.json" \
+            --arg framework "${{ github.event_name == 'merge_group' && inputs.framework }}" --arg package "${{ github.event_name == 'workflow_dispatch' || inputs.package }}" '
+            select(length == ([$framework, $package] | map(select(. == "true")) | length))
+            | select(all(.[]; (.outputs | length) > 0))
+            | select(all(.[].outputs[]; $owned[0][.attr] == [.drvPath, .outPath] and
+                (.cached | type == "boolean") and (.narSize | type == "number" and . > 0)))
+            | first as $first
+            | select(all(.[]; .commit == $sha and .tree == $tree and .system == "x86_64-linux"))
+            | [.[].outputs[]] | group_by(.outPath)
+            | select(length > 0 and all(.[]; (unique | length) == 1))
+            | map(first) as $outputs
+            | $first + {outputs: $outputs}
+          ' verified-store-*/outputs.json > "$RUNNER_TEMP/outputs.json"
+          manifest="$RUNNER_TEMP/outputs.json"
+          jq -e 'all(.outputs[]; (.outPath, .references[]) | test("^/nix/store/[0123456789abcdfghijklmnpqrsvwxyz]{32}-[A-Za-z0-9._+?=-]+$"))' "$manifest"
+          jq -r '.outputs[] | select(.cached == false) | .outPath' "$manifest" | sort > "$RUNNER_TEMP/cache-misses"
+          limit=104857600
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            limit=146800640
+            test -f verified-store-package/outputs.json
+            jq -e 'any(.outputs[]; .attr == "neo-pair") and
+              all(.outputs[]; .attr != "neo.rustDeps" or .cached)' "$manifest"
+          fi
+          jq -e --argjson limit "$limit" '[.outputs[] | select(.cached == false) | .narSize] | add // 0 | . <= $limit' "$manifest"
+          import_outputs() {
+            local receipt=$1 archive=$2 path=$3
+            jq -r --arg path "$path" '
+              [.outputs[] | select(.cached == false and ($path == "" or .outPath == $path))]
+              | ([.[].references[]] - [.[].outPath]) | unique[]
+            ' "$receipt" |
+              xargs -r nix-store --option require-sigs true --option builders "" --option max-jobs 0 \
+                --option substituters "$CACHES" --option trusted-public-keys "$CACHE_KEYS" --realise
+            zstd -dc "$archive" | nix-store --import >> "$RUNNER_TEMP/imported"
+          }
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ -s "$RUNNER_TEMP/cache-misses" ]]; then
+              jq -r '.outputs[] | .outPath as $out | ($out, .references[]) | "\(.) \($out)"' "$manifest" |
+                tsort | grep -Fx -f "$RUNNER_TEMP/cache-misses" > "$RUNNER_TEMP/import-order"
+              while read -r path; do
+                import_outputs "$manifest" "verified-store-package/${path##*/}.zst" "$path" < /dev/null
+              done < "$RUNNER_TEMP/import-order"
+            fi
+          else
+            for stage in verified-store-*; do
+              if [[ -f "$stage/outputs.zst" ]]; then
+                import_outputs "$stage/outputs.json" "$stage/outputs.zst" ""
+              fi
+            done
+          fi
+          touch "$RUNNER_TEMP/imported"
+          sort -u "$RUNNER_TEMP/imported" | diff -u "$RUNNER_TEMP/cache-misses" -
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            pair=$(jq -er '.["neo-pair"][1]' "$RUNNER_TEMP/owned.json")
+            nix-store --option require-sigs true --option builders "" --option max-jobs 0 \
+              --option substituters "$CACHES" --option trusted-public-keys "$CACHE_KEYS" --realise "$pair"
+            nix path-info -r "$pair" | sort -u > "$RUNNER_TEMP/package-closure"
+            comm -23 "$RUNNER_TEMP/cache-misses" "$RUNNER_TEMP/package-closure" > "$RUNNER_TEMP/unapproved"
+            test ! -s "$RUNNER_TEMP/unapproved"
+          fi
+          if [[ -s "$RUNNER_TEMP/cache-misses" ]]; then
+            nix path-info --stdin --json --json-format 1 < "$RUNNER_TEMP/cache-misses" |
+              jq -e --slurpfile receipt "$manifest" '
+                . as $actual | all($receipt[0].outputs[] | select(.cached == false);
+                  $actual[.outPath].narHash == .narHash and $actual[.outPath].narSize == .narSize
+                  and $actual[.outPath].references == .references)'
+            nix path-info -r --stdin < "$RUNNER_TEMP/cache-misses" | sort -u > "$RUNNER_TEMP/cache-closure"
+            comm -23 "$RUNNER_TEMP/cache-closure" "$RUNNER_TEMP/cache-misses" > "$RUNNER_TEMP/references"
+            if [[ -s "$RUNNER_TEMP/references" ]]; then
+              nix store verify --stdin --no-contents --sigs-needed 1 --option trusted-public-keys "$CACHE_KEYS" < "$RUNNER_TEMP/references"
+            fi
+            jq -Rnc '[inputs | split("/")[-1] | split("-")[0]]' < "$RUNNER_TEMP/cache-misses" > "$RUNNER_TEMP/approved-hashes.json"
+            # Cachix expands the closure and checks this endpoint before it uploads.
+            queries=$(mktemp -d "$RUNNER_TEMP/cache-query.XXXXXX")
+            split -l 20000 "$RUNNER_TEMP/cache-closure" "$queries/paths-"
+            for batch in "$queries"/paths-*; do
+              jq -Rnc '[inputs | split("/")[-1] | split("-")[0]]' < "$batch" > "$queries/request.json"
+              curl -q --fail --silent --show-error --retry 3 --max-time 30 --json @"$queries/request.json" \
+                https://cachix.org/api/v1/cache/neohaskell/narinfo |
+                jq -es --slurpfile approved "$RUNNER_TEMP/approved-hashes.json" --slurpfile requested "$queries/request.json" '
+                  if length != 1 or (.[0] | type) != "array" then error("Invalid Cachix missing-path response")
+                  else
+                    .[0] as $missing
+                    | (($missing - $approved[0]) + ($missing - $requested[0]) | unique) as $unexpected
+                    | if ($unexpected | length) == 0 then true
+                      else error("Cachix would upload unapproved paths: \($unexpected)") end
+                  end'
+            done
+          fi
+      - *current-main
+      - name: Publish the tested store paths
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CI_CACHE_AUTH_TOKEN }}
+        run: |
+          if [[ -s "$RUNNER_TEMP/cache-misses" ]]; then
+            : "${CACHIX_AUTH_TOKEN:?The ci-cache environment requires a Cachix write token}"
+            device=$(ip route show default | awk 'NR == 1 {print $5}')
+            counter="/sys/class/net/$device/statistics/tx_bytes"
+            before=$(cat "$counter")
+            cachix push neohaskell < "$RUNNER_TEMP/cache-misses"
+            echo "Runner network bytes sent during push (includes other traffic): $(($(cat "$counter") - before))" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Verify the signed outputs in an empty store
+        run: |
+          isolated="local?root=$(mktemp -d "$RUNNER_TEMP/ci-store.XXXXXX")"
+          manifest="$RUNNER_TEMP/outputs.json"
+          jq -r '.outputs[].outPath' "$manifest" > "$RUNNER_TEMP/readback"
+          xargs nix-store --store "$isolated" --option builders "" --option max-jobs 0 \
+            --option substituters "$CACHES" --option trusted-public-keys "$CACHE_KEYS" \
+            --option require-sigs true --option narinfo-cache-negative-ttl 0 --realise < "$RUNNER_TEMP/readback"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            nix store verify --store "$isolated" --all --sigs-needed 1 --option trusted-public-keys "$CACHE_KEYS"
+            nix store verify --store "$isolated" --stdin --no-contents --sigs-needed 1 \
+              --option trusted-public-keys "${CACHE_KEYS##* }" < "$RUNNER_TEMP/readback"
+          fi
+          nix path-info --store "$isolated" --stdin --json --json-format 1 < "$RUNNER_TEMP/readback" |
+            jq -e --slurpfile receipt "$manifest" '. as $actual | all($receipt[0].outputs[];
+              $actual[.outPath].narHash == .narHash and $actual[.outPath].narSize == .narSize and
+              $actual[.outPath].references == .references)'
+          while read -r path; do
+            key=${path##*/}
+            curl --fail --silent --show-error --retry 3 "https://neohaskell.cachix.org/${key%%-*}.narinfo" |
+              awk -v path="$path" '$1 == "FileSize:" { print path, $2; found=1 } END { exit !found }'
+          done < "$RUNNER_TEMP/cache-misses" > "$RUNNER_TEMP/payloads"
+          awk '{ bytes += $2 } END { print "Compressed NAR payload bytes:", bytes+0 }' "$RUNNER_TEMP/payloads" >> "$GITHUB_STEP_SUMMARY"
+          jq '[.outputs[] | select(.cached == false) | .narSize] | add // 0 | "New owned NAR bytes: \(.)"' -r "$manifest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        id: signed
+        with:
+          name: signed-outputs
+          path: ${{ runner.temp }}/outputs.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true

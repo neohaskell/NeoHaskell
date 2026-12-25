@@ -10,12 +10,14 @@ import sys
 
 WORKFLOW_INPUTS = {
     ".github/ci-paths.yml",
+    ".github/workflows/cache-recovery.yml",
     ".github/workflows/ci.yml",
     ".github/workflows/dependabot-auto-merge.yml",
     ".github/workflows/ops.yml",
     ".github/workflows/release.yml",
     "infra/cicd/affected_suites.py",
     "infra/cicd/test_affected_suites.py",
+    "infra/cicd/test_cache_recovery.py",
     "infra/cicd/tests.sh",
 }
 
