@@ -55,6 +55,18 @@ Run `nix build --impure --no-link --print-out-paths --file nix/tests/video-runti
 to extract audio with an empty ambient `PATH` and check that the packaged `neoctl`
 closure excludes FFmpeg.
 
+## Recover missing Linux package outputs
+
+Use [Recover package cache](../../.github/workflows/cache-recovery.yml) when missing package outputs exceed the normal 100 MiB CI budget. Recovery has a fixed limit of 140 MiB (146,800,640 uncompressed NAR bytes). It cannot publish a release or change pins.
+
+1. Run `gh workflow run cache-recovery.yml --ref main -f mode=plan`. This builds or substitutes the current Linux CLI and runs the same package checks as CI. It has no cache write secret and exports no store paths.
+2. Review the commit, missing paths and sizes in the run summary. The budget counts every individual 404. The batch API can omit those paths. Cachix may skip them during upload. A 404 alone does not establish a cause.
+3. Before publication, obtain approval for the run and for the exact `main` branch in the `ci-cache` environment. Keep the queue rule. Review all jobs that can use this environment before granting branch access. A queue-only environment blocks manual publication.
+4. Run `gh workflow run cache-recovery.yml --ref main -f mode=publish`. The workflow tests the current tip again. It accepts no prior run or caller-supplied paths. Both staging and import enforce the cap on the measured misses. A changed tip at the final check stops the upload.
+5. Require a successful signed readback and the `signed-outputs` artifact. The publisher restores the package outputs into an empty store with builds off. A failed readback can follow a partial upload. Inspect the missing paths and run a new plan before any retry.
+
+The budget measures uncompressed data. The publisher reports compressed payload sizes and runner network traffic separately. The latter includes other traffic. Repeated builds of the same derivation can differ in bytes. Readback checks the hashes, sizes and references of this run. A plan estimates a later run and never authorizes reuse of its outputs.
+
 ## Release verification
 
 GitHub builds Linux x86 and ARM packages. The workflow ends when both packages and the frozen release inputs are available. No GitHub job waits for a Mac.

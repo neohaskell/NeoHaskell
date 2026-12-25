@@ -152,6 +152,7 @@ jobs:
         run: python3 -B infra/cicd/test_affected_suites.py
       - name: Verify the transport and gate workflow contracts
         run: PYTHONPATH=core/tests/test/Http /usr/bin/python3 -B -m unittest test_transport_fixture.WorkflowTests
+      - run: /usr/bin/python3 -B infra/cicd/test_cache_recovery.py
       - run: sh infra/cicd/tests.sh
 
   dialect:
@@ -584,121 +585,12 @@ jobs:
     if: >-
       !cancelled() && needs.changes.result == 'success' &&
       needs.verify.result == 'success' && needs.changes.outputs.publish-cache == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    environment: ci-cache
-    env:
-      CACHES: https://cache.nixos.org https://neohaskell.cachix.org
-      CACHE_KEYS: >-
-        cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
-        neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
-    steps:
-      - *nix
-      - *cachix
-      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
-        with:
-          pattern: verified-store-*
-          path: ${{ runner.temp }}/verified-stores
-      - *checkout
-      - name: Import only the verified queue outputs
-        run: |
-          nix eval --no-accept-flake-config --no-allow-import-from-derivation --no-update-lock-file --json \
-            .#legacyPackages.x86_64-linux.ciOwned --apply 'builtins.mapAttrs (_: p: [p.drvPath p.outPath])' > "$RUNNER_TEMP/owned.json"
-          tree=$(git rev-parse 'HEAD^{tree}')
-          cd "$RUNNER_TEMP/verified-stores"
-          jq -es --arg sha "$GITHUB_SHA" --arg tree "$tree" --slurpfile owned "$RUNNER_TEMP/owned.json" \
-            --arg framework "${{ needs.changes.outputs.framework }}" --arg package "${{ needs.changes.outputs.package }}" '
-            select(length == ([$framework, $package] | map(select(. == "true")) | length))
-            | select(all(.[]; (.outputs | length) > 0))
-            | select(all(.[].outputs[]; $owned[0][.attr] == [.drvPath, .outPath] and
-                (.cached | type == "boolean") and (.narSize | type == "number" and . > 0)))
-            | first as $first
-            | select(all(.[]; .commit == $sha and .tree == $tree and .system == "x86_64-linux"))
-            | [.[].outputs[]] | group_by(.outPath)
-            | select(length > 0 and all(.[]; (unique | length) == 1))
-            | map(first) as $outputs
-            | $first + {outputs: $outputs}
-          ' verified-store-*/outputs.json > "$RUNNER_TEMP/outputs.json"
-          manifest="$RUNNER_TEMP/outputs.json"
-          jq -e 'all(.outputs[]; (.outPath, .references[]) | test("^/nix/store/[0123456789abcdfghijklmnpqrsvwxyz]{32}-[A-Za-z0-9._+?=-]+$"))' "$manifest"
-          jq -r '.outputs[] | select(.cached == false) | .outPath' "$manifest" | sort > "$RUNNER_TEMP/cache-misses"
-          jq -e '[.outputs[] | select(.cached == false) | .narSize] | add // 0 | . <= 104857600' "$manifest"
-          for stage in verified-store-*; do
-            if [[ -f "$stage/outputs.zst" ]]; then
-              jq -r '[.outputs[] | select(.cached == false)] | ([.[].references[]] - [.[].outPath]) | unique[]' "$stage/outputs.json" |
-                xargs -r nix-store --option require-sigs true --option builders "" --option max-jobs 0 \
-                  --option substituters "$CACHES" --option trusted-public-keys "$CACHE_KEYS" --realise
-              zstd -dc "$stage/outputs.zst" | nix-store --import >> "$RUNNER_TEMP/imported"
-            fi
-          done
-          touch "$RUNNER_TEMP/imported"
-          sort -u "$RUNNER_TEMP/imported" | diff -u "$RUNNER_TEMP/cache-misses" -
-          if [[ -s "$RUNNER_TEMP/cache-misses" ]]; then
-            nix path-info --stdin --json --json-format 1 < "$RUNNER_TEMP/cache-misses" |
-              jq -e --slurpfile receipt "$manifest" '
-                . as $actual | all($receipt[0].outputs[] | select(.cached == false);
-                  $actual[.outPath].narHash == .narHash and $actual[.outPath].narSize == .narSize
-                  and $actual[.outPath].references == .references)'
-            nix path-info -r --stdin < "$RUNNER_TEMP/cache-misses" | sort -u > "$RUNNER_TEMP/cache-closure"
-            comm -23 "$RUNNER_TEMP/cache-closure" "$RUNNER_TEMP/cache-misses" > "$RUNNER_TEMP/references"
-            if [[ -s "$RUNNER_TEMP/references" ]]; then
-              nix store verify --stdin --no-contents --sigs-needed 1 --option trusted-public-keys "$CACHE_KEYS" < "$RUNNER_TEMP/references"
-            fi
-            jq -Rnc '[inputs | split("/")[-1] | split("-")[0]]' < "$RUNNER_TEMP/cache-misses" > "$RUNNER_TEMP/approved-hashes.json"
-            # Cachix expands the closure and checks this endpoint before it uploads.
-            queries=$(mktemp -d "$RUNNER_TEMP/cache-query.XXXXXX")
-            split -l 20000 "$RUNNER_TEMP/cache-closure" "$queries/paths-"
-            for batch in "$queries"/paths-*; do
-              jq -Rnc '[inputs | split("/")[-1] | split("-")[0]]' < "$batch" > "$queries/request.json"
-              curl -q --fail --silent --show-error --retry 3 --max-time 30 --json @"$queries/request.json" \
-                https://cachix.org/api/v1/cache/neohaskell/narinfo |
-                jq -es --slurpfile approved "$RUNNER_TEMP/approved-hashes.json" --slurpfile requested "$queries/request.json" '
-                  if length != 1 or (.[0] | type) != "array" then error("Invalid Cachix missing-path response")
-                  else
-                    .[0] as $missing
-                    | (($missing - $approved[0]) + ($missing - $requested[0]) | unique) as $unexpected
-                    | if ($unexpected | length) == 0 then true
-                      else error("Cachix would upload unapproved paths: \($unexpected)") end
-                  end'
-            done
-          fi
-      - name: Publish the tested store paths
-        env:
-          CACHIX_AUTH_TOKEN: ${{ secrets.CI_CACHE_AUTH_TOKEN }}
-        run: |
-          if [[ -s "$RUNNER_TEMP/cache-misses" ]]; then
-            : "${CACHIX_AUTH_TOKEN:?The ci-cache environment requires a Cachix write token}"
-            device=$(ip route show default | awk 'NR == 1 {print $5}')
-            counter="/sys/class/net/$device/statistics/tx_bytes"
-            before=$(cat "$counter")
-            cachix push neohaskell < "$RUNNER_TEMP/cache-misses"
-            echo "Runner network bytes sent during push (includes other traffic): $(($(cat "$counter") - before))" >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Verify the signed outputs in an empty store
-        run: |
-          isolated="local?root=$(mktemp -d "$RUNNER_TEMP/ci-store.XXXXXX")"
-          manifest="$RUNNER_TEMP/outputs.json"
-          jq -r '.outputs[].outPath' "$manifest" > "$RUNNER_TEMP/readback"
-          xargs nix-store --store "$isolated" --option builders "" --option max-jobs 0 \
-            --option substituters "$CACHES" --option trusted-public-keys "$CACHE_KEYS" \
-            --option require-sigs true --option narinfo-cache-negative-ttl 0 --realise < "$RUNNER_TEMP/readback"
-          nix path-info --store "$isolated" --stdin --json --json-format 1 < "$RUNNER_TEMP/readback" |
-            jq -e --slurpfile receipt "$manifest" '. as $actual | all($receipt[0].outputs[];
-              $actual[.outPath].narHash == .narHash and $actual[.outPath].narSize == .narSize)'
-          while read -r path; do
-            key=${path##*/}
-            curl --fail --silent --show-error --retry 3 "https://neohaskell.cachix.org/${key%%-*}.narinfo" |
-              awk -v path="$path" '$1 == "FileSize:" { print path, $2; found=1 } END { exit !found }'
-          done < "$RUNNER_TEMP/cache-misses" > "$RUNNER_TEMP/payloads"
-          awk '{ bytes += $2 } END { print "Compressed NAR payload bytes:", bytes+0 }' "$RUNNER_TEMP/payloads" >> "$GITHUB_STEP_SUMMARY"
-          jq '[.outputs[] | select(.cached == false) | .narSize] | add // 0 | "New owned NAR bytes: \(.)"' -r "$manifest" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        with:
-          name: signed-outputs
-          path: ${{ runner.temp }}/outputs.json
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true
+    uses: ./.github/workflows/cache-recovery.yml
+    secrets:
+      CI_CACHE_AUTH_TOKEN: ${{ secrets.CI_CACHE_AUTH_TOKEN }}
+    with:
+      framework: ${{ needs.changes.outputs.framework == 'true' }}
+      package: ${{ needs.changes.outputs.package == 'true' }}
 
   verify:
     name: Verify selected jobs
@@ -759,10 +651,12 @@ jobs:
           VERIFICATION: ${{ needs.verify.result }}
           CACHE_SELECTED: ${{ needs.changes.outputs.publish-cache }}
           CACHE_PUBLICATION: ${{ needs.publish-cache.result }}
+          CACHE_RECEIPT: ${{ needs.publish-cache.outputs.receipt }}
         run: |
           test "$VERIFICATION" = success
           case "$CACHE_SELECTED:$CACHE_PUBLICATION" in
-            true:success|false:skipped) ;;
+            true:success) test -n "$CACHE_RECEIPT" ;;
+            false:skipped) ;;
             *) echo "::error::Cache selected=$CACHE_SELECTED, result=$CACHE_PUBLICATION"; exit 1 ;;
           esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

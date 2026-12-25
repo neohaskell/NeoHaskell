@@ -11,7 +11,8 @@ if grep -nE 'dist-newstyle|actions/cache|nightly-bench|bench\.py' "$@" ||
   echo 'CI must use Nix outputs and the native, protected Cachix publisher.' >&2
   exit 1
 fi
-test "$(grep -c 'cachix push neohaskell' "$1")" = 1
+test "$(grep -l 'cachix push neohaskell' .github/workflows/*.yml)" = .github/workflows/cache-recovery.yml
+test "$(grep -c 'cachix push neohaskell' .github/workflows/cache-recovery.yml)" = 1
 python3 -B "$helpers/test_nix_outputs.py"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
