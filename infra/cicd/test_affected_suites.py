@@ -63,8 +63,8 @@ class SuiteSelection(unittest.TestCase):
         regular = self.source("nhcore-tests", "test/Http/ClientRawSpec.hs")
         self.assertEqual(classify([regular], self.files)[0], "affected")
 
-    def test_unknown_owner_and_infrastructure_fall_back_to_full(self):
-        for path in [".github/workflows/ci.yml", "nix/shells.nix", "cabal.project", "unknown/build.py"]:
+    def test_unknown_owner_and_shared_build_inputs_fall_back_to_full(self):
+        for path in [".github/unknown", "infra/cicd/unknown", "nix/shells.nix", "cabal.project", "unknown/build.py"]:
             with self.subTest(path=path):
                 self.assertEqual(classify([Path(path)], self.files)[0], "full")
 
@@ -109,6 +109,24 @@ class ProjectSelection(unittest.TestCase):
         self.assertEqual(self.output.read_text(), f"mode={mode}\ncabal-input={kind}\n")
         if mode == "full":
             self.assertIn("full framework checks", result.stderr)
+
+    def test_workflow_edits_leave_framework_selection_to_the_other_inputs(self):
+        self.write("library/example.cabal", "name: example\n")
+        self.commit("workspace package")
+        self.write(".github/workflows/ci.yml", "name: CI\n")
+        self.write(".github/workflows/dependabot-auto-merge.yml", "name: Dependabot\n")
+        self.write(".github/workflows/ops.yml", "name: Operations\n")
+        self.write(".github/workflows/release.yml", "name: Release\n")
+        self.write(".github/ci-paths.yml", "framework: []\n")
+        self.write("infra/cicd/tests.sh", "true\n")
+        self.write("infra/cicd/affected_suites.py", "pass\n")
+        self.write("infra/cicd/test_affected_suites.py", "pass\n")
+        self.commit("CI only")
+        self.scope("none", "none")
+        self.write(".github/workflows/ci.yml", "name: Checks\n")
+        self.write("library/Example.hs", "module Example where\n")
+        self.commit("CI and library")
+        self.scope("affected", "package")
 
     def test_new_and_moved_package_is_routed(self):
         self.write("docs/writer/writer.cabal", "name: writer\n")

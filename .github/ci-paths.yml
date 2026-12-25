@@ -4,7 +4,7 @@ agent-tools:
   - '.agents/**'
 ci-implementation:
   - '.github/ci-paths.yml'
-  - '.github/workflows/ci.yml'
+  - '.github/workflows/{ci,dependabot-auto-merge}.yml'
   - '.hlint/{cabal_extensions,source_rules}.py'
   - 'infra/cicd/lint-dialect.sh'
   - 'infra/cicd/{affected_suites,test_affected_suites,nix_outputs,test_nix_outputs}.py'
@@ -38,12 +38,14 @@ rust:
   - 'nix/shells.nix'
   - '.cargo/**'
 package:
+  - '.github/workflows/release.yml'
   - 'neo/**'
   - 'nix/{haskell-packages,mk-neo-project,neo-package,shells}.nix'
   - '**/package.nix'
   - 'flake.{nix,lock}'
   - 'installer/**'
   - 'infra/cicd/smoke-consumer.sh'
+  - 'infra/cicd/release-notes.sh'
 consumer:
   - 'nix/{haskell-packages,mk-neo-project,neo-package,shells}.nix'
   - '**/package.nix'
