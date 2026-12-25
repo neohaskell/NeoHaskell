@@ -151,9 +151,15 @@ jobs:
       - *nix
       - *cachix
       - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        if: github.event_name == 'workflow_dispatch' || inputs.package
         with:
-          pattern: verified-store-*
-          path: ${{ runner.temp }}/verified-stores
+          name: verified-store-package
+          path: ${{ runner.temp }}/verified-stores/verified-store-package
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        if: github.event_name == 'merge_group' && inputs.framework
+        with:
+          name: verified-store-framework
+          path: ${{ runner.temp }}/verified-stores/verified-store-framework
       - *checkout
       - name: Import only verified outputs
         run: |

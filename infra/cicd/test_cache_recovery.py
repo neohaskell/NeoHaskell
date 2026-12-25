@@ -65,6 +65,20 @@ class Recovery(unittest.TestCase):
         for name in ("Build and verify", "Verify the packaged pair"):
             self.assertEqual(script(PACKAGE, name), script(CI["package"], name))
 
+    def test_each_selected_producer_downloads_into_its_own_directory_in_this_run(self):
+        downloads = [step for step in PUBLISH["steps"]
+                     if step.get("uses", "").startswith("actions/download-artifact@")]
+        selectors = {
+            "verified-store-package": "github.event_name == 'workflow_dispatch' || inputs.package",
+            "verified-store-framework": "github.event_name == 'merge_group' && inputs.framework",
+        }
+        self.assertCountEqual([step["with"].get("name") for step in downloads], selectors.keys())
+        for step in downloads:
+            name = step["with"]["name"]
+            self.assertEqual(step["if"], selectors[name])
+            self.assertEqual(step["with"], {"name": name, "path": "${{ runner.temp }}/verified-stores/" + name})
+            self.assertNotIn("continue-on-error", step)
+
     def test_both_guards_reject_foreign_unprotected_and_stale_sources(self):
         current = dict(GITHUB_REPOSITORY="neohaskell/NeoHaskell", GITHUB_REF="refs/heads/main",
                        GITHUB_REF_PROTECTED="true", MODE="publish", TIP=self.sha)
