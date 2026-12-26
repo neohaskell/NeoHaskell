@@ -51,7 +51,7 @@ common common_cfg
 library
   import: common_cfg
   default-language: GHC2021
-  hs-source-dirs: src, internal
+  hs-source-dirs: src
   exposed-modules:
     Application
     Command
@@ -60,6 +60,7 @@ library
     Service
     Service.Application
     Service.Application.Capability
+    Service.Application.InboundWorker
     Service.Application.Integrations
     Service.Application.Transports
     Service.Application.Types
@@ -92,7 +93,6 @@ library
     Service.ServiceDefinition
     Service.ServiceDefinition.Core
     Service.SnapshotCache.InMemory
-  other-modules: Service.Application.InboundWorker
   build-depends:
     aeson,
     base,

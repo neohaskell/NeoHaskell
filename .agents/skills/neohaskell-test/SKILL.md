@@ -15,11 +15,12 @@ Run the repository commands through the [pinned Nix shell](../nix-haskell-tools/
 
 Keep all package test sources under the owning package's `test/` directory.
 Never create a sibling test directory. Prefer the existing test suite or
-test package. If a separate component needs private modules, keep its tests
-under `test/` and compile the production source without exposing those modules.
+test package. When a spec needs a production module, import it from the owning
+library. Expose the module from that library under its normal name if needed.
 
 Use unqualified `import Test` from `nh-contracts-test-kit` in every new spec.
-Write `spec :: Spec Unit` with `describe`, `it` and `actual |> shouldBe expected`.
+Write `spec :: Spec Unit` with `describe` and `it`. Pass the expected value first
+to `shouldBe`, as in `actual |> shouldBe expected`.
 Do not import `Test.Hspec` directly or qualify the test DSL. Use the fixture
 hooks from `Test` for supported types and manage other fixtures in `Task`.
 
