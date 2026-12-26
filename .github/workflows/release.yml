@@ -512,7 +512,7 @@ jobs:
           echo "FINALIZATION=$FINALIZATION" >> "$GITHUB_ENV"
           python3 -B workflow-source/installer/release/finalize.py recover \
             "$RUN_ID" "$MAC_SHA256" "$FINALIZATION" > "$FINALIZATION/state.json"
-          jq -r '"revision=\(.revision)", "version=\(.version)", "disposition=\(.disposition)"' \
+          jq -r '"revision=\(.revision)", "version=\(.version)", "disposition=\(.disposition)", "verify_only=\(.verify_only)"' \
             "$FINALIZATION/state.json" >> "$GITHUB_OUTPUT"
           jq -r '"Release \(.tag) at \(.revision) has disposition \(.disposition)."' \
             "$FINALIZATION/state.json" >> "$GITHUB_STEP_SUMMARY"
@@ -550,7 +550,7 @@ jobs:
         working-directory: source
         run: python3 -B installer/release/finalize.py assemble "$FINALIZATION" "$PWD"
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        if: steps.recover.outputs.disposition == 'draft'
+        if: steps.recover.outputs.disposition == 'draft' && steps.recover.outputs.verify_only != 'true'
         with:
           name: release-distribution
           path: ${{ env.FINALIZATION }}/release-assets
@@ -578,33 +578,66 @@ jobs:
           python3 -B installer/release/finalize.py verify-signed-roots "$FINALIZATION/release-assets" "$PWD" "$openssl/bin/openssl"
       - name: Upload and verify draft assets
         if: steps.recover.outputs.disposition == 'draft'
-        working-directory: source
+        working-directory: workflow-source
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN || github.token }}
         run: python3 -B installer/release/finalize.py upload "$FINALIZATION/state.json" "$FINALIZATION/release-assets"
       - name: Pin and verify the release tool pairs
         if: steps.recover.outputs.disposition != 'superseded'
+        shell: bash
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
           VERSION: ${{ steps.recover.outputs.version }}
         run: |
-          curl -fsS --max-time 30 https://app.cachix.org/api/v1/cache/neohaskell/pin > "$RUNNER_TEMP/pins.json"
-          for system in x86_64-linux aarch64-linux aarch64-darwin; do
-            path=$(jq -er --arg system "$system" '.packages[$system].pair.store_path' "$FINALIZATION/release-assets/candidate.json")
-            name="neo-$VERSION-$system"
-            existing=$(jq -er --arg name "$name" --arg path "$path" '
-              map(select(.name == $name)) |
-              if length == 0 then "absent"
-              elif length == 1 and .[0].lastRevision.storePath == $path and .[0].lastRevision.orphaned == false then "present"
-              else error("Existing pin conflicts with the release") end' "$RUNNER_TEMP/pins.json")
-            if [[ "$existing" == absent ]]; then cachix pin neohaskell "$name" "$path" --keep-forever; fi
-          done
-          curl -fsS --max-time 30 https://app.cachix.org/api/v1/cache/neohaskell/pin |
-            jq -e --arg version "$VERSION" --slurpfile core "$FINALIZATION/release-assets/candidate.json" '
-              . as $pins | all($core[0].packages | to_entries[];
-                . as $package | [$pins[] | select(.name == "neo-\($version)-\($package.key)")] |
-                length == 1 and .[0].lastRevision.storePath == $package.value.pair.store_path
-                  and .[0].lastRevision.orphaned == false)'
+          pins_endpoint=https://app.cachix.org/api/v1/cache/neohaskell/pin
+          desired=$(jq -ces --arg version "$VERSION" '
+            ["x86_64-linux", "aarch64-linux", "aarch64-darwin"] as $systems |
+            if length != 1 or .[0].version != $version or (.[0].packages | keys) != ($systems | sort)
+            then error("Invalid candidate pin targets") else .[0].packages end |
+            . as $packages | [$systems[] | . as $system |
+              {name: "neo-\($version)-\($system)", storePath: $packages[$system].pair.store_path,
+               artifacts: [], keep: {tag: "Forever"}}] |
+            if all(.[]; .storePath | type == "string" and startswith("/nix/store/")) then .
+            else error("Invalid candidate pin store path") end' "$FINALIZATION/release-assets/candidate.json")
+
+          missing_pins() {
+            local status
+            status=$(curl -q -fsS --max-time 30 --output "$RUNNER_TEMP/pins.json" \
+              --write-out '%{http_code}' "$pins_endpoint") || return 1
+            if [[ "$status" != 200 ]]; then
+              echo "::error::Cachix pin inventory returned HTTP $status" >&2
+              return 1
+            fi
+            jq -ces --argjson desired "$desired" '
+              if length != 1 or (.[0] | type) != "array" or any(.[0][]; (.name | type) != "string")
+              then error("Invalid Cachix pin inventory") else .[0] end |
+              . as $existing | [$desired[] | . as $pin | [$existing[] | select(.name == $pin.name)] |
+                if length == 0 then $pin
+                elif length == 1 and .[0].lastRevision.storePath == $pin.storePath
+                  and .[0].lastRevision.orphaned == false and .[0].keep == $pin.keep then empty
+                else error("Existing pin conflicts with the release: \($pin.name)") end]' "$RUNNER_TEMP/pins.json"
+          }
+
+          missing=$(missing_pins)
+          if [[ "$missing" != '[]' ]]; then
+            : "${CACHIX_AUTH_TOKEN:?Missing Cachix pinning token}"
+            payloads=$(jq -c '.[]' <<< "$missing")
+            while IFS= read -r payload; do
+              name=$(jq -er .name <<< "$payload")
+              status=$(printf 'Authorization: Bearer %s\n' "$CACHIX_AUTH_TOKEN" |
+                curl -q -fsS --max-time 30 --output /dev/null --write-out '%{http_code}' \
+                  --header @- --header 'Content-Type: application/json' --data-binary "$payload" "$pins_endpoint")
+              if [[ "$status" != 200 ]]; then
+                echo "::error::Cachix pin creation for $name returned HTTP $status"
+                exit 1
+              fi
+            done <<< "$payloads"
+          fi
+          remaining=$(missing_pins)
+          if [[ "$remaining" != '[]' ]]; then
+            echo '::error::Cachix pin readback is missing release tool pairs'
+            exit 1
+          fi
       - name: Publish the verified and pinned draft
         if: steps.recover.outputs.disposition == 'draft'
         working-directory: source
@@ -638,7 +671,7 @@ jobs:
           if-no-files-found: error
           overwrite: true
       - name: Remove the completed Mac staging draft
-        if: steps.recover.outputs.disposition != 'superseded'
+        if: steps.recover.outputs.disposition != 'superseded' && steps.recover.outputs.verify_only != 'true'
         working-directory: source
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN || github.token }}

@@ -60,7 +60,9 @@ def select_release(releases, revision):
 
 def staging_release(releases, run):
     tag = f"neo-mac-handoff-{run['id']}"
-    matching = [row for row in releases if row["tag_name"] == tag]
+    matching = [row for row in releases if row["tag_name"] == tag or (
+        re.fullmatch(r"untagged-[0-9a-f]+", row["tag_name"])
+        and re.fullmatch(rf"{tag} sha256:[0-9a-f]{{64}}", row["name"] or ""))]
     require(len(matching) <= 1, "Duplicate Mac staging drafts")
     if not matching:
         return None
@@ -130,11 +132,17 @@ def recover(run_id, mac_digest, directory):
         return result
     staging = staging_release(releases, run)
     result["staging"] = staging["id"] if staging else None
+    result["verify_only"] = staging is not None and staging["tag_name"].startswith("untagged-")
     if disposition == "published":
         return result
     require(release["name"] == f"{tag} (run {run_id})", "The canonical draft is reserved for a different Linux run")
     require(staging is not None, "The selected draft has no frozen Mac handoff")
-    result["mac_digest"] = selected_mac_digest(staging, mac_digest)
+    if result["verify_only"]:
+        require(staging["name"] == f"neo-mac-handoff-{run_id} sha256:{mac_digest}",
+                "The untagged Mac archive differs from the requested digest")
+        result["mac_digest"] = mac_digest
+    else:
+        result["mac_digest"] = selected_mac_digest(staging, mac_digest)
     artifacts = mac.frozen_artifacts(run, datetime.now(timezone.utc))
     require(json.loads(staging["body"]) == artifacts, "Linux artifacts changed after the handoff")
     inputs = directory / "release-inputs"
@@ -187,10 +195,15 @@ def select_mac_archive(info):
     run = {"id": info["run_id"], "head_sha": info["revision"]}
     require(staging_release([stage], run) is not None, "The Mac staging draft changed")
     digest = info["mac_digest"]
+    if info["verify_only"]:
+        require(stage["name"] == f"neo-mac-handoff-{info['run_id']} sha256:{digest}",
+                "The selected Mac staging draft changed")
+        return
     require(selected_mac_digest(stage, digest) == digest, "A different Mac archive was selected during finalization")
     title = f"{stage['tag_name']} sha256:{digest}"
     if stage["name"] == stage["tag_name"]:
-        gh("api", "--method", "PATCH", f"repos/{mac.REPOSITORY}/releases/{stage_id}", "-f", f"name={title}", capture=True)
+        gh("api", "--method", "PATCH", f"repos/{mac.REPOSITORY}/releases/{stage_id}", "-f", f"tag_name={stage['tag_name']}",
+           "-f", f"name={title}", capture=True)
         require(mac.api(f"releases/{stage_id}")["name"] == title, "GitHub did not persist the verified Mac archive selection")
 
 
@@ -199,6 +212,10 @@ def upload_distribution(info, distribution):
     require(release["tag_name"] == info["tag"] and release["target_commitish"] == info["revision"]
             and release["draft"] is True and release["prerelease"] is False, "The canonical draft changed before upload")
     expected = {path.name: "sha256:" + assembly.file_identity(path)["sha256"] for path in distribution.iterdir()}
+    if info.get("verify_only"):
+        select_mac_archive(info)
+        verify_assets(info, expected)
+        return
     assets = release_assets(info["release"])
     require(assets.keys() <= expected.keys(), "The canonical draft has unexpected assets")
     for name, row in assets.items():
