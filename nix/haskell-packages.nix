@@ -205,13 +205,9 @@ pkgs.haskellPackages.extend (
     nh-runtime = package "nh-runtime" ../packages/nh-runtime [
       "nh-runtime.cabal"
       "src"
-      "test/internal"
+      "internal"
     ];
-    nh-runtime-tests = package "nh-runtime-tests" ../packages/nh-runtime/test [
-      "Main.hs"
-      "Service"
-      "nh-runtime-tests.cabal"
-    ];
+    nh-runtime-tests = package "nh-runtime-tests" ../packages/nh-runtime/test [ ];
     nh-schema = package "nh-schema" ../packages/nh-schema [
       "nh-schema.cabal"
       "src"

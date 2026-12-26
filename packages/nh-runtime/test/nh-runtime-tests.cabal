@@ -53,9 +53,11 @@ test-suite nh-runtime-test
   import: common_cfg
   type: exitcode-stdio-1.0
   default-language: GHC2021
-  hs-source-dirs: .
+  hs-source-dirs: ., ../internal
   main-is: Main.hs
   other-modules:
+    Service.Application.InboundWorker
+    Service.Application.InboundWorkerSpec
     Service.EventStore.InMemorySpec
     Service.QueryObjectStore.InMemorySpec
     Service.SnapshotCache.InMemorySpec

@@ -1,5 +1,5 @@
 -- | Exercise inbound retries with controlled dispatch and delay operations.
-module InboundWorkerSpec (spec) where
+module Service.Application.InboundWorkerSpec (spec) where
 
 import Array (Array)
 import Array qualified
@@ -16,7 +16,7 @@ import Service.Application.InboundWorker qualified as InboundWorker
 import Service.Command.Core (NameOf)
 import Task (Task)
 import Task qualified
-import Test.Hspec qualified as Hspec
+import Test
 import Text (Text)
 
 
@@ -33,28 +33,25 @@ data Attempt
   | Finish
 
 
-spec :: Hspec.Spec
+spec :: Spec Unit
 spec = do
-  Hspec.describe "Inbound worker retries" do
-    Hspec.it "resets the next delay after successful emissions in the same attempt" do
-      (delays, emitted) <- Task.runOrPanic do
-        runScript [Fail, EmitThenFail [0, 99], EmitThenFail [1, 2], Fail, Finish]
-      Hspec.shouldBe (Array.toLinkedList delays) [1000, 2000, 1000, 2000]
-      Hspec.shouldBe (Array.toLinkedList emitted) [0, 1, 2]
+  describe "Inbound worker retries" do
+    it "resets the next delay after successful emissions in the same attempt" \_ -> do
+      (delays, emitted) <- runScript [Fail, EmitThenFail [0, 99], EmitThenFail [1, 2], Fail, Finish]
+      delays |> shouldBe [1000, 2000, 1000, 2000]
+      emitted |> shouldBe [0, 1, 2]
 
-    Hspec.it "doubles consecutive failure delays and keeps the 60000ms cap" do
-      (delays, _) <- Task.runOrPanic do
-        runScript (Array.repeat 8 Fail |> Array.push Finish)
-      Hspec.shouldBe (Array.toLinkedList delays) [1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000]
+    it "doubles consecutive failure delays and keeps the 60000ms cap" \_ -> do
+      (delays, _) <- runScript (Array.repeat 8 Fail |> Array.push Finish)
+      delays |> shouldBe [1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000]
 
-    Hspec.it "keeps retry delay independent across workers and cancels during a retry" do
-      (otherDelays, workerDelays) <- Task.runOrPanic do
-        outcome <- AsyncTask.race observeIndependentWorkers (AsyncTask.sleep 5000)
-        case outcome of
-          AsyncTask.LeftWon delays -> Task.yield delays
-          AsyncTask.RightWon _ -> Task.throw "workers did not reach their retry checkpoints"
-      Hspec.shouldBe (Array.toLinkedList otherDelays) [1000, 1000]
-      Hspec.shouldBe workerDelays (1000, 2000, 4000)
+    it "keeps retry delay independent across workers and cancels during a retry" \_ -> do
+      outcome <- AsyncTask.race observeIndependentWorkers (AsyncTask.sleep 5000)
+      case outcome of
+        AsyncTask.LeftWon (otherDelays, workerDelays) -> do
+          otherDelays |> shouldBe [1000, 1000]
+          workerDelays |> shouldBe (1000, 2000, 4000)
+        AsyncTask.RightWon _ -> fail "workers did not reach their retry checkpoints"
 
 
 runScript :: Array Attempt -> Task Text (Array Int, Array Int)

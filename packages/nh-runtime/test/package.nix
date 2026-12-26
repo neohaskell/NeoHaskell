@@ -7,8 +7,19 @@
   nh-foundations,
   nh-runtime,
   nhcore,
+  pkgs,
 }:
 {
+  src = pkgs.lib.fileset.toSource {
+    root = ../.;
+    fileset = pkgs.lib.fileset.unions [
+      ./nh-runtime-tests.cabal
+      ./Main.hs
+      ./Service
+      ../internal
+    ];
+  };
+  sourceRoot = "source/test";
   testHaskellDepends = [
     base
     hspec
