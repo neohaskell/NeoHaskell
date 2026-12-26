@@ -2,6 +2,7 @@
 -- The application supplies the delay and command dispatch operations.
 module Service.Application.InboundWorker (run) where
 
+import AtomicVar qualified
 import Basics
 import Integration qualified
 import Log qualified
@@ -18,18 +19,25 @@ run ::
   Integration.Inbound ->
   Task Text Unit
 run sleep emitCommand inboundIntegration = do
+  let initialBackoffMs = 1000
   let runAttempt :: Int -> Task Text Unit
       runAttempt backoffMs = do
-        result <- Integration.runInbound inboundIntegration emitCommand
+        emittedSuccessfully <- AtomicVar.containing False
+        let emitAndRecordSuccess payload = do
+              emitCommand payload
+              AtomicVar.set True emittedSuccessfully
+        result <- Integration.runInbound inboundIntegration emitAndRecordSuccess
           |> Task.mapError toText
           |> Task.asResult
         case result of
           Err err -> do
+            hasEmitted <- AtomicVar.peek emittedSuccessfully
+            let retryDelayMs = if hasEmitted then initialBackoffMs else backoffMs
             Log.withScope [("component", "Integration")] do
-              Log.warn [fmt|Inbound worker error: #{err}. Restarting in #{backoffMs}ms...|]
+              Log.warn [fmt|Inbound worker error: #{err}. Restarting in #{retryDelayMs}ms...|]
                 |> Task.ignoreError
-            sleep backoffMs
-            let nextBackoff = min (backoffMs * 2) 60000
+            sleep retryDelayMs
+            let nextBackoff = min (retryDelayMs * 2) 60000
             runAttempt nextBackoff
           Ok _ -> Task.yield unit
-  runAttempt 1000
+  runAttempt initialBackoffMs
