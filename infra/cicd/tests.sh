@@ -4,7 +4,18 @@ set -eu
 helpers=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 cd "$helpers/../.."
 set -- .github/workflows/ci.yml .github/workflows/release.yml .github/workflows/ops.yml
-actionlint -shellcheck= .github/workflows/*.yml
+for workflow in .github/workflows/*.yml; do
+  if [ "$workflow" = "$2" ]; then
+    # actionlint 1.7.12 predates GitHub's queue key. Check that key exactly here.
+    test "$(grep -E '^[[:space:]]+queue:' "$workflow")" = '  queue: max
+      queue: max'
+    actionlint -shellcheck= -ignore '^unexpected key "queue" for "concurrency" section[.]' "$workflow"
+  else
+    actionlint -shellcheck= "$workflow"
+  fi
+done
+python3 -B "$helpers/test_release_trigger.py"
+python3 -B "$helpers/test_reserve_release.py"
 if grep -nE 'dist-newstyle|actions/cache|nightly-bench|bench\.py' "$@" ||
    grep -nE '\.agents/' "$2" "$3" ||
    git grep -nE 'cachix[[:space:]]+push' -- 'infra/cicd/*.sh' 'infra/cicd/*.py' ':!infra/cicd/tests.sh'; then
