@@ -2,6 +2,8 @@
   aeson,
   base,
   hashable,
+  hspec,
+  hspec-discover,
   nh-contracts,
   nh-foundations,
   nh-schema,
@@ -25,4 +27,12 @@
     template-haskell
     transformers
   ];
+  doCheck = false;
+  testHaskellDepends = [
+    base
+    hspec
+    nh-contracts
+    nh-foundations
+  ];
+  testToolDepends = [ hspec-discover ];
 }

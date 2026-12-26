@@ -173,6 +173,7 @@
             "nh-launcher"
             "nh-postgres"
             "nh-query-store-postgres"
+            "nh-runtime"
             "nh-schema"
             "nh-transport-cli"
             "nh-transport-mcp"

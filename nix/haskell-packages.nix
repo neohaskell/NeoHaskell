@@ -205,6 +205,7 @@ pkgs.haskellPackages.extend (
     nh-runtime = package "nh-runtime" ../packages/nh-runtime [
       "nh-runtime.cabal"
       "src"
+      "worker-test"
     ];
     nh-runtime-tests = package "nh-runtime-tests" ../packages/nh-runtime/test [
       "Main.hs"

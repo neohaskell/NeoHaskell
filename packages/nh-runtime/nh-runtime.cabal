@@ -92,6 +92,7 @@ library
     Service.ServiceDefinition
     Service.ServiceDefinition.Core
     Service.SnapshotCache.InMemory
+  other-modules: Service.Application.InboundWorker
   build-depends:
     aeson,
     base,
@@ -104,3 +105,18 @@ library
     safe-coloured-text,
     template-haskell,
     transformers
+
+test-suite nh-runtime-inbound-worker-test
+  import: common_cfg
+  type: exitcode-stdio-1.0
+  default-language: GHC2021
+  hs-source-dirs: worker-test, src
+  main-is: Main.hs
+  other-modules:
+    InboundWorkerSpec
+    Service.Application.InboundWorker
+  build-depends:
+    base,
+    hspec,
+    nh-contracts,
+    nh-foundations
