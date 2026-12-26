@@ -11,6 +11,13 @@ Run the repository commands through the [pinned Nix shell](../nix-haskell-tools/
 - Run the PostgreSQL and Hurl testbed with `nix develop .#ci --command bash testbed/scripts/run-tests.sh`.
 - For a focused Hspec selection, run the [TDD runner](../tdd/SKILL.md) with `nix develop --command .agents/skills/tdd/scripts/test-match <pattern> [suite]`.
 
+## Package test layout
+
+Keep all package test sources under the owning package's `test/` directory.
+Never create a sibling test directory. Prefer the existing test suite or
+test package. If a separate component needs private modules, keep its tests
+under `test/` and compile the production source without exposing those modules.
+
 ## Adding Hspec suites
 
 Use `hspec-discover` with a one-line `Main.hs` containing
