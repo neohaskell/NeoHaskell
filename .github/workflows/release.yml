@@ -154,7 +154,7 @@ jobs:
           name=release-inputs
           if [[ $(cat release-inputs/publish) == true ]]; then name="proposal-$GITHUB_RUN_ATTEMPT"; fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.notes.outputs.version != ''
         with:
           name: ${{ steps.package.outputs.name }}
@@ -189,7 +189,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN || github.token }}
         run: python3 -B infra/cicd/reserve_release.py
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.reserve.outputs.selected == 'true'
         with:
           name: release-inputs
@@ -309,7 +309,7 @@ jobs:
           python3 -B installer/release/installer_platform.py --target "$TARGET" \
             --out platform --pair "$RUNNER_TEMP/neo-pair" --inputs release-inputs "${args[@]}"
           (cd platform && shasum -a 256 ./* > PLATFORM-SHA256SUMS)
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-platform-${{ matrix.system }}
           path: platform
@@ -549,7 +549,7 @@ jobs:
         if: steps.recover.outputs.disposition == 'draft'
         working-directory: source
         run: python3 -B installer/release/finalize.py assemble "$FINALIZATION" "$PWD"
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.recover.outputs.disposition == 'draft'
         with:
           name: release-distribution
@@ -630,7 +630,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.recover.outputs.version }}
         run: sh infra/cicd/pin-rotate.sh --dry-run "$VERSION" | tee "$FINALIZATION/pin-retirement.json"
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.recover.outputs.disposition != 'superseded'
         with:
           name: pin-retirement
