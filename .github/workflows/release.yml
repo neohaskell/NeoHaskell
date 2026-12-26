@@ -2,7 +2,7 @@ name: Release
 
 on:
   push:
-    branches: [release-rehearsal/**]
+    branches: [main, release-rehearsal/**]
   workflow_dispatch:
     inputs:
       verified_run:
@@ -14,10 +14,10 @@ on:
         required: false
         type: string
       mac_sha256:
-        description: Digest of the verified Mac checksums supplied by the release command
+        description: SHA-256 of the Mac archive supplied by the release command
         type: string
       publish:
-        description: Prepare signed Linux outputs for manual publication on Mac
+        description: Publish all three verified packages from main
         default: false
         type: boolean
 
@@ -29,14 +29,15 @@ defaults:
     shell: bash
 
 concurrency:
-  group: release-${{ github.repository }}
+  group: release-candidate-${{ github.ref == 'refs/heads/main' && inputs.finish_run == '' && 'main' || github.run_id }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
   prepare:
     if: >-
       inputs.finish_run == '' && github.repository == 'neohaskell/NeoHaskell' &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      ((github.ref == 'refs/heads/main' && github.ref_protected && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')) ||
        (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release-rehearsal/')))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -45,7 +46,8 @@ jobs:
       actions: read
       pull-requests: read
     outputs:
-      source: ${{ steps.verified.outputs.source }}
+      publish: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish) }}
+      proposal: ${{ steps.package.outputs.name }}
       version: ${{ steps.notes.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,7 +61,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.verified_run }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            python3 -B infra/cicd/release_trigger.py
+          else
             [[ "$GITHUB_REF" =~ ^refs/heads/release-rehearsal/[A-Za-z0-9._/-]+$ ]]
             run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
               -f event=pull_request -f status=success -f head_sha="$GITHUB_SHA" -F per_page=20 |
@@ -68,18 +72,9 @@ jobs:
                    and (.head_repository.full_name | ascii_downcase) == ($repository | ascii_downcase))]
                 | max_by(.created_at) | select(. != null)')
             jq -r '"id=" + (.id | tostring), "head_branch=" + .head_branch' <<< "$run" >> "$GITHUB_OUTPUT"
-          else
-            [[ "$RUN_ID" =~ ^[0-9]+$ ]]
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
-              jq -er --arg run "$RUN_ID" --arg repository "$GITHUB_REPOSITORY" '
-                select((.id | tostring) == $run and .path == ".github/workflows/ci.yml"
-                  and .event == "merge_group" and .status == "completed" and .conclusion == "success"
-                  and (.head_repository.full_name | ascii_downcase) == ($repository | ascii_downcase))
-                | select(.head_sha | test("^[0-9a-f]{40}$"))
-                | "id=" + (.id | tostring), "queue_commit=" + .head_sha
-              ' >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        if: steps.queue.outputs.id != ''
         with:
           name: verified-source
           path: verified-source
@@ -87,6 +82,7 @@ jobs:
           github-token: ${{ github.token }}
       - name: Match the verified tree to the release checkout
         id: verified
+        if: steps.queue.outputs.id != ''
         env:
           GH_TOKEN: ${{ github.token }}
           QUEUE_COMMIT: ${{ steps.queue.outputs.queue_commit }}
@@ -98,7 +94,7 @@ jobs:
           test "$(cat verified-source/tree)" = "$(git rev-parse 'HEAD^{tree}')"
           test "$(git hash-object -t commit -w verified-source/commit-object)" = "$SOURCE"
           test "$(git rev-parse "${SOURCE}^{tree}")" = "$(cat verified-source/tree)"
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" != refs/heads/main ]]; then
             test "$SOURCE" != "$GITHUB_SHA"
             test "$(cat verified-source/head)" = "$GITHUB_SHA"
             pr=$(cat verified-source/pr-number)
@@ -118,9 +114,10 @@ jobs:
           echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
       - name: Render release notes
         id: notes
+        if: steps.verified.outputs.source != ''
         run: |
           sh infra/cicd/release-notes.sh render > release-notes.md
-          if [[ "$GITHUB_EVENT_NAME" == push && ! -s release-notes.md ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" != refs/heads/main && ! -s release-notes.md ]]; then
             base=$(git tag --merged HEAD --sort=-version:refname --list 'neo-v*' |
               awk '/^neo-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ && !found {print; found=1}')
             [[ -n "$base" ]]
@@ -132,7 +129,7 @@ jobs:
       - uses: DeterminateSystems/determinate-nix-action@dc616ff0f765e3d16f5719801515cdfbddd37cd2 # v3.24.4
         if: steps.notes.outputs.version != ''
       - name: Fetch the rehearsal revision through its branch
-        if: github.event_name == 'push' && steps.notes.outputs.version != ''
+        if: startsWith(github.ref, 'refs/heads/release-rehearsal/') && steps.notes.outputs.version != ''
         run: nix flake prefetch "git+https://github.com/neohaskell/neohaskell.git?ref=$GITHUB_REF&rev=$GITHUB_SHA"
       - name: Freeze the starter and release identity
         if: steps.notes.outputs.version != ''
@@ -140,28 +137,71 @@ jobs:
           SOURCE: ${{ steps.verified.outputs.source }}
           VERIFIED_RUN_ID: ${{ steps.queue.outputs.id }}
           VERSION: ${{ steps.notes.outputs.version }}
-          PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+          PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish) }}
         run: |
           python3 -B installer/release/assemble_candidate.py seed \
             --source "$SOURCE" --revision "$GITHUB_SHA" --version "$VERSION" --inputs release-inputs
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -f verified-source/outputs.json ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/main && -f verified-source/outputs.json ]]; then
             jq -e --arg commit "$SOURCE" --arg tree "$(cat verified-source/tree)" \
               --arg run "$VERIFIED_RUN_ID" 'select(.commit == $commit and .tree == $tree) | . + {runId: $run}' \
               verified-source/outputs.json > release-inputs/queue-outputs.json
           fi
           mv release-notes.md verified-source/commit-object release-inputs/
           echo "$PUBLISH" > release-inputs/publish
+      - id: package
+        if: steps.notes.outputs.version != ''
+        run: |
+          name=release-inputs
+          if [[ $(cat release-inputs/publish) == true ]]; then name="proposal-$GITHUB_RUN_ATTEMPT"; fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         if: steps.notes.outputs.version != ''
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: release-inputs
+          if-no-files-found: error
+
+  reserve:
+    needs: prepare
+    if: needs.prepare.outputs.version != '' && needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: &publication
+      group: release-${{ github.repository }}
+      queue: max
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    outputs:
+      selected: ${{ steps.reserve.outputs.selected }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ${{ needs.prepare.outputs.proposal }}
+          path: release-inputs
+      - name: Reserve the verified revision before signing
+        id: reserve
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN || github.token }}
+        run: python3 -B infra/cicd/reserve_release.py
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: steps.reserve.outputs.selected == 'true'
         with:
           name: release-inputs
           path: release-inputs
           if-no-files-found: error
-          overwrite: true
 
   platform:
-    needs: prepare
-    if: needs.prepare.outputs.version != ''
+    needs: [prepare, reserve]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.version != '' &&
+      ((needs.prepare.outputs.publish == 'false' && needs.reserve.result == 'skipped') ||
+       (needs.reserve.result == 'success' && needs.reserve.outputs.selected == 'true'))
     strategy:
       fail-fast: false
       matrix:
@@ -200,7 +240,7 @@ jobs:
           name: neohaskell
           skipPush: true
       - name: Fetch the rehearsal revision through its branch
-        if: github.event_name == 'push'
+        if: startsWith(github.ref, 'refs/heads/release-rehearsal/')
         run: nix flake prefetch "git+https://github.com/neohaskell/neohaskell.git?ref=$GITHUB_REF&rev=$GITHUB_SHA"
       - name: Apply version and starter inputs to the build checkout
         run: python3 -B installer/release/assemble_candidate.py stage --inputs release-inputs
@@ -209,6 +249,7 @@ jobs:
           mkdir platform
           python3 -B installer/release/reuse_outputs.py --system "$SYSTEM" \
             --inputs release-inputs --pair "$RUNNER_TEMP/neo-pair" --receipt "platform/reuse-$SYSTEM.json"
+          jq '{builtDerivations, substitutedPaths, signedReadback}' "platform/reuse-$SYSTEM.json"
       - name: Install the pinned Rust bootstrap toolchain
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
       - name: Build the native installer bootstrap
@@ -251,13 +292,13 @@ jobs:
           EXPECTED_TOOLCHAIN=$(readlink "$RUNNER_TEMP/neo-pair/share/neohaskell/toolchain")
           EXPECTED_TOOLCHAIN="$EXPECTED_TOOLCHAIN" sh infra/cicd/smoke-consumer.sh "$NEO"
       - name: Select pinned OpenSSL for signed cache verification
-        if: github.event_name == 'workflow_dispatch' && github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' && inputs.publish
+        if: needs.prepare.outputs.publish == 'true'
         run: |
           openssl=$(nix build --accept-flake-config --no-link --print-out-paths ".#legacyPackages.$SYSTEM.openssl.bin")
           echo "RELEASE_OPENSSL=$openssl/bin/openssl" >> "$GITHUB_ENV"
       - name: Verify the installer and pair
         env:
-          CACHIX_AUTH_TOKEN: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' && inputs.publish && secrets.CACHIX_AUTH_TOKEN || '' }}
+          CACHIX_AUTH_TOKEN: ${{ needs.prepare.outputs.publish == 'true' && secrets.CACHIX_AUTH_TOKEN || '' }}
         run: |
           if [[ -n "${RELEASE_OPENSSL:-}" ]]; then
             args=(--openssl "$RELEASE_OPENSSL")
@@ -273,30 +314,29 @@ jobs:
           name: release-platform-${{ matrix.system }}
           path: platform
           if-no-files-found: error
-          overwrite: true
 
   handoff:
     name: Prepare the Mac command
     needs: [prepare, platform]
+    if: "!cancelled() && needs.platform.result == 'success' && needs.prepare.outputs.publish == 'true'"
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: read
-      issues: write
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.prepare.outputs.version }}
       GH_REPO: ${{ github.repository }}
-      PUBLISH: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish }}
-      MAINTAINER: ${{ vars.RELEASE_MAINTAINER || github.actor }}
+      PUBLISH: ${{ needs.prepare.outputs.publish }}
     steps:
-      - name: Check both Linux packages and frozen inputs
+      - &handoff_summary
+        name: Check both Linux packages and frozen inputs
         run: |
-          expires=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" |
-            jq -er '[.artifacts[] | select(.expired == false and
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > artifacts.json
+          expires=$(jq -er '[.artifacts[] | select(.expired == false and
               (.name == "release-inputs" or .name == "release-platform-aarch64-linux" or .name == "release-platform-x86_64-linux"))]
-              | select(length == 3 and (map(.name) | unique | length) == 3) | map(.expires_at) | min')
+              | select(length == 3 and (map(.name) | unique | length) == 3) | map(.expires_at) | min' artifacts.json)
           command="python3 installer/release/finish_macos.py $GITHUB_RUN_ID"
           if [[ "$PUBLISH" == true ]]; then command+=" --publish"; fi
           {
@@ -305,201 +345,301 @@ jobs:
             printf 'Revision %s · [Release run](%s/%s/actions/runs/%s) · Artifacts expire %s.\n' \
               "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$expires"
           } | tee "$RUNNER_TEMP/handoff.md" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        if: env.PUBLISH == 'true'
-        with:
-          name: release-inputs
-          path: release-inputs
-      - name: Reserve the release draft for this revision
+      - name: Bind the Mac upload to the original Linux artifacts
         if: env.PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN || github.token }}
         run: |
-          tag="neo-v$VERSION"
+          tag="neo-mac-handoff-$GITHUB_RUN_ID"
+          jq -e --arg sha "$GITHUB_SHA" --argjson run "$GITHUB_RUN_ID" '
+            [.artifacts[] | select(.name == "release-inputs" or .name == "release-platform-aarch64-linux"
+              or .name == "release-platform-x86_64-linux") |
+              select(.workflow_run.id == $run and .workflow_run.head_sha == $sha and .expired == false
+                and (.digest | test("^sha256:[0-9a-f]{64}$"))) | {key: .name, value: {id, digest}}]
+            | from_entries | select(length == 3)' artifacts.json > handoff.json
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$tag" --notes-file release-inputs/release-notes.md
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$tag" --notes-file handoff.json
           fi
-          gh release view "$tag" --json isDraft,targetCommitish |
-            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha'
+          gh release view "$tag" --json isDraft,targetCommitish,body |
+            jq -e --arg sha "$GITHUB_SHA" --slurpfile identity handoff.json '
+              .isDraft and .targetCommitish == $sha and (.body | fromjson) == $identity[0]'
+
+  notify:
+    needs: [prepare, handoff]
+    if: needs.handoff.result == 'success' && needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PUBLISH: ${{ needs.prepare.outputs.publish }}
+      MAINTAINER: ${{ vars.RELEASE_MAINTAINER || (github.event_name == 'workflow_dispatch' && github.actor) || '' }}
+    steps:
+      - *handoff_summary
       - name: Notify the release maintainer
-        if: env.PUBLISH == 'true'
         run: |
-          title="Finish NeoHaskell $VERSION on Mac (run $GITHUB_RUN_ID)"
+          title="Mac fallback for NeoHaskell $VERSION (run $GITHUB_RUN_ID)"
           existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100" |
             jq -sr --arg title "$title" '[.[][] | select(.title == $title and .user.login == "github-actions[bot]")] | first | .number // empty')
           if [[ -z "$existing" ]]; then
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --assignee "$MAINTAINER" --body-file "$RUNNER_TEMP/handoff.md"
+            args=()
+            if [[ -n "$MAINTAINER" ]]; then args+=(--assignee "$MAINTAINER"); fi
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" "${args[@]}" --body-file "$RUNNER_TEMP/handoff.md"
           fi
 
-  assemble:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' && inputs.publish && inputs.finish_run != ''
+  macos:
+    needs: [prepare, handoff]
+    if: "!cancelled() && needs.handoff.result == 'success' && needs.prepare.outputs.publish == 'true'"
+    runs-on: macos-15
+    timeout-minutes: 240
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      mac_sha256: ${{ steps.mac.outputs.mac_sha256 }}
+    steps: &mac_steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Record Apple silicon capacity
+        run: |
+          test "$(uname -m)" = arm64
+          sysctl hw.ncpu hw.memsize
+          df -k "$HOME"
+          df -k "$HOME" | awk 'NR == 2 {print $4}' > "$RUNNER_TEMP/free-kib"
+          (
+            while true; do
+              df -k "$HOME" | awk 'NR == 2 {print $4}' >> "$RUNNER_TEMP/free-kib"
+              sleep 5
+            done
+          ) </dev/null >/dev/null 2>&1 &
+          echo "DISK_SAMPLER=$!" >> "$GITHUB_ENV"
+      - uses: DeterminateSystems/determinate-nix-action@dc616ff0f765e3d16f5719801515cdfbddd37cd2 # v3.24.4
+        with:
+          extra-conf: |
+            accept-flake-config = true
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18
+        with:
+          name: neohaskell
+          skipPush: true
+      - name: Build, sign and verify the frozen Mac package
+        id: mac
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHIX_AUTH_TOKEN: ${{ needs.prepare.outputs.publish == 'true' && secrets.CACHIX_AUTH_TOKEN || '' }}
+          PUBLISH: ${{ needs.prepare.outputs.publish }}
+        run: |
+          if [[ "$PUBLISH" == true ]]; then
+            python3 -B installer/release/finish_macos.py "$GITHUB_RUN_ID" --publish --hosted
+          else
+            python3 -B installer/release/finish_macos.py "$GITHUB_RUN_ID"
+          fi
+      - name: Record peak disk use and Mac receipts
+        if: always()
+        run: |
+          if [[ -n "${DISK_SAMPLER:-}" ]] && ! kill "$DISK_SAMPLER"; then
+            echo "::warning::Disk sampler stopped early"
+          fi
+          df -k "$HOME" | awk 'NR == 2 {print $4}' >> "$RUNNER_TEMP/free-kib"
+          awk 'NR == 1 {start=min=$1} $1<min {min=$1}
+            END {print "Initial free KiB", start, "Minimum free KiB", min, "Peak additional KiB", start-min}' \
+            "$RUNNER_TEMP/free-kib" | tee -a "$GITHUB_STEP_SUMMARY"
+          cd "$HOME/Library/Caches/NeoHaskell/macos-release/$GITHUB_RUN_ID" || exit 0
+          for file in rehearsal.json */reuse-aarch64-darwin.json; do
+            if [[ -f "$file" ]]; then jq '{milliseconds, builtDerivations, substitutedPaths, signedReadback, outputs}' "$file"; fi
+          done
+
+  rehearsal-handoff:
+    name: Prepare the Mac command
+    needs: [prepare, platform]
+    if: "!cancelled() && needs.platform.result == 'success' && needs.prepare.outputs.publish == 'false'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PUBLISH: ${{ needs.prepare.outputs.publish }}
+    steps:
+      - *handoff_summary
+
+  rehearse:
+    needs: [prepare, rehearsal-handoff]
+    if: "!cancelled() && needs.rehearsal-handoff.result == 'success' && needs.prepare.outputs.publish == 'false'"
+    runs-on: macos-15
+    timeout-minutes: 240
+    permissions:
+      actions: read
+      contents: read
+    steps: *mac_steps
+
+  finalize:
+    name: Finalize the protected release
+    needs: [prepare, handoff, macos]
+    if: >-
+      !cancelled() && github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      ((github.event_name == 'workflow_dispatch' && inputs.publish && inputs.finish_run != '') ||
+       (needs.prepare.outputs.publish == 'true' && needs.handoff.result == 'success' &&
+        needs.macos.result == 'success' && needs.macos.outputs.mac_sha256 != ''))
+    concurrency: *publication
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       actions: read
       contents: write
-    outputs:
-      revision: ${{ steps.linux.outputs.revision }}
-      version: ${{ steps.linux.outputs.version }}
     env:
       GH_REPO: ${{ github.repository }}
-      RUN_ID: ${{ inputs.finish_run }}
-      MAC_SHA256: ${{ inputs.mac_sha256 }}
+      RUN_ID: ${{ inputs.finish_run || github.run_id }}
+      MAC_SHA256: ${{ inputs.finish_run != '' && inputs.mac_sha256 || needs.macos.outputs.mac_sha256 }}
     steps:
-      - name: Recover the successful Linux release
-        id: linux
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: workflow-source
+          persist-credentials: false
+      - name: Recover the successful Linux handoff
+        id: recover
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
-          revision=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
-            jq -er 'select(.event == "workflow_dispatch" and .head_branch == "main" and
-              .path == ".github/workflows/release.yml" and .conclusion == "success") | .head_sha')
-          gh run download "$RUN_ID" -n release-inputs -D release-inputs
-          test "$(cat release-inputs/publish)" = true
-          version=$(jq -er --arg sha "$revision" 'select(.build_revision == $sha) | .version' release-inputs/plan.json)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          printf 'revision=%s\nversion=%s\n' "$revision" "$version" >> "$GITHUB_OUTPUT"
-          gh release view "neo-v$version" --json isDraft,targetCommitish |
-            jq -e --arg sha "$revision" '.isDraft and .targetCommitish == $sha'
-          gh run download "$RUN_ID" -n release-platform-x86_64-linux -n release-platform-aarch64-linux -D platforms
-          [[ "$MAC_SHA256" =~ ^[0-9a-f]{64}$ ]]
-          cd platforms
-          mkdir release-platform-aarch64-darwin
-          cd release-platform-aarch64-darwin
-          gh release download "neo-v$version" -p '*-apple-darwin*' -p PLATFORM-SHA256SUMS
-          printf '%s  PLATFORM-SHA256SUMS\n' "$MAC_SHA256" | sha256sum --strict -c -
-          files=(neo-aarch64-apple-darwin neo-installer-aarch64-apple-darwin
-            platform-aarch64-apple-darwin.json receipt-aarch64-apple-darwin.json)
-          if grep -Eq '^[0-9a-f]{64}  reuse-aarch64-darwin[.]json$' PLATFORM-SHA256SUMS; then
-            gh release download "neo-v$version" -p reuse-aarch64-darwin.json
-            files+=(reuse-aarch64-darwin.json)
-          fi
-          sha256sum "${files[@]}" | cmp - PLATFORM-SHA256SUMS
-          test "$(find . -type f | wc -l)" -eq "$((${#files[@]} + 1))"
+          FINALIZATION="$RUNNER_TEMP/release-finalization"
+          mkdir "$FINALIZATION"
+          echo "FINALIZATION=$FINALIZATION" >> "$GITHUB_ENV"
+          python3 -B workflow-source/installer/release/finalize.py recover \
+            "$RUN_ID" "$MAC_SHA256" "$FINALIZATION" > "$FINALIZATION/state.json"
+          jq -r '"revision=\(.revision)", "version=\(.version)", "disposition=\(.disposition)"' \
+            "$FINALIZATION/state.json" >> "$GITHUB_OUTPUT"
+          jq -r '"Release \(.tag) at \(.revision) has disposition \(.disposition)."' \
+            "$FINALIZATION/state.json" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.recover.outputs.disposition != 'superseded'
         with:
-          ref: ${{ steps.linux.outputs.revision }}
+          ref: ${{ steps.recover.outputs.revision }}
           path: source
           fetch-depth: 0
           persist-credentials: false
-      - name: Assemble the verified distribution
+      - name: Verify the frozen revision and version tags
+        if: steps.recover.outputs.disposition != 'superseded'
         working-directory: source
-        run: |
-          mv ../release-inputs ../platforms .
-          source=$(jq -er .change_source release-inputs/plan.json)
-          test "$(git hash-object -t commit -w release-inputs/commit-object)" = "$source"
-          test "$(git rev-parse "$source^{tree}")" = "$(git rev-parse 'HEAD^{tree}')"
-          mkdir platform-assets
-          for system in x86_64-linux aarch64-linux aarch64-darwin; do
-            dir="platforms/release-platform-$system"
-            (cd "$dir" && sha256sum --strict -c PLATFORM-SHA256SUMS)
-            rm "$dir/PLATFORM-SHA256SUMS"
-            for file in "$dir"/*; do
-              dest="platform-assets/${file##*/}"
-              test ! -e "$dest"
-              cp "$file" "$dest"
-            done
-          done
-          python3 -B installer/release/assemble_candidate.py assemble \
-            --inputs release-inputs --platforms platform-assets --artifacts release-assets
-          (cd release-assets && sha256sum -- * > SHA256SUMS && sha256sum --strict -c SHA256SUMS)
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        with:
-          name: release-distribution
-          path: source/release-assets
-          if-no-files-found: error
-          overwrite: true
-
-  publish:
-    needs: assemble
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' && inputs.publish
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    env:
-      VERSION: ${{ needs.assemble.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.assemble.outputs.revision }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: release-distribution
-          path: release-assets
-      - name: Upload and verify the draft before publishing
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN || github.token }}
+          REVISION: ${{ steps.recover.outputs.revision }}
+          VERSION: ${{ steps.recover.outputs.version }}
+          DISPOSITION: ${{ steps.recover.outputs.disposition }}
         run: |
-          revision=$(git rev-parse HEAD)
-          tag="neo-v$VERSION"
-          alias="v$VERSION"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
-            jq -es --arg version "$VERSION" '
-              def semver: split(".") | map(tonumber);
-              all(.[][] | select(.draft == false and .prerelease == false) | .tag_name |
-                select(test("^neo-v[0-9]+[.][0-9]+[.][0-9]+$")) | ltrimstr("neo-v");
-                semver <= ($version | semver))' || { echo "::error::Cannot verify release order or a newer release exists"; exit 1; }
-          for ref in "$tag" "$alias"; do
-            if git show-ref --verify --quiet "refs/tags/$ref"; then
-              test "$(git rev-parse "refs/tags/$ref^{commit}")" = "$revision"
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          previous=$(jq -er '.previous // ""' "$FINALIZATION/state.json")
+          if [[ -n "$previous" ]]; then
+            git merge-base --is-ancestor "refs/tags/$previous^{commit}" HEAD
+          fi
+          for ref in "refs/tags/neo-v$VERSION" "refs/tags/v$VERSION"; do
+            if git show-ref --verify --quiet "$ref"; then
+              test "$(git rev-parse "$ref^{commit}")" = "$REVISION"
+            elif [[ "$DISPOSITION" == published ]]; then
+              echo "::error::Published release is missing $ref"
+              exit 1
             fi
           done
-          release=$(gh release view "$tag" --json databaseId,isDraft,targetCommitish)
-          id=$(jq -er --arg sha "$revision" 'select(.targetCommitish == $sha) | .databaseId' <<< "$release")
-          draft=$(jq -r '.isDraft' <<< "$release")
-          if [[ "$draft" == true ]]; then
-            gh release upload "$tag" release-assets/* --clobber
-            for file in PLATFORM-SHA256SUMS platform-aarch64-apple-darwin.json receipt-aarch64-apple-darwin.json reuse-aarch64-darwin.json; do
-              if [[ ! -f "release-assets/$file" ]] && gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fx "$file"; then
-                gh release delete-asset "$tag" "$file" --yes
-              fi
-            done
-          fi
-          (
-            cd release-assets
-            sha256sum --strict -c SHA256SUMS
-            sha256sum -- * | jq -Rn '[inputs | capture("^(?<hash>[0-9a-f]{64})  (?<name>.+)$")
-              | {name, digest:("sha256:" + .hash), state:"uploaded"}] | sort_by(.name)' > "$RUNNER_TEMP/expected-assets.json"
-          )
-          gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets?per_page=100" --paginate --slurp |
-            jq -e --slurpfile expected "$RUNNER_TEMP/expected-assets.json"               'add | map({name,digest,state}) | sort_by(.name) == $expected[0]'
-          if ! git show-ref --verify --quiet "refs/tags/$alias"; then
-            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$alias" -f sha="$revision" > /dev/null
-          fi
-          if [[ "$draft" == true ]]; then
-            gh release edit "$tag" --draft=false --latest
-          fi
+      - name: Assemble the verified distribution
+        if: steps.recover.outputs.disposition == 'draft'
+        working-directory: source
+        run: python3 -B installer/release/finalize.py assemble "$FINALIZATION" "$PWD"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: steps.recover.outputs.disposition == 'draft'
+        with:
+          name: release-distribution
+          path: ${{ env.FINALIZATION }}/release-assets
+          if-no-files-found: error
+          overwrite: true
+      - name: Recover the already published distribution
+        if: steps.recover.outputs.disposition == 'published'
+        working-directory: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B installer/release/finalize.py readback "$FINALIZATION/state.json" "$FINALIZATION/release-assets"
       - uses: DeterminateSystems/determinate-nix-action@dc616ff0f765e3d16f5719801515cdfbddd37cd2 # v3.24.4
+        if: steps.recover.outputs.disposition != 'superseded'
       - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18
+        if: steps.recover.outputs.disposition != 'superseded'
         with:
           name: neohaskell
           skipPush: true
-      - name: Pin the published tool pairs
+      - name: Read back the signed release roots
+        if: steps.recover.outputs.disposition != 'superseded'
+        working-directory: source
+        run: |
+          openssl=$(nix build --accept-flake-config --option max-jobs 0 --no-link --print-out-paths \
+            .#legacyPackages.x86_64-linux.openssl.bin)
+          python3 -B installer/release/finalize.py verify-signed-roots "$FINALIZATION/release-assets" "$PWD" "$openssl/bin/openssl"
+      - name: Upload and verify draft assets
+        if: steps.recover.outputs.disposition == 'draft'
+        working-directory: source
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN || github.token }}
+        run: python3 -B installer/release/finalize.py upload "$FINALIZATION/state.json" "$FINALIZATION/release-assets"
+      - name: Pin and verify the release tool pairs
+        if: steps.recover.outputs.disposition != 'superseded'
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          VERSION: ${{ steps.recover.outputs.version }}
         run: |
           curl -fsS --max-time 30 https://app.cachix.org/api/v1/cache/neohaskell/pin > "$RUNNER_TEMP/pins.json"
           for system in x86_64-linux aarch64-linux aarch64-darwin; do
-            path=$(jq -er --arg system "$system" '.packages[$system].pair.store_path' release-assets/candidate.json)
+            path=$(jq -er --arg system "$system" '.packages[$system].pair.store_path' "$FINALIZATION/release-assets/candidate.json")
             name="neo-$VERSION-$system"
             existing=$(jq -er --arg name "$name" --arg path "$path" '
               map(select(.name == $name)) |
               if length == 0 then "absent"
               elif length == 1 and .[0].lastRevision.storePath == $path and .[0].lastRevision.orphaned == false then "present"
-              else error("Published pin conflicts with the release") end' "$RUNNER_TEMP/pins.json")
+              else error("Existing pin conflicts with the release") end' "$RUNNER_TEMP/pins.json")
             if [[ "$existing" == absent ]]; then cachix pin neohaskell "$name" "$path" --keep-forever; fi
           done
+          curl -fsS --max-time 30 https://app.cachix.org/api/v1/cache/neohaskell/pin |
+            jq -e --arg version "$VERSION" --slurpfile core "$FINALIZATION/release-assets/candidate.json" '
+              . as $pins | all($core[0].packages | to_entries[];
+                . as $package | [$pins[] | select(.name == "neo-\($version)-\($package.key)")] |
+                length == 1 and .[0].lastRevision.storePath == $package.value.pair.store_path
+                  and .[0].lastRevision.orphaned == false)'
+      - name: Publish the verified and pinned draft
+        if: steps.recover.outputs.disposition == 'draft'
+        working-directory: source
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN || github.token }}
+          REVISION: ${{ steps.recover.outputs.revision }}
+          VERSION: ${{ steps.recover.outputs.version }}
+        run: |
+          tag="neo-v$VERSION"
+          release=$(jq -er .release "$FINALIZATION/state.json")
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release" |
+            jq -e --arg tag "$tag" --arg sha "$REVISION" --arg owner "$tag (run $RUN_ID)" '
+              .draft and (.prerelease | not) and .tag_name == $tag and .target_commitish == $sha and .name == $owner' >/dev/null
+          alias="refs/tags/v$VERSION"
+          if ! git show-ref --verify --quiet "$alias"; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="$alias" -f sha="$REVISION" > /dev/null
+          fi
+          gh release edit "$tag" --title "$tag" --draft=false --latest
       - name: Plan Cachix pin retirement
+        if: steps.recover.outputs.disposition != 'superseded'
+        working-directory: source
         env:
           GH_TOKEN: ${{ github.token }}
-        run: sh infra/cicd/pin-rotate.sh --dry-run "$VERSION" | tee pin-retirement.json
+          VERSION: ${{ steps.recover.outputs.version }}
+        run: sh infra/cicd/pin-rotate.sh --dry-run "$VERSION" | tee "$FINALIZATION/pin-retirement.json"
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: steps.recover.outputs.disposition != 'superseded'
         with:
           name: pin-retirement
-          path: pin-retirement.json
+          path: ${{ env.FINALIZATION }}/pin-retirement.json
           if-no-files-found: error
           overwrite: true
+      - name: Remove the completed Mac staging draft
+        if: steps.recover.outputs.disposition != 'superseded'
+        working-directory: source
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN || github.token }}
+        run: python3 -B installer/release/finalize.py cleanup "$FINALIZATION/state.json" "$RUN_ID"

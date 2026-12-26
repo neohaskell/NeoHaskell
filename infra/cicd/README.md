@@ -69,7 +69,11 @@ The budget measures uncompressed data. The publisher reports compressed payload 
 
 ## Release verification
 
-GitHub builds Linux x86 and ARM packages. The workflow ends when both packages and the frozen release inputs are available. No GitHub job waits for a Mac.
+[Release](../../.github/workflows/release.yml) checks the exact push to main. It selects one candidate if the push adds or changes a compatible or breaking fragment. The candidate needs a successful main merge group from CI with the same tree and a live verified source archive. A cache recovery, a docs-only push or a push with only internal fragments cannot start a release, even when older product notes remain unreleased.
+
+The version and notes cover all changes since the latest stable tag reachable from the selected commit. A delayed push for A can still ship A after main advances to B. If B already owns the draft or has shipped, A cannot replace it. The release queue holds up to 100 waiting runs. Git ancestry and the reserved draft determine precedence. A duplicate leaves the original run in charge. A failed draft blocks newer candidates until you finish it. For a blocked push that has no reservation, use **Re-run all jobs** after that release to calculate a new version from the same push. The next qualifying push also includes any pending notes.
+
+Both Linux packages must pass before the standard Apple silicon runner starts. PRs and merge groups have no Mac dependency. The handoff summary becomes available as soon as Linux finishes. You can use the fallback while the hosted Mac waits.
 
 Use an Apple silicon Mac with Nix, Python 3, Rustup, Xcode Command Line Tools and authenticated GitHub CLI access. For publication, install the Cachix CLI and supply a cache write token in `CACHIX_AUTH_TOKEN` locally. The GitHub environment secret stays on GitHub. The maintainer needs permission to upload draft assets and dispatch workflows.
 
@@ -85,17 +89,25 @@ The release producer checks the starter source against the frozen inputs. The up
 
 1. Apply the `run-full-ci` label to a pull request targeting main. Wait for its CI gate to pass.
 2. Push that exact head to a branch under `release-rehearsal/`.
-3. On Apple silicon, run `python3 installer/release/finish_macos.py RUN_ID` from a trusted checkout. Use the Release run ID in the workflow summary. The PR CI run ID identifies a different run. The Mac stores verified outputs in `~/Library/Caches/NeoHaskell/macos-release/RUN_ID/`.
+3. Open the Release run for that branch. The hosted Mac checks the three signed reports and assembles the distribution with disposable keys. To repeat the same check locally, run `python3 installer/release/finish_macos.py RUN_ID` with the Release run ID.
 
-### Publish a verified main revision
+### Finish a delayed release
 
-1. Dispatch [Release](../../.github/workflows/release.yml) on main. Supply the successful merge queue run ID and select `publish` to prepare signed Linux packages. This writes to Cachix and creates a draft. Leave `finish_run` and `mac_sha256` empty.
-2. Open the issue assigned to the account in the repository variable `RELEASE_MAINTAINER`. If unset, the workflow assigns the person who dispatched it. The issue contains the revision, the run link, the earliest artifact expiry and the Mac command.
-3. On Apple silicon, use the command in the issue before the artifacts expire. Only use `--publish` for the intended release. The Mac verifies the frozen revision, builds the native tools, exercises a generated project and uploads its files to the draft. It starts a second Release run with the Linux run ID and the digest of the Mac checksums. GitHub rejects altered files and refuses to replace a newer stable release. GitHub assembles all three platforms, verifies the draft, publishes it and pins the packages. Close the issue after verifying the release and pins.
+1. Open the fallback issue or the Linux handoff summary. Check the revision and the artifact expiry.
+2. On Apple silicon, run `python3 installer/release/finish_macos.py RUN_ID --publish` from a trusted checkout. Use the original Release run ID. The command checks the Linux artifact IDs and digests, builds the frozen revision and stages a checksum-addressed Mac archive. It dispatches the same finalizer as the hosted Mac.
+3. Check the finalizer and the pins. Close the fallback issue after publication.
 
-If a Mac upload fails, rerun the same command against the same draft. If publication succeeds but pinning fails, rerun only the failed jobs of the second workflow. Do not start a new release for that version.
+The Mac stores verified files in `~/Library/Caches/NeoHaskell/macos-release/RUN_ID/`. Retry the same command after an interrupted upload. GitHub serializes publication, checks the original three packages and reads back signed cache data. Only the finalizer uploads public assets. A late Mac cannot change them.
 
-If workflow files change on main while a release is pending, GitHub can reject tag creation or a draft update with the default token. Configure `RELEASE_TAG_TOKEN` for this repository with Contents and Workflows write access for that case. Only draft reservation and publication use it. Never change the target commit to work around a permission error.
+Use **Re-run failed jobs** on the original run to retry a failed build or finalizer. A successful handoff freezes the original Linux archives. Never replace them on retry. If the archives expire, stop and review the draft before starting a new candidate. If pinning fails, the release stays private. Retry the finalizer to verify existing pins and add only missing ones. After an interrupted draft upload, the finalizer resumes the first verified Mac archive even if the second Mac produced different bytes.
+
+For an intentional release, dispatch Release on main with the matching verified queue run and select `publish`. Leave `finish_run` and `mac_sha256` empty. This uses all pending product notes. Leave `publish` off to rehearse. The existing `RELEASE_TAG_TOKEN` can authorize draft and tag operations if workflow files have changed since the frozen revision. Never change the target commit to work around a permission error.
+
+### Measure a release
+
+Use `gh run view RUN_ID --json createdAt,updatedAt,jobs` for the overall interval and individual job start and end times. Compare Mac start with the end of **Prepare the Mac command** for the queue wait. Measure both Linux jobs separately and use their overlapping wall-clock interval for elapsed time. The Mac summary reports sampled peak disk use. The rehearsal receipt separates native work and assembly. For local completion, measure from the original run's creation to the finalizer's end in the second run. Keep both run IDs.
+
+Read each platform's `reuse-*.json` for output identities, `builtDerivations`, `substitutedPaths` and signed queue readback. A verified cache readback can transfer the same path again in an isolated store. Count that separately from the native build.
 
 ### Test the current candidate
 

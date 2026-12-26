@@ -16,8 +16,13 @@ WORKFLOW_INPUTS = {
     ".github/workflows/ops.yml",
     ".github/workflows/release.yml",
     "infra/cicd/affected_suites.py",
+    "infra/cicd/release-notes.sh",
+    "infra/cicd/release_trigger.py",
+    "infra/cicd/reserve_release.py",
     "infra/cicd/test_affected_suites.py",
     "infra/cicd/test_cache_recovery.py",
+    "infra/cicd/test_release_trigger.py",
+    "infra/cicd/test_reserve_release.py",
     "infra/cicd/tests.sh",
 }
 

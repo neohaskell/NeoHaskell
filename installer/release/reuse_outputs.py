@@ -17,6 +17,7 @@ EVAL_FLAGS = ("--accept-flake-config", "--no-update-lock-file")
 ACQUIRE_FLAGS = ("--option", "max-jobs", "0", "--option", "builders", "",
                  "--option", "require-sigs", "true", "--option", "narinfo-cache-negative-ttl", "0")
 BUILD_LINE = re.compile(r"building '(/nix/store/[^'/]+\.drv)'(?: on .+)?\.\.\.\n?")
+COPY_LINE = re.compile(r"copying path '(/nix/store/[^'/]+)' from '[^']+'\.\.\.\n?")
 
 
 def queue_outputs(inputs, plan, tree, system):
@@ -91,18 +92,21 @@ def acquire_matches(matches, workspace):
 def realize_pair(pair, system, requested_path, reused):
     build = ["nix", "build", "--log-format", "raw", "--out-link", str(pair)]
     if reused:
-        subprocess.run([*build, *ACQUIRE_FLAGS, requested_path], check=True)
-        return []
+        build.extend([*ACQUIRE_FLAGS, requested_path])
+    else:
+        build.extend([*EVAL_FLAGS, f".#packages.{system}.neo-pair"])
     derivations = set()
-    with subprocess.Popen([*build, *EVAL_FLAGS, f".#packages.{system}.neo-pair"],
-                          text=True, stderr=subprocess.PIPE) as process:
+    substituted = set()
+    with subprocess.Popen(build, text=True, stderr=subprocess.PIPE) as process:
         for line in process.stderr:
             sys.stderr.write(line)
-            if match := BUILD_LINE.fullmatch(line):
-                derivations.add(match[1])
+            if built := BUILD_LINE.fullmatch(line):
+                derivations.add(built[1])
+            elif copied := COPY_LINE.fullmatch(line):
+                substituted.add(copied[1])
         if process.wait():
             raise subprocess.CalledProcessError(process.returncode, process.args)
-    return sorted(derivations)
+    return sorted(derivations), sorted(substituted)
 
 
 def frozen_inputs(inputs, plan):
@@ -128,7 +132,7 @@ def realize_release(system, inputs, pair, receipt):
     matches = [row for row in comparisons if row["match"] == "match"]
     acquire_matches(matches, pair.parent)
     pair_path = release["neo-pair"]["outPath"]
-    built = realize_pair(pair, system, pair_path, any(row["attr"] == "neo-pair" for row in matches))
+    built, substituted = realize_pair(pair, system, pair_path, any(row["attr"] == "neo-pair" for row in matches))
     if pair.resolve(strict=True).as_posix() != pair_path:
         raise ValueError("Realized pair differs from the frozen release output")
     if any(row["release"]["drvPath"] in built for row in matches):
@@ -144,7 +148,7 @@ def realize_release(system, inputs, pair, receipt):
     write_metadata(receipt.parent, receipt.name, {
         "schemaVersion": 1, "system": system, "target": TARGETS[system], "tree": tree,
         "queue": queue, "inputs": frozen_inputs(inputs, plan), "outputs": comparisons,
-        "builtDerivations": built, "signedReadback": [row["attr"] for row in matches],
+        "builtDerivations": built, "substitutedPaths": substituted, "signedReadback": [row["attr"] for row in matches],
     })
 
 

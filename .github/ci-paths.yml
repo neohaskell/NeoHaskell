@@ -9,6 +9,7 @@ ci-implementation:
   - 'infra/cicd/lint-dialect.sh'
   - 'infra/cicd/{affected_suites,test_affected_suites,nix_outputs,test_nix_outputs,test_cache_recovery}.py'
   - 'infra/cicd/tests.sh'
+  - 'infra/cicd/{release_trigger,reserve_release,test_release_trigger,test_reserve_release}.py'
 dialect:
   - '*.{hs,lhs,cabal}'
   - '!(.agents|.github)/**/*.{hs,lhs,cabal}'
