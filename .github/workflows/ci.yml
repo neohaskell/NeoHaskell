@@ -382,7 +382,7 @@ jobs:
             nix-store --export "${misses[@]}" | zstd -T0 -q > "$stage/outputs.zst"
           fi
       - &upload-cache
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.changes.outputs.trusted-queue == 'true'
         with:
           name: verified-store-${{ github.job }}
@@ -393,7 +393,7 @@ jobs:
           overwrite: true
       - name: Upload framework evidence
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: framework-reports
           path: |
@@ -683,7 +683,7 @@ jobs:
             printf '%s\n' "$PR_HEAD" > "$RUNNER_TEMP/verified-source/head"
             printf '%s\n' "$PR_NUMBER" > "$RUNNER_TEMP/verified-source/pr-number"
           fi
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.changes.outputs.source-evidence == 'true'
         with:
           name: verified-source

@@ -116,7 +116,7 @@ jobs:
           for path in "${misses[@]}"; do
             nix-store --export "$path" | zstd -T0 -q > "$stage/${path##*/}.zst"
           done
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.mode == 'publish'
         with:
           name: verified-store-${{ github.job }}
@@ -292,7 +292,7 @@ jobs:
           done < "$RUNNER_TEMP/cache-misses" > "$RUNNER_TEMP/payloads"
           awk '{ bytes += $2 } END { print "Compressed NAR payload bytes:", bytes+0 }' "$RUNNER_TEMP/payloads" >> "$GITHUB_STEP_SUMMARY"
           jq '[.outputs[] | select(.cached == false) | .narSize] | add // 0 | "New owned NAR bytes: \(.)"' -r "$manifest" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: signed
         with:
           name: signed-outputs
