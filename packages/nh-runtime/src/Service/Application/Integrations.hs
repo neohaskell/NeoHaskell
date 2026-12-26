@@ -37,6 +37,7 @@ import Map qualified
 import Maybe (Maybe (..))
 import Maybe qualified
 import Result (Result (..))
+import Service.Application.InboundWorker qualified as InboundWorker
 import Service.Entity.Core (Entity (..), EntityOf, EventOf)
 import Service.Event (Event (..), EntityName (..))
 import Service.Event.StreamId (StreamId (..))
@@ -303,22 +304,8 @@ startInboundWorkers inbounds commandEndpoints = do
           |> Task.ignoreError
       inbounds
         |> Task.mapArray \inboundIntegration -> do
-            let workerWithRestartLoop :: Int -> Task Text Unit
-                workerWithRestartLoop backoffMs = do
-                  let emitCommand payload = do
-                        Dispatcher.dispatchCommandWithSource commandEndpoints Nothing payload
-                          |> Task.mapError (\err -> Integration.PermanentFailure err)
-                  result <- Integration.runInbound inboundIntegration emitCommand
-                    |> Task.mapError toText
-                    |> Task.asResult
-                  case result of
-                    Err err -> do
-                      Log.withScope [("component", "Integration")] do
-                        Log.warn [fmt|Inbound worker error: #{err}. Restarting in #{backoffMs}ms...|]
-                          |> Task.ignoreError
-                      AsyncTask.sleep backoffMs
-                      let nextBackoff = min (backoffMs * 2) 60000
-                      workerWithRestartLoop nextBackoff
-                    Ok _ -> Task.yield unit
-            AsyncTask.run (workerWithRestartLoop 1000)
+            let emitCommand payload =
+                  Dispatcher.dispatchCommandWithSource commandEndpoints Nothing payload
+                    |> Task.mapError Integration.PermanentFailure
+            AsyncTask.run (InboundWorker.run AsyncTask.sleep emitCommand inboundIntegration)
               |> Task.mapError toText

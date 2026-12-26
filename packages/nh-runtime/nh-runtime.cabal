@@ -60,6 +60,7 @@ library
     Service
     Service.Application
     Service.Application.Capability
+    Service.Application.InboundWorker
     Service.Application.Integrations
     Service.Application.Transports
     Service.Application.Types

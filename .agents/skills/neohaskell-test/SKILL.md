@@ -1,6 +1,6 @@
 ---
 name: neohaskell-test
-description: Add or change Hspec suites and run NeoHaskell doctests, Cabal tests and the Hurl testbed.
+description: Write specs with the NeoHaskell test DSL and run doctests, Cabal tests and the Hurl testbed.
 ---
 
 # NeoHaskell test runs
@@ -11,20 +11,33 @@ Run the repository commands through the [pinned Nix shell](../nix-haskell-tools/
 - Run the PostgreSQL and Hurl testbed with `nix develop .#ci --command bash testbed/scripts/run-tests.sh`.
 - For a focused Hspec selection, run the [TDD runner](../tdd/SKILL.md) with `nix develop --command .agents/skills/tdd/scripts/test-match <pattern> [suite]`.
 
-## Adding Hspec suites
+## Writing package tests
 
-Use `hspec-discover` with a one-line `Main.hs` containing
+Keep all package test sources under the owning package's `test/` directory.
+Never create a sibling test directory. Prefer the existing test suite or
+test package. When a spec needs a production module, import it from the owning
+library. Expose the module from that library under its normal name if needed.
+
+Use unqualified `import Test` from `nh-contracts-test-kit` in every new spec.
+Write `spec :: Spec Unit` with `describe` and `it`. Pass the expected value first
+to `shouldBe`, as in `actual |> shouldBe expected`.
+Do not import `Test.Hspec` directly or qualify the test DSL. Use the fixture
+hooks from `Test` for supported types and manage other fixtures in `Task`.
+
+## Configuring the Hspec runner
+
+Configure discovery through a one-line `Main.hs` containing
 `{-# OPTIONS_GHC -F -pgmF hspec-discover #-}`. Put examples in `*Spec.hs`
 modules exporting `spec` and list them in the suite's Cabal `other-modules`.
 Keep `hspec-discover` in Nix `testToolDepends`. The pinned shell supplies the
 executable for offline Cabal runs.
 
-Use Hspec hooks to acquire and release fixtures. Compose shared conformance
-specs from a discovered module when they live outside the discovery directory.
+Compose shared conformance specs from a discovered module when they live
+outside the discovery directory.
 Keep an explicit launcher only if the executable must handle a separate
 protocol before Hspec reads its arguments. Document that reason in `Main.hs`
-and keep the examples in a separate spec. Use a hook to pass the real executable
-path to specs that re-run the suite as a subprocess.
+and keep the examples in a separate spec. Pass the real executable path to
+specs that re-run the suite as a subprocess.
 
 Run the suite and check its example names and counts against the previous run.
 Verify a focused match and confirm an unmatched selection fails with

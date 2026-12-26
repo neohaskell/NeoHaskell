@@ -1,6 +1,6 @@
 ---
 name: neohaskell-code-guidelines
-description: NeoHaskell code style guidelines for writing and reviewing .hs code in this repository.
+description: NeoHaskell package layout and code style for writing and reviewing .hs code in this repository.
 ---
 
 | Use | Never |
@@ -18,7 +18,7 @@ description: NeoHaskell code style guidelines for writing and reviewing .hs code
 | `Task err val` | `IO` |
 | `Task.yield v` | `pure`, `return` |
 | `forall element result.` | single-letter type params |
-| `import Foo (Foo); import Foo qualified` | unqualified imports |
+| `import Foo (Foo); import Foo qualified` | unqualified imports except `import Test` in specs |
 | nhcore Core modules (`Text`, `Array`, `Char`, `File`, `Path`…) | raw `Data.*` / `System.*` / `Ghc*` imports |
 
 Name each lambda argument before matching it, even when the language edition
@@ -27,6 +27,13 @@ original expression when converting existing code. Keep the project's language
 edition and the consumer's other extensions intact.
 
 For every new Haskell module, follow [module documentation](../neohaskell-module-docs/SKILL.md). Before changing source pragmas or Cabal extension settings, follow [language extensions](../neohaskell-language-extensions/SKILL.md).
+
+## Package layout
+
+Keep production Haskell library modules under the owning package's `src/`
+directory. Do not add a source root or compile a module in both library and
+test components to keep it private. Follow the
+[package test conventions](../neohaskell-test/SKILL.md#writing-package-tests).
 
 ## Readable service code
 
