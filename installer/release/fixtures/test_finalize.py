@@ -211,6 +211,32 @@ class FinalizeTests(unittest.TestCase):
         self.assertEqual(binary_asset, self.assets[binary.name])
         self.assertEqual(mac.files(distribution).keys(), self.assets.keys())
 
+    def test_retry_selected_untagged_handoff_verifies_existing_assets_only(self):
+        self.stage.update(tag_name="untagged-3e2c3dfe5d4f771c7486", name=f"neo-mac-handoff-71 sha256:{self.digest}")
+        with self.assertRaisesRegex(ValueError, "digest"):
+            self.recover(digest="f" * 64)
+        self.assertEqual([], self.linux_downloads)
+        info = self.recover()
+        self.assertEqual(self.stage["id"], info["staging"])
+        finalize.assemble(self.work, self.source)
+        distribution = self.work / "release-assets"
+        with self.assertRaisesRegex(ValueError, "asset digests differ"):
+            finalize.upload_distribution(info, distribution)
+        self.assertEqual({}, self.assets)
+        self.gh("release", "upload", info["tag"], *distribution.iterdir(), "--repo", mac.REPOSITORY)
+        with patch.object(finalize, "gh", side_effect=AssertionError("unexpected mutation")):
+            finalize.upload_distribution(info, distribution)
+        self.stage["name"] = "neo-mac-handoff-72 sha256:" + self.digest
+        with self.assertRaisesRegex(ValueError, "draft changed"):
+            finalize.upload_distribution(info, distribution)
+
+    def test_untagged_handoff_cannot_shadow_the_original(self):
+        self.releases.append({**self.stage, "id": 3, "tag_name": "untagged-3e2c3dfe5d4f771c7486",
+                              "name": f"neo-mac-handoff-71 sha256:{self.digest}"})
+        with self.assertRaisesRegex(ValueError, "Duplicate Mac staging drafts"):
+            self.recover()
+        self.assertEqual([], self.linux_downloads)
+
     def test_rejects_archive_digest_and_unexpected_archive_entries(self):
         with patch.object(finalize.assembly, "file_identity", return_value={"sha256": "0" * 64}):
             with self.assertRaisesRegex(ValueError, "Downloaded Mac archive differs"):
