@@ -259,9 +259,11 @@ jobs:
         env:
           CACHIX_AUTH_TOKEN: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'neohaskell/NeoHaskell' && github.ref == 'refs/heads/main' && inputs.publish && secrets.CACHIX_AUTH_TOKEN || '' }}
         run: |
-          args=()
           if [[ -n "${RELEASE_OPENSSL:-}" ]]; then
-            args+=(--openssl "$RELEASE_OPENSSL")
+            args=(--openssl "$RELEASE_OPENSSL")
+          else
+            openssl=$(nix build --accept-flake-config --no-link --print-out-paths ".#legacyPackages.$SYSTEM.openssl.bin")
+            args=(--rehearsal-openssl "$openssl/bin/openssl")
           fi
           python3 -B installer/release/installer_platform.py --target "$TARGET" \
             --out platform --pair "$RUNNER_TEMP/neo-pair" --inputs release-inputs "${args[@]}"

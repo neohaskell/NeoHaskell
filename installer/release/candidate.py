@@ -18,6 +18,7 @@ import weakref
 import product as release
 
 
+REHEARSAL_CACHE = "https://rehearsal.invalid"
 CONFIG_RELATIVE_PATH = "installer/release/config.json"
 CONTRACT_RELATIVE_PATH = "neo/lifecycle/contract/registry.json"
 PRODUCER_RECIPE = (
@@ -859,7 +860,7 @@ def _closure_digest(paths: List[str], path_map: Dict[str, Dict[str, Any]]) -> st
 
 
 def _validate_closure_table(value: Any, core: Dict[str, Any], registry: Dict[str, Any],
-                            expected_roots: Dict[str, Dict[str, str]]) -> None:
+                            expected_roots: Dict[str, Dict[str, str]], *, rehearsal=False) -> None:
     wire = registry["wire_fields"]
     limits = registry["limits"]
     table = _exact_keys(value, wire, "closure_table")
@@ -872,6 +873,10 @@ def _validate_closure_table(value: Any, core: Dict[str, Any], registry: Dict[str
         raise ValueError("Closure path count exceeds its bound")
     path_map: Dict[str, Dict[str, Any]] = {}
     trusted_keys = {item["cache"]: item["key"] for item in registry["trusted_cache_keys"]}
+    primary = "https://neohaskell.cachix.org"
+    if rehearsal:
+        primary = REHEARSAL_CACHE
+        trusted_keys = {primary: "rehearsal-1"}
     total_edges = 0
     previous_path = None
     for value in paths:
@@ -939,7 +944,7 @@ def _validate_closure_table(value: Any, core: Dict[str, Any], registry: Dict[str
             reachable_union.update(reachable)
             if _closure_digest(sorted(reachable), path_map) != core["packages"][system][role]["closure_id"]:
                 raise ValueError("Declared closure identity differs from reachable NAR metadata")
-            if not any(location["cache"] == "https://neohaskell.cachix.org"
+            if not any(location["cache"] == primary
                        for location in path_map[root]["locations"]):
                 raise ValueError("Every package root must be listed in the NeoHaskell cache")
             output = core["packages"][system][role]
@@ -1061,6 +1066,10 @@ def parse_candidate(core_bytes: bytes, materialized_dir: Path) -> ParsedCandidat
     The result establishes only schema, identity, graph, and receipt consistency.
     It does not verify Nix signatures or claim that the receipt author executed a build.
     """
+    return _parse_candidate(core_bytes, materialized_dir, rehearsal=False)
+
+
+def _parse_candidate(core_bytes, materialized_dir, *, rehearsal):
     _raw_registry, registry = _registry()
     limits = registry["limits"]
     data = _loads(
@@ -1091,7 +1100,7 @@ def parse_candidate(core_bytes: bytes, materialized_dir: Path) -> ParsedCandidat
         raise ValueError("Closure table is not canonical UTF-8 JSON")
     if canonical_json(receipts_table) != receipts_bytes:
         raise ValueError("Build receipt table is not canonical UTF-8 JSON")
-    _validate_closure_table(closure_table, checked["core"], registry, checked["output_roots"])
+    _validate_closure_table(closure_table, checked["core"], registry, checked["output_roots"], rehearsal=rehearsal)
     _validate_receipts_table(receipts_table, checked["core"], registry)
     candidate_id = _sha256(core_bytes)
     for name in (entry["file"]["name"] for entry in checked["core"]["bootstraps"].values()):
@@ -1508,6 +1517,17 @@ def bind_source(parsed: ParsedCandidate, repository_root: Path) -> SourceBoundCa
     if type(parsed) is not ParsedCandidate:
         raise ValueError("Source binding requires a ParsedCandidate")
     parsed = parse_candidate(parsed.core_bytes, parsed.artifact_directory)
+    result = _check_source(parsed, repository_root)
+    _SOURCE_BOUND_CANDIDATES.add(result)
+    return result
+
+
+def verify_rehearsal(core_bytes: bytes, materialized_dir: Path, repository_root: Path) -> None:
+    parsed = _parse_candidate(core_bytes, materialized_dir, rehearsal=True)
+    _check_source(parsed, repository_root)
+
+
+def _check_source(parsed, repository_root):
     root = Path(repository_root).resolve(strict=True)
     if not root.is_dir():
         raise ValueError("Source repository root is not a directory")
@@ -1612,7 +1632,7 @@ def bind_source(parsed: ParsedCandidate, repository_root: Path) -> SourceBoundCa
             if content != source_content:
                 raise ValueError("Engineering candidate changed the committed starter input")
     _verify_starter_pin(starter_overlays, starter)
-    result = SourceBoundCandidate(
+    return SourceBoundCandidate(
         candidate_id=parsed.candidate_id,
         change_source=context["change_source"],
         build_revision=build_revision,
@@ -1622,8 +1642,6 @@ def bind_source(parsed: ParsedCandidate, repository_root: Path) -> SourceBoundCa
         context_kind=context["kind"],
         artifact_directory=parsed.artifact_directory,
     )
-    _SOURCE_BOUND_CANDIDATES.add(result)
-    return result
 
 
 def _read_bootstrap_metadata(parsed: ParsedCandidate) -> Dict[str, bytes]:

@@ -129,6 +129,8 @@ def add_path(paths, row):
     existing = paths[path]
     if candidate._closure_identity(existing) != candidate._closure_identity(row):
         raise ValueError("Conflicting NAR metadata for " + path)
+    if existing["locations"][0]["cache"] == candidate.REHEARSAL_CACHE:
+        return
     locations = {}
     for location in existing["locations"] + row["locations"]:
         locations.setdefault(location["cache"], set()).update(location["signatures"])
@@ -149,13 +151,16 @@ def reachable(paths, root):
     return result
 
 
-def read_platform_report(platforms, plan, revision, system, starter_hashes, registry):
+def read_platform_report(platforms, plan, revision, system, starter_hashes, registry, *, rehearsal=False):
     target = TARGETS[system]
     report = json.loads((platforms / f"platform-{target}.json").read_bytes())
     expected = {"attempt": plan["id"], "revision": revision, "version": plan["version"],
                 "system": system, "target": target, "starter_hashes": starter_hashes}
     if any(report.get(key) != value for key, value in expected.items()):
         raise ValueError("Native build identity or starter inputs differ for " + system)
+    if ("rehearsal_key" in report) != rehearsal:
+        raise ValueError("Wrong cache evidence for " + system)
+    primary = candidate.REHEARSAL_CACHE if rehearsal else "https://neohaskell.cachix.org"
     roots = report["roots"]
     if set(roots) != set(registry["roles"]["nix_packages"]["outputs"]):
         raise ValueError("Native build is missing package outputs for " + system)
@@ -171,13 +176,13 @@ def read_platform_report(platforms, plan, revision, system, starter_hashes, regi
     toolchain = candidate._valid_store_path(report.get("toolchain"), registry["limits"])
     if (Path(toolchain).name.split("-", 1)[-1] != "neo-toolchain"
             or toolchain not in references
-            or not any(location["cache"] == "https://neohaskell.cachix.org"
+            or not any(location["cache"] == primary
                        for location in platform_paths[toolchain]["locations"])):
         raise ValueError("Missing or inconsistent published starter toolchain for " + system)
     return report, platform_paths
 
 
-def build_manifest(root, plan, revision, directory, platforms):
+def build_manifest(root, plan, revision, directory, platforms, *, rehearsal):
     projection = candidate.contract_registry_projection()
     registry, resolved = projection["registry"], projection["resolved"]
     context, build = release_inputs(root, plan, revision, directory, registry)
@@ -193,9 +198,13 @@ def build_manifest(root, plan, revision, directory, platforms):
     starter_hashes = {name: build["starter"][role + "_sha256"] for role, name in STARTER.items()}
     for system in registry["roles"]["nix_packages"]["systems"]:
         target = TARGETS[system]
-        report, platform_paths = read_platform_report(platforms, plan, revision, system, starter_hashes, registry)
+        report, platform_paths = read_platform_report(platforms, plan, revision, system, starter_hashes, registry,
+                                                      rehearsal=rehearsal)
         reuse_receipt = json.loads((platforms / f"reuse-{system}.json").read_bytes())
-        if reuse_receipt["system"] != system or reuse_receipt["inputs"]["plan"] != plan:
+        if (reuse_receipt["system"] != system or reuse_receipt["inputs"]["plan"] != plan
+                or reuse_receipt["target"] != target
+                or reuse_receipt["tree"] != candidate._git(root, "rev-parse", revision + "^{tree}").decode().strip()
+                or reuse_receipt["inputs"]["starter"] != {role: starter_hashes[name] for role, name in STARTER.items()}):
             raise ValueError("Release reuse receipt differs from the frozen build for " + system)
         roots[system] = report["roots"]
         toolchain = report["toolchain"]
@@ -224,6 +233,15 @@ def build_manifest(root, plan, revision, directory, platforms):
             identity = file_identity(directory / name)
             if report["native"][role] != identity:
                 raise ValueError("Observed binary differs from release asset " + name)
+            if role == "native-neo":
+                observed = {"attempt": plan["id"], "revision": revision, "binary_hash": identity["sha256"]}
+                receipt = {**observed, "target": target, "group": "platform", "native_verified": True,
+                           "starter_hashes": starter_hashes}
+                if (directory / f"receipt-{target}.json").read_bytes() != candidate.canonical_json(receipt):
+                    raise ValueError("Native verification receipt differs for " + system)
+                if system == "x86_64-linux" and (directory / "consumer.json").read_bytes() != candidate.canonical_json(
+                        {**observed, "verified": True}):
+                    raise ValueError("Consumer verification receipt differs for " + system)
             field = "native_installers" if role == "native-installer" else "native_neo"
             core[field][target] = {"file": identity}
         for role, observation in report["observations"].items():
@@ -265,13 +283,16 @@ def build_manifest(root, plan, revision, directory, platforms):
                                     "generator_recipe_sha256": recipe, "english_source_sha256": english,
                                     "locator_input": bootstrap["locator_input"]}
     write_metadata(directory, "candidate.json", core)
-    parsed = candidate.parse_candidate((directory / "candidate.json").read_bytes(), directory)
-    candidate.bind_source(parsed, root)
+    core_bytes = (directory / "candidate.json").read_bytes()
+    if rehearsal:
+        candidate.verify_rehearsal(core_bytes, directory, root)
+    else:
+        candidate.bind_source(candidate.parse_candidate(core_bytes, directory), root)
     subprocess.run([*generate, "--candidate-json", str(directory / "candidate.json")], check=True)
     return reuse
 
 
-def assemble(root, plan, inputs, artifacts, platforms):
+def assemble(root, plan, inputs, artifacts, platforms, *, rehearsal=False):
     revision = plan["build_revision"]
     if plan != release_plan(root, plan["change_source"], revision, plan["version"]):
         raise ValueError("Release inputs differ from the verified source plan")
@@ -281,7 +302,7 @@ def assemble(root, plan, inputs, artifacts, platforms):
     for name in projection["required_assets"]:
         producer = inputs if name in starter_assets else platforms
         shutil.copyfile(producer / name, artifacts / name)
-    reuse = build_manifest(root, plan, revision, artifacts, platforms)
+    reuse = build_manifest(root, plan, revision, artifacts, platforms, rehearsal=rehearsal)
     write_metadata(artifacts, "release-manifest.json", {
         "plan": plan, "revision": revision, "reuse": reuse,
         "assets": {path.name: file_identity(path)["sha256"] for path in sorted(artifacts.iterdir())},
