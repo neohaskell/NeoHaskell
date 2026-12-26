@@ -27,14 +27,17 @@ def disposition(releases, tag, revision, owner):
             if SHA.fullmatch(source) and subprocess.run(
                     ["git", "merge-base", "--is-ancestor", revision, source]).returncode == 0:
                 return f"Superseded by the selected draft for {source}."
-            raise ValueError(f"Finish {release['name']} before retrying this candidate")
+            raise ValueError(f"Finish {release['name']}, then use Re-run all jobs to plan this unreserved push again")
         published = tuple(map(int, match.groups()))
-        if published >= version:
-            return f"Already covered by {release['tag_name']}."
         if latest is None or published > latest[0]:
             latest = published, match.group()
     if latest:
-        command("git", "merge-base", "--is-ancestor", "refs/tags/" + latest[1], revision)
+        previous = "refs/tags/" + latest[1]
+        if subprocess.run(["git", "merge-base", "--is-ancestor", revision, previous]).returncode == 0:
+            return f"Already covered by {latest[1]}."
+        command("git", "merge-base", "--is-ancestor", previous, revision)
+        if latest[0] >= version:
+            raise ValueError(f"{latest[1]} shipped first. Use Re-run all jobs to re-plan this unreserved push")
     return None
 
 
@@ -57,6 +60,9 @@ def main():
             print(reason, file=summary)
         return
     notes = inputs / "release-notes.md"
+    rendered = command("sh", "infra/cicd/release-notes.sh", "render")
+    if rendered != notes.read_text().strip():
+        raise ValueError("The release base changed. Use Re-run all jobs to re-plan this unreserved push")
     if not any(row["tag_name"] == tag for row in releases):
         command("gh", "release", "create", tag, "--draft", "--target", revision, "--title", owner,
                 "--notes-file", str(notes))

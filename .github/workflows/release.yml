@@ -47,7 +47,7 @@ jobs:
       pull-requests: read
     outputs:
       publish: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish) }}
-      source: ${{ steps.verified.outputs.source }}
+      proposal: ${{ steps.package.outputs.name }}
       version: ${{ steps.notes.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -148,10 +148,16 @@ jobs:
           fi
           mv release-notes.md verified-source/commit-object release-inputs/
           echo "$PUBLISH" > release-inputs/publish
+      - id: package
+        if: steps.notes.outputs.version != ''
+        run: |
+          name=release-inputs
+          if [[ $(cat release-inputs/publish) == true ]]; then name="proposal-$GITHUB_RUN_ATTEMPT"; fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         if: steps.notes.outputs.version != ''
         with:
-          name: release-inputs
+          name: ${{ steps.package.outputs.name }}
           path: release-inputs
           if-no-files-found: error
 
@@ -176,13 +182,19 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: release-inputs
+          name: ${{ needs.prepare.outputs.proposal }}
           path: release-inputs
       - name: Reserve the verified revision before signing
         id: reserve
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN || github.token }}
         run: python3 -B infra/cicd/reserve_release.py
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: steps.reserve.outputs.selected == 'true'
+        with:
+          name: release-inputs
+          path: release-inputs
+          if-no-files-found: error
 
   platform:
     needs: [prepare, reserve]
@@ -311,14 +323,12 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
-      issues: write
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.prepare.outputs.version }}
       GH_REPO: ${{ github.repository }}
       PUBLISH: ${{ needs.prepare.outputs.publish }}
-      MAINTAINER: ${{ vars.RELEASE_MAINTAINER || (github.event_name == 'workflow_dispatch' && github.actor) || '' }}
     steps:
       - &handoff_summary
         name: Check both Linux packages and frozen inputs
@@ -353,8 +363,23 @@ jobs:
           gh release view "$tag" --json isDraft,targetCommitish,body |
             jq -e --arg sha "$GITHUB_SHA" --slurpfile identity handoff.json '
               .isDraft and .targetCommitish == $sha and (.body | fromjson) == $identity[0]'
+
+  notify:
+    needs: [prepare, handoff]
+    if: needs.handoff.result == 'success' && needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PUBLISH: ${{ needs.prepare.outputs.publish }}
+      MAINTAINER: ${{ vars.RELEASE_MAINTAINER || (github.event_name == 'workflow_dispatch' && github.actor) || '' }}
+    steps:
+      - *handoff_summary
       - name: Notify the release maintainer
-        if: env.PUBLISH == 'true'
         run: |
           title="Mac fallback for NeoHaskell $VERSION (run $GITHUB_RUN_ID)"
           existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100" |

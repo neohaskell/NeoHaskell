@@ -1,5 +1,4 @@
 import os
-import subprocess
 import tempfile
 import unittest
 
@@ -36,8 +35,16 @@ class SelectionTests(unittest.TestCase):
         command("git", "tag", "neo-v1.2.3", self.b)
         published = dict(newer, draft=False)
         self.assertIn("covered", disposition([published], "neo-v1.2.3", self.a, "late"))
-        with self.assertRaises(subprocess.CalledProcessError):
-            disposition([published], "neo-v2.0.0", self.a, "late")
+        self.assertIn("covered", disposition([published], "neo-v2.0.0", self.a, "late"))
+
+    def test_deferred_descendant_must_replan_after_the_first_release(self):
+        with self.assertRaisesRegex(ValueError, "Re-run all jobs"):
+            disposition([self.draft], "neo-v1.2.3", self.b, "next")
+        command("git", "tag", "neo-v1.2.3", self.a)
+        shipped = dict(self.draft, draft=False)
+        with self.assertRaisesRegex(ValueError, "Re-run all jobs"):
+            disposition([shipped], "neo-v1.2.3", self.b, "next")
+        self.assertIsNone(disposition([shipped], "neo-v1.2.4", self.b, "next"))
 
 
 if __name__ == "__main__":
