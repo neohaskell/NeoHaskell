@@ -237,7 +237,7 @@ impl HomeLease {
         let value = read(&file)?;
         without_block(&value, receipt)?;
         self.check()?;
-        Ok(ProfilePreimage {
+        Ok(ProfilePreimage::Regular {
             identity: receipt.identity.clone(),
             length: value.len() as u64,
             digest: digest(&value),

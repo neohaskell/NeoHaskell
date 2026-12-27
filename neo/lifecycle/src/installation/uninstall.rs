@@ -680,6 +680,11 @@ impl InstallationOwner {
                     })
                     .await?
                 {
+                    FilesystemResult::ShellPreimage(Some(
+                        super::shell::ProfilePreimage::Symlink(_),
+                    )) => {
+                        return Err(TransactionError::UnsafePath);
+                    }
                     FilesystemResult::ShellPreimage(value) => profiles.push(value),
                     _ => return Err(TransactionError::UnsafePath),
                 }

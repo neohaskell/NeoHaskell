@@ -787,8 +787,19 @@ fn review_pages(
     } else if !active {
         steps.push("Get neo and neoctl and verify both packages.".to_owned());
     }
-    steps.push("Set up both commands in ~/.local/bin and update PATH if needed.".to_owned());
-    steps.push("Open fresh shells and check both commands.".to_owned());
+    if let Some(profile) = summary.changes.iter().find_map(|change| match change {
+        super::ReviewedChange::ManualPath(profile) => Some(profile),
+        _ => None,
+    }) {
+        steps.push(
+            crate::english()
+                .review_manual_path
+                .replace("{profile}", profile),
+        );
+    } else {
+        steps.push("Set up both commands in ~/.local/bin and update PATH if needed.".to_owned());
+        steps.push("Open fresh shells and check both commands.".to_owned());
+    }
     for (index, step) in steps.iter().enumerate() {
         if index == system_steps {
             text.push_str("\n\nFor your account");

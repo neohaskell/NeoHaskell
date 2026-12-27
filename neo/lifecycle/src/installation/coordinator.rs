@@ -103,6 +103,7 @@ pub(crate) enum ReviewedChange {
     Uninstall,
     ShellPath,
     ShellStartup,
+    ManualPath(String),
     Recovery,
     CommandDirectory,
     CommandLinks,
@@ -1247,7 +1248,7 @@ async fn lifecycle(
         _ => return Err(TransactionError::InvalidState("startup completion type")),
     };
     effects.state.borrow_mut().lease = Some(lease);
-    let owner = InstallationOwner {
+    let mut owner = InstallationOwner {
         layout,
         effects: effects.clone(),
         #[cfg(test)]
@@ -1467,10 +1468,10 @@ mod tests {
             snapshot::Request::RecoverOnly,
             snapshot::Request::Uninstall,
         ] {
-            let fresh = InstallationOwner::new(owner.layout.clone());
+            let mut fresh = InstallationOwner::new(owner.layout.clone());
             assert!(matches!(
                 test_with(
-                    &fresh.effects,
+                    &fresh.effects.clone(),
                     &lease,
                     fresh.run_owned(request, runtime::Executor::NativeInstaller,)
                 ),
@@ -3108,7 +3109,7 @@ pub(super) fn dashboard_owned_fixture(
             return Err(TransactionError::InvalidState("fixture startup type"));
         };
         flow.state.borrow_mut().lease = Some(lease);
-        let owner = InstallationOwner {
+        let mut owner = InstallationOwner {
             layout,
             effects: flow.clone(),
             fixture: true,

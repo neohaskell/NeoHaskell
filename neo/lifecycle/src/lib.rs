@@ -381,8 +381,15 @@ fn format_result(result: Result<installation::RunOutcome, installation::Transact
             if outcome.previous_missing {
                 print_warning(&english.previous_missing);
             }
-            if outcome.open_new_shell {
-                println!("{}", english.open_new_shell);
+            match outcome.shell {
+                installation::ShellOutcome::Verified => {}
+                installation::ShellOutcome::OpenNewShell => println!("{}", english.open_new_shell),
+                installation::ShellOutcome::Manual(profile) => print_warning(
+                    &english
+                        .manual_path
+                        .replace("{profile}", &profile)
+                        .replace("{version}", &outcome.version),
+                ),
             }
             Exit { code: 0 }
         }
@@ -572,6 +579,14 @@ fn write_review(
             }
             ReviewedChange::AlreadyActive => "This version is already active.",
             ReviewedChange::Uninstall => &copy.review_uninstall_changes,
+            ReviewedChange::ManualPath(profile) => {
+                writeln!(
+                    output,
+                    "{}",
+                    copy.review_manual_path.replace("{profile}", profile)
+                )?;
+                continue;
+            }
             ReviewedChange::ShellPath => &copy.review_shell_path,
             ReviewedChange::ShellStartup => &copy.review_shell_startup,
             ReviewedChange::Recovery => &copy.review_recovery,

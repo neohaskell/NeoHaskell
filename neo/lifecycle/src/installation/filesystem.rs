@@ -609,7 +609,7 @@ fn execute(job: FilesystemJob, policy: &ReadPolicy) -> Result<FilesystemResult, 
         }
         Job::ObservePath(path) => Ok(Result::ObservedPath(observe_path(&path)?)),
         Job::ObserveCommandPath(layout) => Ok(Result::ObservedCommandPath(
-            inspect_commands_on_path(&layout, layout.command_path().as_deref(), || policy.check())?,
+            inspect_commands_on_path(&layout, layout.command_path.as_deref(), || policy.check())?,
         )),
         Job::InspectResourceDirectory { path, limit } => {
             let observed = ResourceDirectory::open_existing(path)?
@@ -735,7 +735,7 @@ fn execute(job: FilesystemJob, policy: &ReadPolicy) -> Result<FilesystemResult, 
                 Some(actual) if actual == target => {}
                 Some(_) => return Err(TransactionError::CommandLinkConflict),
                 None => {
-                    inspect_commands_on_path(&layout, layout.command_path().as_deref(), || {
+                    inspect_commands_on_path(&layout, layout.command_path.as_deref(), || {
                         policy.check()
                     })?;
                     symlink(target, &path).map_err(|_| TransactionError::CommandLinkConflict)?;
@@ -780,7 +780,7 @@ fn execute(job: FilesystemJob, policy: &ReadPolicy) -> Result<FilesystemResult, 
             {
                 return Err(TransactionError::ForeignActiveTarget);
             }
-            inspect_commands_on_path(&layout, layout.command_path().as_deref(), || policy.check())?;
+            inspect_commands_on_path(&layout, layout.command_path.as_deref(), || policy.check())?;
             fs::rename(layout.active_next_link(), layout.active_link())
                 .map_err(|_| TransactionError::Io)?;
             sync_directory(&layout.state_directory)?;

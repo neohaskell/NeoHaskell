@@ -78,6 +78,30 @@ fn matches_nar(actual: &nix::ObservedNar, expected: &NarMetadata) -> bool {
 }
 
 impl InstallationOwner {
+    pub(super) async fn verify_installed_pair(
+        &self,
+        pair: &PairIdentity,
+    ) -> Result<(), TransactionError> {
+        for tool in [super::ManagedCommand::Neo, super::ManagedCommand::Neoctl] {
+            let result = self
+                .effects
+                .process(process::WorkerRequest::InstalledVersion {
+                    bin: self.layout.command_directory.clone(),
+                    pair: pair.output.clone(),
+                    tool,
+                })
+                .await?;
+            if result.exit_code != Some(0)
+                || result.failure.is_some()
+                || result.stdout != format!("{} {}\n", tool.name(), pair.version).as_bytes()
+                || !result.stderr.is_empty()
+            {
+                return Err(TransactionError::Verification("installed tool version"));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) async fn observe(
         &self,
         lock: &super::Effects,

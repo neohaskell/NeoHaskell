@@ -73,6 +73,11 @@ pub(super) enum WorkerRequest {
         paths: Vec<String>,
     },
     RecoverCandidatePath(CandidateRecovery),
+    InstalledVersion {
+        bin: PathBuf,
+        pair: PathBuf,
+        tool: super::ManagedCommand,
+    },
     ProbeTool {
         output: String,
         tool: Tool,
@@ -165,6 +170,7 @@ impl WorkerRequest {
             | Self::AcquireProjectToolchain { .. }
             | Self::RecoverCandidatePath(_)
             | Self::RegisterExact { .. }
+            | Self::InstalledVersion { .. }
             | Self::ProbeTool { .. } => true,
             #[cfg(test)]
             Self::FixturePathInfo { .. } | Self::Version => false,
@@ -1084,6 +1090,20 @@ impl WorkerRequest {
                 command
             }
             Self::RecoverCandidatePath(recovery) => recovery.command(directory)?,
+            Self::InstalledVersion { bin, pair, tool } => {
+                validate_directory(bin, false).map_err(|_| invalid("command directory"))?;
+                let active = directory.join(super::ACTIVE_NAME);
+                let path = bin.join(tool.name());
+                if super::read_owned_link(&active) != Ok(Some(pair.clone()))
+                    || super::read_owned_link(&path)
+                        != Ok(Some(active.join("bin").join(tool.name())))
+                {
+                    return Err(invalid("installed command link"));
+                }
+                let mut command = Command::new(path);
+                command.arg("--version");
+                command
+            }
             Self::ProbeTool {
                 output,
                 tool,
