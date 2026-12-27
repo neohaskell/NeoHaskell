@@ -131,7 +131,10 @@ recipient email =
 
 
 -- | Send one transactional email through an ACS Email resource.
--- Reads the Entra Bearer token from @?config.acsAccessToken@.
+-- Enable @ImplicitParams@ and supply @?config@ with a record that has
+-- @acsAccessToken :: Redacted Text@. After startup, bind
+-- @let ?config = Config.get \@AppConfig@ in the block that calls @Acs.send@.
+-- In tests, bind a record with a dummy credential instead.
 -- The endpoint must use @https://@ — a non-https endpoint is reported
 -- through the error callback without ever unwrapping the token.
 --

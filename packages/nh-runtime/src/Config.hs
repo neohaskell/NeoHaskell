@@ -53,18 +53,21 @@
 --
 -- == Explicit Access
 --
--- After 'Application.run', access config anywhere via 'get':
+-- Once startup loads the config, 'get' returns it synchronously. If startup
+-- may not have run, use 'getSafe' to handle 'NotInitialized' or 'TypeMismatch'
+-- in a 'Task'.
 --
 -- @
--- myFunction :: Task err ()
--- myFunction = do
---   let port = (Config.get \@AppConfig).port
---   ...
+-- readPort :: Task Config.AccessError Int
+-- readPort = do
+--   config <- Config.getSafe \@AppConfig
+--   Task.yield config.port
 -- @
 --
 -- == Direct Loading (Advanced)
 --
--- For standalone scripts or testing, use 'load' directly:
+-- For scripts and tests, 'load' returns a value without setting the global
+-- config. 'testWithConfig' binds only the implicit parameter.
 --
 -- @
 -- main :: IO ()
@@ -121,6 +124,8 @@ module Config (
   loadWithVersion,
 
   -- * Config Access
+  AccessError (..),
+  getSafe,
   get,
 
   -- * Testing Support
@@ -131,7 +136,7 @@ module Config (
 ) where
 
 import Config.Builder (cliLong, cliShort, defaultsTo, doc, enum, envPrefix, envVar, field, nested, required, secret)
-import Config.Global (get)
+import Config.Global (AccessError (..), get, getSafe)
 import Config.TH (defineConfig)
 import Foundation.Prelude
 import Data.Either qualified as GhcEither

@@ -80,6 +80,16 @@ FILE_UPLOAD_TEST_DB="$private_db" nix develop --command .agents/skills/tdd/scrip
 
 The fixture checks the shared file-state contract and retained creation across concurrent writers, reopened connections, and pending-upload cleanup.
 
+### Read configuration before and after startup
+
+`Testbed.Config.configuredPort` reads the HTTP port with `Config.getSafe`. Run the example from the repository root. It uses an in-memory store and opens no network port.
+
+```sh
+nix develop --command .agents/skills/tdd/scripts/test-match 'Config.getSafe' nhtestbed-spec-demo
+```
+
+The test expects `Err Config.NotInitialized` before startup and `Ok 8123` after the application parses `--port 8123`. Run the full suite with `nix develop --command cabal test --project-file=cabal.project.dev nhtestbed-spec-demo`.
+
 ### Generated Event Model rules
 
 The `nhtestbed-spec-demo` suite runs each direct rule in `Testbed.EventModel` as a separate Hspec example. It registers an `Int` generator for the cart quantity rule and uses a fixed seed, so a failed sample can be replayed. The same suite checks intentionally failing ordered-event, rejection, and query-diff fixtures, plus concurrent samples with overlapping cart IDs.
