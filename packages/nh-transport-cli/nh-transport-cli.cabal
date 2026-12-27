@@ -75,6 +75,7 @@ test-suite nh-transport-cli-test
   build-depends:
     base,
     hspec,
+    nh-contracts-test-kit,
     nh-contracts,
     nh-foundations,
     nh-schema,
