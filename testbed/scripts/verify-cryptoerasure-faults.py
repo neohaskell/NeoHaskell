@@ -293,7 +293,7 @@ try:
     )
     if replay_status == 503:
         assert failure_status == 503, (failure_status, failure_body)
-        assert json.loads(failure_body) == {"status": "failed", "reason": "Query updater failed"}, failure_body
+        assert json.loads(failure_body) == {"status": "failed", "reason": "Event store replay failed"}, failure_body
     else:
         assert failure_status == 500, (failure_status, failure_body)
     assert case_id not in failure_body, failure_body
