@@ -40,6 +40,16 @@ import Hasql.Statement (Statement)
 import Hasql.Statement qualified as HasqlStatement
 
 
+startupFailure :: Postgres.PostgresEventStore -> Task Text Text
+startupFailure config = do
+  result <- Postgres.new config |> Task.asResult
+  case result of
+    Err message -> Task.yield message
+    Ok store -> do
+      store.close |> Task.mapError toText
+      Task.throw "Expected PostgreSQL startup to fail"
+
+
 spec :: Spec Unit
 spec = withPostgresSpec \getSocket -> do
   describe "PostgresEventStore" do
@@ -56,6 +66,24 @@ spec = withPostgresSpec \getSocket -> do
               Internal.erasableApplicationScope = "postgres-spec"
             }
     describe "new method" do
+      it "explains how to start PostgreSQL when the socket is missing" \_ -> do
+        config <- getConfig
+        let socket = config.host
+        message <- startupFailure config {Internal.host = [fmt|#{socket}/password=private419|]}
+        message |> shouldSatisfy (Text.startsWith "Could not connect to PostgreSQL")
+        message |> shouldSatisfy (Text.contains "docker compose up -d")
+        message |> shouldSatisfy (Text.contains "TableInitializationError")
+        message |> Text.contains "private419" |> shouldBe False
+        message |> Text.contains "\\n" |> shouldBe False
+
+      it "reports rejected credentials without exposing the user or suggesting Docker" \_ -> do
+        config <- getConfig
+        message <- startupFailure config {Internal.user = "Connection refused", Internal.password = "private419"}
+        message |> shouldSatisfy (Text.startsWith "PostgreSQL authentication failed")
+        message |> Text.contains "Connection refused" |> shouldBe False
+        message |> Text.contains "private419" |> shouldBe False
+        message |> Text.contains "docker" |> shouldBe False
+
       it "acquires the connection" \_ -> do
         config <- getConfig
         (ops, observe) <- mockNewOps
