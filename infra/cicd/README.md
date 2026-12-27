@@ -99,7 +99,7 @@ The release producer checks the starter source against the frozen inputs. The up
 
 The Mac stores verified files in `~/Library/Caches/NeoHaskell/macos-release/RUN_ID/`. Retry the same command after an interrupted upload. GitHub serializes publication, checks the original three packages and reads back signed cache data. Only the finalizer uploads public assets. A late Mac cannot change them.
 
-Use **Re-run failed jobs** on the original run to retry a failed build or finalizer. A successful handoff freezes the original Linux archives. Never replace them on retry. If the archives expire, stop and review the draft before starting a new candidate. If pinning fails, the release stays private. Retry the finalizer to verify existing pins and add only missing ones. After an interrupted draft upload, the finalizer resumes the first verified Mac archive even if the second Mac produced different bytes.
+Use **Re-run failed jobs** on the original run to retry a failed build or finalizer. A successful handoff freezes the original Linux archives. Never replace them on retry. If the archives expire, stop and review the draft before starting a new candidate. If staging fails, the draft stays private. If promotion fails, retry the same frozen run before starting another release. Do not retry old workflows that create versioned pins. After an interrupted draft upload, the finalizer resumes the first verified Mac archive even if the second Mac produced different bytes.
 
 For an intentional release, dispatch Release on main with the matching verified queue run and select `publish`. Leave `finish_run` and `mac_sha256` empty. This uses all pending product notes. Leave `publish` off to rehearse. The existing `RELEASE_TAG_TOKEN` can authorize draft and tag operations if workflow files have changed since the frozen revision. Never change the target commit to work around a permission error.
 
@@ -138,4 +138,10 @@ The current lifecycle test binary parses the installer arguments and exercises s
 
 Before enabling the merge queue, configure the `ci-cache` environment for `gh-readonly-queue/main/*` branches and give it the `CI_CACHE_AUTH_TOKEN` environment secret with write access to the NeoHaskell cache. The queue checks signed substitution before its CI gate passes.
 
-Run `sh infra/cicd/pin-rotate.sh --dry-run VERSION` to preview retention. Review the oldest retained complete stable release and every proposed deletion. Run apply only after the operator approves the plan. A failed release retires no pins.
+### Release pins
+
+Before cutover, verify the three `neo-<system>` pins against the latest signed release. Retire versioned pins only under separate approval. Ordinary CI does not rotate pins.
+
+The finalizer stages the three verified pairs under `neo-pending-<system>` before publishing. It then promotes those paths to `neo-<system>`. The two sets protect the complete release on either side of publication. Both converge to the same three paths with [one revision per name](https://docs.cachix.org/pins#controlling-retention). [Cachix GC](https://docs.cachix.org/garbage-collection) can reclaim unprotected paths later.
+
+Allow space for both sets during handoff. On HTTP 402, check capacity before retrying. Cachix does not document when it credits a replacement. After a timeout, confirm the inventory has settled. Retries skip matching paths. Reconcile a conflicting draft of the same version before proceeding.

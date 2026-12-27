@@ -90,7 +90,6 @@
         ".github/workflows/release.yml",
         ".github/workflows/ops.yml",
         "infra/cicd/check-install.sh",
-        "infra/cicd/pin-rotate.sh",
         "infra/cicd/release-notes.sh",
         "infra/cicd/release_trigger.py",
         "infra/cicd/reserve_release.py",

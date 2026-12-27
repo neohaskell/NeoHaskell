@@ -583,20 +583,22 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN || github.token }}
         run: python3 -B installer/release/finalize.py upload "$FINALIZATION/state.json" "$FINALIZATION/release-assets"
       - name: Pin and verify the release tool pairs
-        if: steps.recover.outputs.disposition != 'superseded'
+        if: steps.recover.outputs.disposition == 'draft'
         shell: bash
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
           VERSION: ${{ steps.recover.outputs.version }}
-        run: |
+          PIN_SET: neo-pending
+        run: &pin_pairs |
           pins_endpoint=https://app.cachix.org/api/v1/cache/neohaskell/pin
+          previous=$(jq -er '.previous | ltrimstr("neo-v")' "$FINALIZATION/state.json")
           desired=$(jq -ces --arg version "$VERSION" '
             ["x86_64-linux", "aarch64-linux", "aarch64-darwin"] as $systems |
             if length != 1 or .[0].version != $version or (.[0].packages | keys) != ($systems | sort)
             then error("Invalid candidate pin targets") else .[0].packages end |
             . as $packages | [$systems[] | . as $system |
-              {name: "neo-\($version)-\($system)", storePath: $packages[$system].pair.store_path,
-               artifacts: [], keep: {tag: "Forever"}}] |
+              {name: "neo-\($system)", storePath: $packages[$system].pair.store_path,
+               artifacts: [], keep: {tag: "Revisions", contents: 1}}] |
             if all(.[]; .storePath | type == "string" and startswith("/nix/store/")) then .
             else error("Invalid candidate pin store path") end' "$FINALIZATION/release-assets/candidate.json")
 
@@ -608,14 +610,28 @@ jobs:
               echo "::error::Cachix pin inventory returned HTTP $status" >&2
               return 1
             fi
-            jq -ces --argjson desired "$desired" '
+            jq -ces --argjson desired "$desired" --arg previous "$previous" --arg set "$PIN_SET" '
               if length != 1 or (.[0] | type) != "array" or any(.[0][]; (.name | type) != "string")
               then error("Invalid Cachix pin inventory") else .[0] end |
-              . as $existing | [$desired[] | . as $pin | [$existing[] | select(.name == $pin.name)] |
-                if length == 0 then $pin
-                elif length == 1 and .[0].lastRevision.storePath == $pin.storePath
-                  and .[0].lastRevision.orphaned == false and .[0].keep == $pin.keep then empty
-                else error("Existing pin conflicts with the release: \($pin.name)") end]' "$RUNNER_TEMP/pins.json"
+              if $set == "neo-pending" and any(.[]; .name | test("^neo-[0-9]+[.][0-9]+[.][0-9]+-(x86_64-linux|aarch64-linux|aarch64-darwin)$"))
+              then error("Finish migrating versioned Cachix pins first") else . end |
+              def root($name):
+                [.[] | select(.name == $name)] |
+                if length == 0 then null
+                elif length == 1 and .[0].keep == $desired[0].keep and .[0].lastRevision.orphaned == false
+                  and (.[0].lastRevision.storePath | type == "string" and startswith("/nix/store/"))
+                then .[0].lastRevision.storePath
+                else error("Invalid Cachix pin: \($name)") end;
+              . as $pins | [$desired[] | . as $pin | (.name | sub("^neo-"; "neo-pending-")) as $pending |
+                ($pins | root($pin.name)) as $stablePath | ($pins | root($pending)) as $pendingPath |
+                if $set == "neo" and $stablePath == $pin.storePath then empty
+                elif ($stablePath == null or ($stablePath | endswith("-neo-pair-" + $previous) | not))
+                then error("Reconcile the previous release pin: \($pin.name)")
+                elif $set == "neo" and $pendingPath == $pin.storePath then $pin
+                elif $set == "neo-pending" and $pendingPath == $pin.storePath then empty
+                elif $set == "neo-pending" and ($pendingPath == null or $pendingPath == $stablePath)
+                then $pin + {name: $pending}
+                else error("Conflicting Cachix pin: \($pending)") end]' "$RUNNER_TEMP/pins.json"
           }
 
           missing=$(missing_pins)
@@ -625,7 +641,7 @@ jobs:
             while IFS= read -r payload; do
               name=$(jq -er .name <<< "$payload")
               status=$(printf 'Authorization: Bearer %s\n' "$CACHIX_AUTH_TOKEN" |
-                curl -q -fsS --max-time 30 --output /dev/null --write-out '%{http_code}' \
+                curl -q -sS --max-time 30 --output /dev/null --write-out '%{http_code}' \
                   --header @- --header 'Content-Type: application/json' --data-binary "$payload" "$pins_endpoint")
               if [[ "$status" != 200 ]]; then
                 echo "::error::Cachix pin creation for $name returned HTTP $status"
@@ -656,20 +672,13 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="$alias" -f sha="$REVISION" > /dev/null
           fi
           gh release edit "$tag" --title "$tag" --draft=false --latest
-      - name: Plan Cachix pin retirement
+      - name: Promote the published release tool pairs
         if: steps.recover.outputs.disposition != 'superseded'
-        working-directory: source
         env:
-          GH_TOKEN: ${{ github.token }}
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
           VERSION: ${{ steps.recover.outputs.version }}
-        run: sh infra/cicd/pin-rotate.sh --dry-run "$VERSION" | tee "$FINALIZATION/pin-retirement.json"
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        if: steps.recover.outputs.disposition != 'superseded'
-        with:
-          name: pin-retirement
-          path: ${{ env.FINALIZATION }}/pin-retirement.json
-          if-no-files-found: error
-          overwrite: true
+          PIN_SET: neo
+        run: *pin_pairs
       - name: Remove the completed Mac staging draft
         if: steps.recover.outputs.disposition != 'superseded' && steps.recover.outputs.verify_only != 'true'
         working-directory: source
