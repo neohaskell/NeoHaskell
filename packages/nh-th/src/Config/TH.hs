@@ -48,20 +48,20 @@ import OptEnvConf qualified
 --
 -- The generated constraint describes a caller-supplied @?config@.
 -- Enable @ImplicitParams@ and bind it where you build the request.
--- For example, after startup loads @AppConfig@ with a
--- @brevoApiKey :: Redacted Text@ field, use the
--- "Integration.Brevo" email example as follows.
+-- For example, @Brevo.send@ needs a record with
+-- @brevoApiKey :: Redacted Text@. If the loaded @AppConfig@ already
+-- has that field, build the request after startup with
 --
 -- @
 -- welcome address onSent onError = do
 --   let ?config = Config.get \@AppConfig
 --   Brevo.send (Brevo.sender "hello\@example.org") (Brevo.recipient address)
 --     "Welcome" (Brevo.TextBody "Hello!") onSent onError
---     |> Integration.outbound
 -- @
 --
--- In a unit test, bind a fixture with @let ?config = testConfig@
--- or @Config.testWithConfig testConfig@ instead of reading global config.
+-- In tests, bind a fixture with @let ?config = testConfig@ or
+-- @Config.testWithConfig testConfig@. See the
+-- <https://github.com/neohaskell/NeoHaskell/blob/main/packages/nh-integration-brevo/test/Integration/Brevo/RequestSpec.hs Brevo request examples>.
 defineConfig :: Text -> [FieldDef] -> TH.Q [TH.Dec]
 defineConfig configNameText fields = do
   -- Validate all fields at compile time
