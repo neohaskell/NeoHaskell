@@ -1,6 +1,7 @@
 {
   base,
   hspec,
+  nh-contracts-test-kit,
   nh-contracts,
   nh-foundations,
   nh-runtime,
@@ -23,6 +24,7 @@
   testHaskellDepends = [
     base
     hspec
+    nh-contracts-test-kit
     nh-contracts
     nh-foundations
     nh-schema
