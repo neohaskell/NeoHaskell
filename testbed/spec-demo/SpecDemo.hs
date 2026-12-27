@@ -37,7 +37,7 @@ import Testbed.Cart.Feature (cartFlow)
 import Testbed.Cart.Integrations.ReserveStockOnItemAdded (ReserveStockOnItemAdded)
 import Testbed.Cart.Queries.CartSummary (CartSummary (..))
 import Testbed.Cart.Queries.RuleProjection (RuleProjection (..), projectionId)
-import Testbed.Config (TestbedConfig, configuredPort)
+import Testbed.Config (TestbedConfig, configuredPort, readPort)
 import Testbed.EventModel (appEventModel)
 import Testbed.Integrations.TypedInboundExample (TypedInboundExample)
 import Testbed.Stock.Commands.InitializeStockInternal (InitializeStockInternal)
@@ -123,10 +123,11 @@ spec = do
       before |> shouldBe (Err Config.NotInitialized)
       RuntimeApplication.run app
         |> Task.runResult
-        |> GhcEnvironment.withArgs ["--port", "8123"]
+        |> GhcEnvironment.withArgs []
         |> Task.fromIOResult
+      expectedPort <- readPort "HTTP_PORT" 8080
       port <- configuredPort |> Task.asResult
-      port |> shouldBe (Ok 8123)
+      port |> shouldBe (Ok expectedPort)
 
   describe "source-local Event Model" do
     it "retains generated cart and stock IDs across given, when and therefore" \_ -> do
