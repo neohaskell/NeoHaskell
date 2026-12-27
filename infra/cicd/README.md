@@ -57,7 +57,9 @@ closure excludes FFmpeg.
 
 ## Recover missing Linux package outputs
 
-Use [Recover package cache](../../.github/workflows/cache-recovery.yml) when missing package outputs exceed the normal 100 MiB CI budget. Recovery has a fixed limit of 140 MiB (146,800,640 uncompressed NAR bytes). It cannot publish a release or change pins.
+CI warns when missing outputs exceed 100 MiB of uncompressed NAR data. It checks the framework and package builds separately, then counts each missing path once across both builds. The merge queue continues with publication and requires a signed readback. The warning alone needs no manual recovery.
+
+Use [Recover package cache](../../.github/workflows/cache-recovery.yml) to restore missing Linux package outputs from the current main branch. Manual recovery has a fixed limit of 140 MiB (146,800,640 uncompressed NAR bytes). It cannot publish a release or change pins.
 
 1. Run `gh workflow run cache-recovery.yml --ref main -f mode=plan`. This builds or substitutes the current Linux CLI and runs the same package checks as CI. It has no cache write secret and exports no store paths.
 2. Review the commit, missing paths and sizes in the run summary. The budget counts every individual 404. The batch API can omit those paths. Cachix may skip them during upload. A 404 alone does not establish a cause.
@@ -77,7 +79,7 @@ Both Linux packages must pass before the standard Apple silicon runner starts. P
 
 Use an Apple silicon Mac with Nix, Python 3, Rustup, Xcode Command Line Tools and authenticated GitHub CLI access. For publication, install the Cachix CLI and supply a cache write token in `CACHIX_AUTH_TOKEN` locally. The GitHub environment secret stays on GitHub. The maintainer needs permission to upload draft assets and dispatch workflows.
 
-The queue records its signed output hashes alongside the verified commit and tree. The release compares them with the derivations after freezing the version and starter files. A Rust dependency output is eligible for reuse when it is already cached. It is a build input, so a miss does not add it to the publication roots. The protected publisher limits new project outputs to 100 MiB of uncompressed NAR data.
+The queue records its signed output hashes alongside the verified commit and tree. The release compares them with the derivations after freezing the version and starter files. A Rust dependency output is eligible for reuse when it is already cached. It is a build input, so a miss does not add it to the publication roots.
 
 ### Upgrade from older clients
 
