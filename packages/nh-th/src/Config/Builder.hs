@@ -47,7 +47,7 @@ import LinkedList qualified
 -- @
 -- Config.field \@Int "port"
 -- Config.field \@Text "databaseUrl"
--- Config.field \@(Secret Text) "apiKey"
+-- Config.field \@(Redacted Text) "apiKey"
 -- Config.field \@(Maybe Int) "optionalPort"
 -- @
 field :: forall fieldType. (Typeable fieldType) => Text -> FieldDef
@@ -209,15 +209,15 @@ required fd =
 
 -- | Mark a field as containing sensitive data.
 --
--- Secret fields:
--- - Are redacted in @--help@ output
--- - Are redacted in error messages
--- - Should use the @Secret@ wrapper type for additional protection
+-- The generated 'Show' and JSON instances hide the value. Use @Redacted Text@
+-- to keep the key hidden when you print the field on its own.
 --
 -- @
--- Config.field \@(Secret Text) "apiKey"
---   |> Config.secret
+-- Config.field \@(Redacted Text) "apiKey"
+--   |> Config.doc "Example API key"
 --   |> Config.required
+--   |> Config.envVar "API_KEY"
+--   |> Config.secret
 -- @
 secret :: FieldDef -> FieldDef
 secret fd =
