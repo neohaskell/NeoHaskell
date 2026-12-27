@@ -921,6 +921,25 @@ fn current_mask() -> Vec<i32> {
 }
 
 #[test]
+fn manual_path_review_explains_the_link_in_plain_and_interactive_modes() {
+    let summary = super::super::ReviewSummary {
+        operation: super::super::ReviewOperation::Install,
+        version: Some("1.2.3".into()),
+        recovery: super::super::RecoveryPending::None,
+        changes: vec![super::super::ReviewedChange::ManualPath(".zshrc".into())],
+    };
+    let mut plain = Vec::new();
+    crate::write_review(&mut plain, &summary).unwrap();
+    let pages = review_pages((80, 24), &summary).unwrap();
+    for text in [String::from_utf8(plain).unwrap(), pages[0].text.clone()] {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(text.contains("~/.zshrc is a symbolic link"));
+        assert!(text.contains("Set PATH manually"));
+        assert!(!text.contains("fresh shells"));
+    }
+}
+
+#[test]
 fn cache_review_at_eighty_columns_preserves_every_setting_across_pages() {
     let summary = super::super::ReviewSummary {
         operation: super::super::ReviewOperation::Install,
@@ -1133,6 +1152,20 @@ mod report_tests {
                 );
                 assert!(!stdout.contains("saved for rollback"), "{stdout}");
                 assert!(!stdout.contains("have not been checked"), "{stdout}");
+                if mode == "success" {
+                    for message in [
+                        "~/.zshrc is a symbolic link",
+                        "Shell lookup is still unconfirmed",
+                        r#"export PATH="$HOME/.local/bin:$PATH""#,
+                        "Home Manager",
+                        "command -v neo\n",
+                        "command -v neoctl",
+                        "neo --version",
+                        "neoctl --version",
+                    ] {
+                        assert!(stderr.contains(message), "{stderr}");
+                    }
+                }
             } else if mode == "cleanup_unknown" {
                 assert_eq!(
                     stderr.matches("background work stopped").count(),
@@ -1196,7 +1229,11 @@ mod report_tests {
             Ok(installation::RunOutcome::Complete(Some(
                 installation::runtime::Outcome {
                     version: "9.8.7".into(),
-                    open_new_shell: false,
+                    shell: if mode == "success" {
+                        installation::ShellOutcome::Manual(".zshrc".into())
+                    } else {
+                        installation::ShellOutcome::Verified
+                    },
                     has_previous: true,
                     previous_missing: mode == "cleanup_success",
                 },

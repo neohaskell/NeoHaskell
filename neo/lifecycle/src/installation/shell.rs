@@ -110,10 +110,13 @@ impl Ledger {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct ProfilePreimage {
-    identity: Identity,
-    length: u64,
-    digest: String,
+pub(super) enum ProfilePreimage {
+    Symlink(Identity),
+    Regular {
+        identity: Identity,
+        length: u64,
+        digest: String,
+    },
 }
 
 pub(super) fn inspect_profile(
@@ -121,20 +124,22 @@ pub(super) fn inspect_profile(
     name: &str,
 ) -> Result<Option<ProfilePreimage>, TransactionError> {
     let parent = directory(home)?;
-    let file = match at(&parent, name, libc::O_RDONLY, 0) {
-        Ok(file) => file,
-        Err(error) => {
-            return match fs::symlink_metadata(home.join(name)) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                _ => Err(error),
-            };
-        }
+    let Some(metadata) = super::path_kind(&home.join(name))? else {
+        return Ok(None);
     };
+    if metadata.is_symlink() {
+        return Ok(Some(ProfilePreimage::Symlink(Identity {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            uid: metadata.uid(),
+        })));
+    }
+    let file = at(&parent, name, libc::O_RDONLY, 0)?;
     if file.metadata().map_err(|_| TransactionError::Io)?.nlink() != 1 {
         return Err(TransactionError::UnsafePath);
     }
     let value = bytes(&file)?;
-    Ok(Some(ProfilePreimage {
+    Ok(Some(ProfilePreimage::Regular {
         identity: Identity::of(&file)?,
         length: value.len() as u64,
         digest: digest(&value),
@@ -150,6 +155,26 @@ pub(super) struct ShellSetup {
 }
 
 impl ShellSetup {
+    pub(super) fn configure_command_lookup(
+        &self,
+        layout: &mut Layout,
+    ) -> Result<(), TransactionError> {
+        if self.linked_profile().is_some() {
+            layout.command_path = Some(
+                std::env::join_paths([&layout.command_directory])
+                    .map_err(|_| TransactionError::UnsafePath)?,
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn linked_profile(&self) -> Option<&str> {
+        self.profiles.iter().find_map(|(name, profile)| {
+            (matches!(profile, Some(ProfilePreimage::Symlink(_))) && self.selected.contains(name))
+                .then_some(name.as_str())
+        })
+    }
+
     pub(super) fn context() -> Result<Self, TransactionError> {
         use super::process::shell_startup::ShellKind;
         let home = std::env::var_os("HOME")
@@ -583,6 +608,9 @@ impl InstallationOwner {
                 "shell recovery intent missing",
             ))?;
         let preimage = self.shell_preimage(&home, &receipt.name).await?;
+        if matches!(preimage, Some(ProfilePreimage::Symlink(_))) {
+            return Err(TransactionError::UnsafePath);
+        }
         self.effects.recovery_pending(RecoveryPending::Shell);
         let review = self
             .effects
@@ -674,7 +702,11 @@ impl InstallationOwner {
     pub(super) async fn install_shell(
         &self,
         setup: &ShellSetup,
-    ) -> Result<Arc<HomeLease>, TransactionError> {
+    ) -> Result<Option<Arc<HomeLease>>, TransactionError> {
+        if setup.linked_profile().is_some() {
+            self.recheck_shell(setup).await?;
+            return Ok(None);
+        }
         let lease = self.acquire_shell(setup.home.clone()).await?;
         self.recheck_shell(setup).await?;
         for name in &setup.selected {
@@ -687,7 +719,7 @@ impl InstallationOwner {
             self.append_reviewed_shell(lease.clone(), name.clone(), Some(expected))
                 .await?;
         }
-        Ok(lease)
+        Ok(Some(lease))
     }
 
     pub(super) async fn verify_shell_pair(
@@ -696,6 +728,9 @@ impl InstallationOwner {
         pair: &super::PairIdentity,
     ) -> Result<(), TransactionError> {
         use super::process::shell_startup::{ShellStartupRequest, StartupMode};
+        if setup.linked_profile().is_some() {
+            return self.verify_installed_pair(pair).await;
+        }
         let mut environment = setup.environment.clone();
         if let Some(path) = environment.remove("PATH") {
             let filtered = std::env::join_paths(
@@ -827,12 +862,17 @@ impl InstallationOwner {
         };
         if let Some(expected) = expected {
             let matches = match expected {
-                Some(preimage) => {
+                Some(ProfilePreimage::Regular {
+                    identity,
+                    length,
+                    digest,
+                }) => {
                     receipt.staged.is_none()
-                        && receipt.identity == preimage.identity
-                        && receipt.prefix_length == preimage.length
-                        && receipt.prefix_digest == preimage.digest
+                        && receipt.identity == *identity
+                        && receipt.prefix_length == *length
+                        && receipt.prefix_digest == *digest
                 }
+                Some(ProfilePreimage::Symlink(_)) => false,
                 None => receipt.staged.is_some(),
             };
             if !matches {
@@ -1217,6 +1257,131 @@ mod tests {
             "export EDITOR=kept\n"
         );
         assert!(!owner.layout.record().exists());
+    }
+
+    #[test]
+    fn symlink_does_not_hide_an_unsafe_sibling_or_a_review_change() {
+        use super::super::process::shell_startup::ShellKind;
+        let (_temp, home, owner) = fixture();
+        let rc = home.join(".zshrc");
+        std::os::unix::fs::symlink("missing", home.join(".zprofile")).unwrap();
+        owner
+            .with_fixture_lease(|| async {
+                let setup = owner
+                    .prepare_shell_context(context(home.clone(), ShellKind::Zsh))
+                    .await?;
+                fs::create_dir(&rc).unwrap();
+                assert!(matches!(
+                    owner
+                        .prepare_shell_context(context(home.clone(), ShellKind::Zsh))
+                        .await,
+                    Err(TransactionError::UnsafePath)
+                ));
+                assert!(owner.install_shell(&setup).await.is_err());
+                Ok(())
+            })
+            .unwrap();
+        assert!(rc.is_dir());
+        assert!(!home.join(CLAIM).exists());
+    }
+
+    #[test]
+    fn symlinked_zshrc_leaves_both_profiles_unowned_and_checks_installed_versions() {
+        use super::super::{
+            InstallSelection, Operation, PairIdentity, RootLease, coordinator,
+            process::shell_startup::ShellKind,
+        };
+        for shadowed in [false, true] {
+            let (_temp, home, mut owner) = fixture();
+            let target = home.join("managed");
+            let profile = home.join(".zprofile");
+            let rc = home.join(".zshrc");
+            fs::write(&target, "touch \"$HOME/sourced\"\n").unwrap();
+            fs::write(&profile, "export KEEP=1\n").unwrap();
+            std::os::unix::fs::symlink(&target, &rc).unwrap();
+            let link = fs::symlink_metadata(&rc).unwrap().ino();
+            let commands = owner.layout.command_directory.clone();
+            fs::create_dir(&commands).unwrap();
+            let sh = super::super::tests::fixture_shell();
+            let pair = |version: &str| {
+                let output = home.join(version);
+                let bin = output.join("bin");
+                fs::create_dir_all(&bin).unwrap();
+                for tool in ["neo", "neoctl"] {
+                    let path = bin.join(tool);
+                    fs::write(
+                        &path,
+                        format!("#!{}\necho '{tool} {version}'\n", sh.display()),
+                    )
+                    .unwrap();
+                    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+                }
+                PairIdentity {
+                    version: version.into(),
+                    output,
+                    selection: None,
+                }
+            };
+            let older = pair("1.2.2").output.join("bin");
+            let path = if shadowed {
+                vec![&older, &commands]
+            } else {
+                vec![&commands]
+            };
+            let path = std::env::join_paths(path).unwrap();
+            let mut env = context(home.clone(), ShellKind::Zsh);
+            env.environment
+                .insert("PATH".into(), path.to_str().unwrap().into());
+            owner.layout.command_path = Some(path);
+            let setup = owner
+                .with_fixture_lease(|| owner.prepare_shell_context(env))
+                .unwrap();
+            setup.configure_command_lookup(&mut owner.layout).unwrap();
+            for (candidate, operation) in [
+                (
+                    pair("1.2.3"),
+                    Operation::Install(InstallSelection::ExactVersion),
+                ),
+                (
+                    pair("1.2.4"),
+                    Operation::Update(InstallSelection::ExactVersion),
+                ),
+            ] {
+                owner
+                    .with_fixture_lease(|| async {
+                        let _lease = owner.install_shell(&setup).await?;
+                        let before = owner.read_record().await?.committed;
+                        let after = owner.next_receipt(before.as_ref(), candidate.clone());
+                        owner.switch_pair(before, after, operation).await?;
+                        owner.verify_shell_pair(&setup, &candidate).await?;
+                        assert!(owner.read_record().await?.shell.is_none());
+                        if candidate.version == "1.2.4" {
+                            fs::copy(older.join("neoctl"), candidate.output.join("bin/neoctl"))
+                                .unwrap();
+                            assert_eq!(
+                                owner.verify_shell_pair(&setup, &candidate).await,
+                                Err(TransactionError::Verification("installed tool version"))
+                            );
+                        }
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+            let uninstall = InstallationOwner::new(owner.layout.clone());
+            let lock = RootLease::acquire(&uninstall.layout.lock()).unwrap();
+            coordinator::test_with_review(&uninstall.effects, &lock, uninstall.uninstall_owned())
+                .unwrap();
+            assert!(!commands.join("neo").is_symlink());
+            assert_eq!(fs::read_to_string(profile).unwrap(), "export KEEP=1\n");
+            assert_eq!(fs::symlink_metadata(&rc).unwrap().ino(), link);
+            assert_eq!(fs::read_link(rc).unwrap(), target);
+            assert_eq!(
+                fs::read_to_string(target).unwrap(),
+                "touch \"$HOME/sourced\"\n"
+            );
+            assert!(!home.join("sourced").exists());
+            assert!(!home.join(CLAIM).exists());
+        }
     }
 
     #[test]

@@ -44,6 +44,8 @@ pub(crate) struct English {
     pub(crate) operation_complete: String,
     pub(crate) previous_missing: String,
     pub(crate) open_new_shell: String,
+    pub(crate) manual_path: String,
+    pub(crate) review_manual_path: String,
     pub(crate) operation_failed: String,
     pub(crate) command_path_conflict: String,
     pub(crate) operation_not_started: String,

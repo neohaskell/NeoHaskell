@@ -26,7 +26,7 @@ pub(crate) use dashboard::{
 };
 use filesystem::{FilesystemJob, FilesystemResult};
 pub(crate) use review::ManagedCommand;
-pub(crate) use runtime::{CandidateLocator, Executor};
+pub(crate) use runtime::{CandidateLocator, Executor, ShellOutcome};
 pub(crate) use snapshot::Request;
 
 use fs2::FileExt;
@@ -212,7 +212,6 @@ pub(crate) enum TransactionError {
 pub(crate) struct Layout {
     state_directory: PathBuf,
     command_directory: PathBuf,
-    #[cfg(test)]
     command_path: Option<std::ffi::OsString>,
 }
 
@@ -221,16 +220,8 @@ impl Layout {
         Self {
             state_directory,
             command_directory,
-            #[cfg(test)]
             command_path: None,
         }
-    }
-
-    fn command_path(&self) -> Option<std::ffi::OsString> {
-        #[cfg(test)]
-        return self.command_path.clone();
-        #[cfg(not(test))]
-        std::env::var_os("PATH")
     }
 
     fn active_link(&self) -> PathBuf {
@@ -1857,7 +1848,7 @@ mod tests {
         set_mode(path, 0o555);
     }
 
-    fn fixture_shell() -> PathBuf {
+    pub(super) fn fixture_shell() -> PathBuf {
         std::env::split_paths(&std::env::var_os("PATH").expect("test PATH is set"))
             .flat_map(|directory| [directory.join("sh"), directory.join("bash")])
             .find_map(|candidate| {

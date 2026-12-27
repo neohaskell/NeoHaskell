@@ -90,7 +90,13 @@ pub(crate) struct Outcome {
     pub(crate) version: String,
     pub(crate) previous_missing: bool,
     pub(crate) has_previous: bool,
-    pub(crate) open_new_shell: bool,
+    pub(crate) shell: ShellOutcome,
+}
+
+pub(crate) enum ShellOutcome {
+    Verified,
+    OpenNewShell,
+    Manual(String),
 }
 
 struct ExecutorEvidence {
@@ -127,7 +133,9 @@ impl Layout {
         }
         let state = state_base.join("neohaskell");
         let commands = home.join(".local/bin");
-        Ok(Self::new(state, commands))
+        let mut layout = Self::new(state, commands);
+        layout.command_path = std::env::var_os("PATH");
+        Ok(layout)
     }
 }
 
@@ -147,7 +155,7 @@ pub(super) fn create_directory(path: &Path) -> Result<(), TransactionError> {
 
 impl InstallationOwner {
     pub(super) async fn run_owned(
-        &self,
+        &mut self,
         request: snapshot::Request,
         executor: Executor,
     ) -> Result<Option<Outcome>, TransactionError> {
@@ -189,8 +197,8 @@ impl InstallationOwner {
             None
         };
         self.recover_shell_rerun().await?;
-        let recovery = self.inspect_recovery().await?;
         if matches!(request, snapshot::Request::RecoverOnly) {
+            let recovery = self.inspect_recovery().await?;
             let commands = if recovery.introduces_command_links() {
                 Some(self.observe_command_path().await?)
             } else {
@@ -213,7 +221,13 @@ impl InstallationOwner {
                 .completed(crate::diagnostics::CompletedStep::FinalSettlement);
             return Ok(None);
         }
+        let setup = self.prepare_shell().await;
+        if let Ok(shell) = &setup {
+            shell.configure_command_lookup(&mut self.layout)?;
+        }
+        let recovery = self.inspect_recovery().await?;
         let commands = self.observe_command_path().await?;
+        let shell_setup = setup?;
         self.effects.observe(Activity::CheckingNix);
         let before = recovery.projected.committed.clone();
         let demand = executor.demand(&recovery.projected, &request)?;
@@ -297,12 +311,18 @@ impl InstallationOwner {
                     }
                 })?;
         }
-        let shell_setup = self.prepare_shell().await?;
+        let linked = shell_setup.linked_profile();
         let mut summary = recovery.summary(&request, Some(selected.version.clone()));
-        summary.changes.extend([
-            super::ReviewedChange::ShellPath,
-            super::ReviewedChange::ShellStartup,
-        ]);
+        if let Some(name) = linked {
+            summary
+                .changes
+                .push(super::ReviewedChange::ManualPath(name.into()));
+        } else {
+            summary.changes.extend([
+                super::ReviewedChange::ShellPath,
+                super::ReviewedChange::ShellStartup,
+            ]);
+        }
         if let Some(paths) = &candidate_paths {
             summary.changes.push(paths.review(offline));
         }
@@ -423,7 +443,9 @@ impl InstallationOwner {
         }
         self.observe_command_path().await?;
         let _home_lease = self.install_shell(&shell_setup).await?;
-        if let Some(prior) = &before {
+        if let Some(prior) = &before
+            && linked.is_none()
+        {
             self.verify_shell_pair(&shell_setup, &prior.active).await?;
         }
         self.effects
@@ -455,7 +477,7 @@ impl InstallationOwner {
             self.effects.observe(Activity::Activating);
             self.switch_pair(before.clone(), after, operation).await?;
         }
-        if before.is_none() {
+        if before.is_none() || linked.is_some() {
             self.verify_shell_pair(&shell_setup, &expected_pair).await?;
         }
         self.effects.observe(Activity::Finishing);
@@ -481,9 +503,15 @@ impl InstallationOwner {
             .completed(crate::diagnostics::CompletedStep::FinalSettlement);
         Ok(Some(Outcome {
             version: candidate.version().into(),
-            open_new_shell: !std::env::var_os("PATH").is_some_and(|path| {
+            shell: if let Some(name) = linked {
+                ShellOutcome::Manual(name.into())
+            } else if std::env::var_os("PATH").is_some_and(|path| {
                 std::env::split_paths(&path).any(|dir| dir == self.layout.command_directory)
-            }),
+            }) {
+                ShellOutcome::Verified
+            } else {
+                ShellOutcome::OpenNewShell
+            },
             previous_missing: record.previous_observation == PriorObservation::MissingOutput,
             has_previous: record
                 .committed
@@ -890,11 +918,11 @@ mod tests {
             "recover" => snapshot::Request::RecoverOnly,
             other => panic!("unknown fixture operation {other}"),
         };
-        let owner =
+        let mut owner =
             InstallationOwner::owned_fixture(Layout::new(base.join("state"), base.join("bin")));
         let lease = RootLease::acquire(&owner.layout.lock()).unwrap();
         let result = super::super::coordinator::test_with_review(
-            &owner.effects,
+            &owner.effects.clone(),
             &lease,
             owner.run_owned(request, Executor::NativeInstaller),
         );
