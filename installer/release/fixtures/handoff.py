@@ -47,7 +47,8 @@ def _platform(root, system, plan, inputs, tree, public_key, signing_directory, k
                for role, name in assemble.STARTER.items()}
     starter_hashes = {name: starter[role] for role, name in assemble.STARTER.items()}
     number = list(assemble.TARGETS).index(system) * 4 + 1
-    paths = {role: fixtures._store_path(number + offset, "handoff-" + system + "-" + role)
+    paths = {role: fixtures._store_path(number + offset, f"neo-pair-{plan['version']}" if role == "pair"
+                                        else f"handoff-{system}-{role}")
              for offset, role in enumerate(("neo", "neoctl", "pair"))}
     toolchain = fixtures._store_path(number + 3, "neo-toolchain")
     binary_directory = root.parent / ("synthetic-bin-" + system)

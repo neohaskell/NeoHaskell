@@ -16,6 +16,7 @@ for workflow in .github/workflows/*.yml; do
 done
 python3 -B "$helpers/test_release_trigger.py"
 python3 -B "$helpers/test_reserve_release.py"
+python3 -B "$helpers/test_plan_cachix_pin_migration.py"
 if grep -nE 'dist-newstyle|actions/cache|nightly-bench|bench\.py' "$@" ||
    grep -nE '\.agents/' "$2" "$3" ||
    git grep -nE 'cachix[[:space:]]+push' -- 'infra/cicd/*.sh' 'infra/cicd/*.py' ':!infra/cicd/tests.sh'; then
@@ -32,7 +33,6 @@ git init -q
 git config user.name Fixture
 git config user.email fixture@example.invalid
 git -c commit.gpgSign=false commit -q --allow-empty -m base
-# Synthetic tags and pins exist only inside this temporary repository.
 git tag neo-v0.900.3
 mkdir core .changes
 printf 'module Example where\n' > core/Example.hs
@@ -85,14 +85,7 @@ RELEASE_PR_BODY='BREAKING CHANGE: loaders require a revision' "$helpers/release-
 "$helpers/release-notes.sh" render neo-v0.900.3 > actual
 grep -qx '## 0.901.0' actual
 grep -qx '### Migration from 0.900.3' actual
-jq -n '[range(10) as $i | ["aarch64-darwin","x86_64-linux","aarch64-linux"][] as $sys |
-  select($i != 0 or $sys != "x86_64-linux") | "0.900.\($i)" as $v |
-  {name:("neo-"+$v+"-"+$sys),lastRevision:{orphaned:false,storePath:("/nix/store/"+("0"*32)+"-neo-pair-"+$v)}}]' > pins.json
-jq -n '[range(10) | {tag_name:("neo-v0.900."+tostring),draft:false,prerelease:false,body:("a"*150000),assets:[{name:"candidate.json",state:"uploaded"}]}]' > releases.json
-"$helpers/pin-rotate.sh" --dry-run 0.900.9 pins.json releases.json > plan
-jq -e '.keep == ["0.900.8","0.900.9"] and (.retire|length == 23) and all(.retire[]; test("^neo-0\\.900\\.[0-7]-"))' plan >/dev/null
-"$helpers/pin-rotate.sh" --dry-run failed pins.json releases.json | jq -e '.retire == []' >/dev/null
-printf '%s\n' 'Release fragment, semver, changelog and 29-pin retention fixtures passed.'
+printf '%s\n' 'Release fragment, semver and changelog fixtures passed.'
 
 mkdir verified-source
 git rev-parse HEAD > verified-source/commit
