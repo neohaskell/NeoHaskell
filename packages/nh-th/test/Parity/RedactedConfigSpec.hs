@@ -39,7 +39,12 @@ spec = describe "defineConfig" do
     case Result.fromEither parsed of
       Err _ -> fail "The generated parser rejected the API key"
       Ok config -> do
-        (Redacted.unwrap config.apiKey == key) |> shouldBe True
+        let ?config = config
+        matchesKey key |> shouldBe True
         (show config.apiKey == "<redacted>") |> shouldBe True
         (show config == "SecretConfig {apiKey = \"<REDACTED>\"}") |> shouldBe True
         (Json.encodeText config == "{\"apiKey\":\"<REDACTED>\"}") |> shouldBe True
+
+
+matchesKey :: HasSecretConfig => Text -> Bool
+matchesKey expected = Redacted.unwrap ?config.apiKey == expected

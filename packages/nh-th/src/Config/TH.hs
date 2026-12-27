@@ -135,8 +135,7 @@ fieldToVarBangType fd = do
 -- @
 generateShowInstance :: TH.Name -> [FieldDef] -> TH.Q TH.Dec
 generateShowInstance configName fields = do
-  -- Create a variable for the config parameter
-  configVar <- TH.newName "config"
+  configVar <- TH.newName "_config"
 
   -- Build the show body
   showBody <- buildShowBody configName configVar fields
@@ -388,8 +387,7 @@ fieldToParseExp objVar fd = do
 -- Secret fields output "<REDACTED>" instead of the actual value.
 generateToJsonInstance :: TH.Name -> [FieldDef] -> TH.Q TH.Dec
 generateToJsonInstance configName fields = do
-  -- Create parameter for the config value
-  configVar <- TH.newName "config"
+  configVar <- TH.newName "_config"
 
   -- Build the encoding body
   encodeBody <- buildToJsonBody configVar fields
