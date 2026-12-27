@@ -72,6 +72,8 @@ if command == "curl":
         assert payload["artifacts"] == [] and payload["keep"] == {"tag": "Revisions", "contents": 1}, payload
         row = {"name": name, "keep": payload["keep"],
                "lastRevision": {"storePath": path, "orphaned": False}}
+        if "write_created_on" in state:
+            row["lastRevision"]["createdOn"] = state["write_created_on"]
         after = [pin for pin in state["pins"] if pin["name"] != name] + [row]
         quota_paths = protected(after)
         if state.get("charge_before_credit"):
@@ -121,7 +123,7 @@ elif command == "gh":
         assert argument("--pattern") == "candidate.json", args
         release = next(row for row in state["releases"] if row["tag_name"] == args[2])
         assert not release["draft"], args
-        shutil.copyfile(runner / ("candidate-" + args[2] + ".json"), Path(argument("--dir")) / "candidate.json")
+        shutil.copyfile(runner / f"candidate-{release['id']}.json", Path(argument("--dir")) / "candidate.json")
     elif args[:2] == ["release", "edit"]:
         assert "--draft=false" in args and "--latest" in args, args
         release = next(row for row in state["releases"] if row["tag_name"] == args[2])
@@ -183,7 +185,7 @@ class ReleasePinTests(unittest.TestCase):
         assembly.assemble(source, plan, inputs, cls.distribution, assets, rehearsal=True)
         cls.candidate = json.loads((cls.distribution / "candidate.json").read_bytes())
         major, minor, patch = (int(part) for part in plan["version"].split("."))
-        cls.versions = ("0.0.0", plan["version"], f"{major}.{minor}.{patch + 1}", "0.0.1")
+        cls.versions = ("0.0.0", plan["version"], f"{major}.{minor}.{patch + 1}", "0.0.1", plan["version"])
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -221,12 +223,14 @@ class ReleasePinTests(unittest.TestCase):
             release_id, run_id = index + 10, index + 70
             self.releases.append({"id": release_id, "tag_name": tag, "name": f"{tag} (run {run_id})",
                                   "target_commitish": core["context"]["build_revision"],
-                                  "draft": True, "prerelease": False})
-            candidate_path = self.runner / f"candidate-{tag}.json"
+                                  "draft": True, "prerelease": False,
+                                  "created_at": f"2026-01-0{1 if index == 4 else index + 1}T00:00:00Z"})
+            candidate_path = self.runner / f"candidate-{release_id}.json"
             raw = (self.distribution / "candidate.json").read_bytes() if index == 1 else json.dumps(core).encode()
             candidate_path.write_bytes(raw)
             self.release_assets[str(release_id)] = {"name": "candidate.json", "state": "uploaded", "size": len(raw),
-                                                    "digest": "sha256:" + hashlib.sha256(raw).hexdigest()}
+                                                    "digest": "sha256:" + hashlib.sha256(raw).hexdigest(),
+                                                    "created_at": f"2026-01-0{index + 1}T00:00:00Z"}
             self.roots.append([core["packages"][system]["pair"]["store_path"] for system in SYSTEMS])
 
     def use_candidate(self, index, *, previous=None, disposition="draft"):
@@ -235,7 +239,7 @@ class ReleasePinTests(unittest.TestCase):
                      "revision": release["target_commitish"], "run_id": index + 70, "disposition": disposition,
                      "previous": self.releases[previous]["tag_name"] if previous is not None else None}
         (self.finalization / "state.json").write_text(json.dumps(self.info))
-        shutil.copyfile(self.runner / f"candidate-{release['tag_name']}.json", self.candidate_file)
+        shutil.copyfile(self.runner / f"candidate-{release['id']}.json", self.candidate_file)
 
     def set_provider(self, pins, *, published=(), visible=(0, 1), **options):
         releases = [{**self.releases[index], "draft": index not in published} for index in visible]
@@ -368,12 +372,65 @@ class ReleasePinTests(unittest.TestCase):
         exact = self.pins(1, pending=True)[-1]
         conflict = {**exact, "lastRevision": {**exact["lastRevision"],
                     "storePath": _store_path(80, f"neo-pair-{self.versions[1]}")}}
+        stable = self.pins(0)[-1]
+        stable_conflict = {**stable, "lastRevision": {**stable["lastRevision"],
+                           "storePath": _store_path(80, f"neo-pair-{self.versions[0]}"),
+                           "createdOn": "2026-01-01T00:00:00Z"}}
         for existing in (self.pins(0) + [conflict],
                          self.pins(0) + self.pins(2, pending=True)[-1:],
+                         self.pins(0)[:-1] + [stable_conflict] + self.pins(0, pending=True)[-1:],
                          self.pins(0)[:-1] + self.pins(2)[-1:] + self.pins(0, pending=True)[-1:]):
             with self.subTest(pins=existing):
                 self.set_provider(existing, published=[0])
                 self.failure(PREPARE)
+                self.assertEqual([], self.posts())
+                self.assertEqual(existing, self.provider_state()["pins"])
+
+    def test_new_canonical_draft_replaces_partial_pending_at_the_same_version(self):
+        self.use_candidate(1, previous=0)
+        stable = self.pins(0)
+        self.set_provider(stable, published=[0], fail_writes={self.pins(1, pending=True)[1]["name"]: 402},
+                          write_created_on="2026-01-03T00:00:00.123456Z")
+        self.failure(PREPARE, "402")
+        self.assertEqual([200, 402], [event["status"] for event in self.posts()])
+        self.assert_protected(0)
+        partial = self.provider_state()["pins"]
+        self.update_provider(releases=[self.provider_state()["releases"][0], self.releases[4]],
+                             fail_writes={}, events=[], write_created_on="2026-01-06T00:00:00Z")
+
+        self.failure(PREPARE, "Expected one canonical release")
+        self.assertEqual([], self.posts())
+        self.assertEqual(partial, self.provider_state()["pins"])
+
+        self.use_candidate(4, previous=0)
+        self.success(PREPARE)
+        self.assertEqual(self.roots[4], [event["payload"]["storePath"] for event in self.posts()])
+        self.assert_protected(0)
+        self.success(PREPARE)
+        self.use_candidate(1, previous=0)
+        self.failure(PREPARE, "Expected one canonical release")
+        self.assertEqual(3, len(self.posts()))
+
+    def test_same_version_cannot_replace_pending_without_a_strict_timestamp_order(self):
+        self.use_candidate(4, previous=0)
+        pending = self.pins(1, pending=True)[-1]
+        asset_id = str(self.releases[4]["id"])
+        created_at = self.release_assets[asset_id]["created_at"]
+        for pin_time, asset_time in (("invalid", created_at), ("2026-01-03T00:00:00", created_at),
+                                     (created_at, created_at), ("2026-01-06T00:00:00Z", created_at),
+                                     ("2026-01-03T00:00:00Z", None), ("2026-01-03T00:00:00Z", "invalid"),
+                                     ("2026-01-03T00:00:00Z", "2026-01-05T00:00:00")):
+            with self.subTest(pin_time=pin_time, asset_time=asset_time):
+                pin = {**pending, "lastRevision": {**pending["lastRevision"], "createdOn": pin_time}}
+                existing = self.pins(0) + [pin]
+                self.set_provider(existing, published=[0], visible=[0, 4])
+                assets = self.provider_state()["assets"]
+                if asset_time is None:
+                    del assets[asset_id]["created_at"]
+                else:
+                    assets[asset_id]["created_at"] = asset_time
+                self.update_provider(assets=assets)
+                self.failure(PREPARE, "Conflicting Cachix pin")
                 self.assertEqual([], self.posts())
                 self.assertEqual(existing, self.provider_state()["pins"])
 
@@ -429,11 +486,21 @@ class ReleasePinTests(unittest.TestCase):
         self.assert_protected(1)
         self.assertCountEqual(stable + self.pins(1, pending=True), self.provider_state()["pins"])
 
+    def test_published_retry_cannot_replace_different_stable_root_at_the_same_version(self):
+        self.use_candidate(4, previous=0, disposition="published")
+        stable = self.pins(1)[-1]
+        stable["lastRevision"]["createdOn"] = "2026-01-03T00:00:00Z"
+        existing = self.pins(0)[:-1] + [stable] + self.pins(4, pending=True)
+        self.set_provider(existing, published=[0, 4], visible=[0, 4])
+        self.failure(PROMOTE, "Conflicting Cachix pin")
+        self.assertEqual([], self.posts())
+        self.assertEqual(existing, self.provider_state()["pins"])
+
     def test_near_cap_quota_with_provider_credit_before_or_after_replacement(self):
         self.use_candidate(1, previous=0)
-        legacy = {"name": "neo-fixture-legacy", "keep": {"tag": "Forever"},
-                  "lastRevision": {"storePath": _store_path(40, "legacy"), "orphaned": False}}
-        existing = self.pins(0) + self.pins(3, pending=True) + [legacy]
+        unrelated = {"name": f"neo-{self.versions[0]}-unmanaged-platform", "keep": {"tag": "Forever"},
+                     "lastRevision": {"storePath": _store_path(40, "unrelated"), "orphaned": False}}
+        existing = self.pins(0) + self.pins(3, pending=True) + [unrelated]
         self.set_provider(existing, published=[0], quota=7, charge_before_credit=True)
         self.failure(PREPARE, "402")
         self.assertEqual([402], [event["status"] for event in self.posts()])
@@ -443,7 +510,7 @@ class ReleasePinTests(unittest.TestCase):
         self.update_provider(charge_before_credit=False, events=[])
         self.success(PREPARE)
         self.assert_protected(0)
-        self.assertCountEqual(self.pins(0) + self.pins(1, pending=True) + [legacy], self.provider_state()["pins"])
+        self.assertCountEqual(self.pins(0) + self.pins(1, pending=True) + [unrelated], self.provider_state()["pins"])
 
     def test_legacy_only_inventory_requires_migration_before_preparing_candidate(self):
         self.use_candidate(1, previous=0)
@@ -452,4 +519,19 @@ class ReleasePinTests(unittest.TestCase):
         self.set_provider(legacy, published=[0])
         self.failure(PREPARE)
         self.assertEqual([], self.posts())
+        self.assert_protected(0)
+
+    def test_partial_legacy_migration_blocks_prepare_with_all_stable_pins_present(self):
+        self.use_candidate(1, previous=0)
+        stable = self.pins(0)
+        legacy = {**stable[-1], "name": f"neo-{self.versions[0]}-{SYSTEMS[-1]}", "keep": {"tag": "Forever"}}
+        self.set_provider(stable + [legacy], published=[0])
+        self.failure(PREPARE, "Finish the Cachix pin migration")
+        self.assertEqual([], self.posts())
+        self.assertEqual(stable + [legacy], self.provider_state()["pins"])
+
+        self.use_candidate(0, disposition="published")
+        self.set_provider(stable[:-1] + self.pins(0, pending=True)[-1:] + [legacy], published=[0], visible=[0])
+        self.success(PROMOTE)
+        self.assertEqual([stable[-1]["name"]], [event["payload"]["name"] for event in self.posts()])
         self.assert_protected(0)

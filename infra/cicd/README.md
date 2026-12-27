@@ -140,7 +140,7 @@ Before enabling the merge queue, configure the `ci-cache` environment for `gh-re
 
 ### Release pins
 
-Complete the [one-time migration](cachix-pin-migration.md) before the next release. Ordinary CI and cache recovery never rotate pins.
+Complete the [one-time migration](cachix-pin-migration.md) before the next release. Draft preparation stops if any versioned release pin remains. Ordinary CI and cache recovery never rotate pins.
 
 The serialized finalizer checks 12 signed roots, four per platform. The pair references the CLI, neoctl and toolchain. Pinning each pair protects its closure. The finalizer uses the [Cachix HTTP API](https://app.cachix.org/api/openapi.json) directly, so the runner needs no local copy of the pairs. Each POST sets `keep` to `{"tag":"Revisions","contents":1}`, the API equivalent of [keeping one revision](https://docs.cachix.org/pins#controlling-retention).
 
@@ -150,6 +150,10 @@ The serialized finalizer checks 12 signed roots, four per platform. The pair ref
 | Before GitHub publishes | Each `neo-pending-<system>` must point to the verified draft pair. A partial write leaves all three stable pins in place. |
 | After GitHub publishes | The pending pins cover the complete new release while the stable pins advance. Both sets then point to the same three paths. |
 
-This bounds retention to six fixed names with one revision each. The two sets can protect different paths during a handoff or after a failure. A stalled handoff can keep those paths indefinitely. A retry skips matching paths. A later release reuses the same names. The finalizer never deletes pins or chooses old versions for cleanup.
+This bounds retention to six fixed names with one revision each. The two sets can protect different paths during a handoff or after a failure. A stalled handoff can keep those paths indefinitely. The finalizer never deletes pins or chooses old versions for cleanup.
+
+A retry skips matching paths. After a timeout, wait for the inventory to reflect the outcome before retrying. The API documents no conditional write to prevent duplication during a delayed readback.
+
+If a replacement draft has the same version, only a conflicting pending revision that predates the verified candidate asset can advance. Missing or ambiguous timestamps stop that replacement. An existing stable path cannot change at the same version.
 
 [Cachix garbage collection](https://docs.cachix.org/garbage-collection) can reclaim unprotected paths in least recently used order under storage pressure. Expiry does not immediately free disk space. Keep enough pinned capacity for both releases during the handoff. Cachix does not document when it credits a displaced revision against the quota. On HTTP 402, stop, inspect the pinned total and both sets of roots, and retry only when capacity permits. Never drop protection for the latest publication to make room.

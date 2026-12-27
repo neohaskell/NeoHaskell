@@ -1,18 +1,22 @@
 """Keep the current published tool pairs protected while preparing the next release."""
 
 import argparse
+from dataclasses import dataclass
+from datetime import datetime
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from typing import Optional
 
 import candidate
 import finalize
 from assemble_candidate import TARGETS
-from finish_macos import REPOSITORY, clean_environment, read_json, require
+from finish_macos import REPOSITORY, clean_environment, read_json, require, timestamp
 
 
 ENDPOINT = "https://app.cachix.org/api/v1/cache/neohaskell/pin"
@@ -21,6 +25,15 @@ STABLE = {system: f"neo-{system}" for system in sorted(TARGETS, reverse=True)}
 PENDING = {system: f"neo-pending-{system}" for system in STABLE}
 MANAGED = set(STABLE.values()) | set(PENDING.values())
 CORE = "candidate.json"
+RFC3339 = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+                     r"(?:\.[0-9]+)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])")
+
+
+@dataclass(frozen=True)
+class PinRevision:
+    path: str
+    version: tuple[int, int, int]
+    created_at: Optional[datetime]
 
 
 def selected_release(info, phase):
@@ -97,7 +110,21 @@ def curl(*arguments, output, headers=None):
                           env=clean_environment(), text=True).stdout
 
 
-def read_pins(limits):
+def provider_timestamp(value):
+    if not isinstance(value, str) or not RFC3339.fullmatch(value):
+        return None
+    try:
+        return timestamp(value)
+    except ValueError:
+        return None
+
+
+def legacy_pin(name):
+    version, _, system = name.removeprefix("neo-").partition("-")
+    return name.startswith("neo-") and system in STABLE and finalize.TAG.fullmatch(f"neo-v{version}") is not None
+
+
+def read_pins(limits, *, require_migrated=False):
     with TemporaryDirectory() as temporary:
         path = Path(temporary) / "pins.json"
         status = curl(output=path)
@@ -108,6 +135,8 @@ def read_pins(limits):
     pins = {}
     for row in rows:
         name = row["name"]
+        require(not require_migrated or not legacy_pin(name),
+                f"Finish the Cachix pin migration before preparing a release. Legacy pin {name} is still present")
         if name not in MANAGED:
             continue
         keep = row.get("keep")
@@ -117,8 +146,7 @@ def read_pins(limits):
                 f"Invalid managed Cachix pin {name}")
         try:
             path = candidate._valid_store_path(revision.get("storePath"), limits)
-            pair_version(path)
-            pins[name] = path
+            pins[name] = PinRevision(path, pair_version(path), provider_timestamp(revision.get("createdOn")))
         except ValueError as error:
             raise ValueError(f"Invalid managed Cachix pin {name}. {error}") from error
     return pins
@@ -134,12 +162,24 @@ def write_pin(name, path):
     require(status == "200", f"Cachix pin {name} returned HTTP {status}")
 
 
-def pin_changes(pins, desired):
-    changes = {name: path for name, path in desired.items() if pins.get(name) != path}
-    for name, path in changes.items():
-        require(name not in pins or pair_version(pins[name]) < pair_version(path),
-                f"Conflicting Cachix pin {name} has the same or a newer release version")
+def pin_changes(pins, desired, *, pending_before=None):
+    changes = {}
+    for name, path in desired.items():
+        existing = pins.get(name)
+        if existing is not None:
+            if existing.path == path:
+                continue
+            version = pair_version(path)
+            older_pending = (existing.version == version and name in PENDING.values() and pending_before is not None
+                             and existing.created_at is not None and existing.created_at < pending_before)
+            require(existing.version < version or older_pending,
+                    f"Conflicting Cachix pin {name} has the same or a newer release version")
+        changes[name] = path
     return changes
+
+
+def pin_paths(pins):
+    return {name: pin.path for name, pin in pins.items()}
 
 
 def apply_changes(pins, changes, limits):
@@ -148,20 +188,22 @@ def apply_changes(pins, changes, limits):
     for name, path in changes.items():
         write_pin(name, path)
     current = read_pins(limits)
-    require(current == pins | changes, "Cachix pin readback differs from the intended managed pins")
+    require(pin_paths(current) == pin_paths(pins) | changes, "Cachix pin readback differs from the intended managed pins")
     return current
 
 
 def protect_with_stable(pins, pairs):
+    paths = pin_paths(pins)
     for system, path in pairs.items():
-        if pins.get(STABLE[system]) != path:
-            require(pins.get(PENDING[system]) == path,
+        if paths.get(STABLE[system]) != path:
+            require(paths.get(PENDING[system]) == path,
                     f"Neither {STABLE[system]} nor {PENDING[system]} protects the published pair {path}")
     return {STABLE[system]: path for system, path in pairs.items()}
 
 
-def prepare(pins, previous, pairs, limits):
-    pending = pin_changes(pins, {PENDING[system]: path for system, path in pairs.items()})
+def prepare(pins, previous, pairs, limits, candidate_uploaded_at):
+    pending = pin_changes(pins, {PENDING[system]: path for system, path in pairs.items()},
+                          pending_before=candidate_uploaded_at)
     if previous is None:
         require(set(pins).isdisjoint(STABLE.values()), "Unexpected stable pins without a published release")
     else:
@@ -180,10 +222,11 @@ def main(argv=None):
     info = read_json(args.state)
     release, previous = selected_release(info, args.phase)
     limits = candidate._registry()[1]["limits"]
-    pairs = asset_pairs(args.candidate, release, candidate_asset(release, limits), limits)
-    pins = read_pins(limits)
+    asset = candidate_asset(release, limits)
+    pairs = asset_pairs(args.candidate, release, asset, limits)
+    pins = read_pins(limits, require_migrated=args.phase == "prepare")
     if args.phase == "prepare":
-        prepare(pins, previous, pairs, limits)
+        prepare(pins, previous, pairs, limits, provider_timestamp(asset.get("created_at")))
     else:
         stable = pin_changes(pins, protect_with_stable(pins, pairs))
         apply_changes(pins, stable, limits)
