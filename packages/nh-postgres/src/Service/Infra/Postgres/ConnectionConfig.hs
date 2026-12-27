@@ -241,10 +241,10 @@ logPoolObservation observation = case observation of
         ((Log.debug "[Pool] Connection terminated (aging timeout)" |> Task.ignoreError :: Task Text Unit) |> Task.runOrPanic)
       IdlenessConnectionTerminationReason ->
         ((Log.debug "[Pool] Connection terminated (idleness timeout)" |> Task.ignoreError :: Task Text Unit) |> Task.runOrPanic)
-      NetworkErrorConnectionTerminationReason err ->
-        ((Log.critical [fmt|[Pool] Connection terminated (network error: #{show err})|] |> Task.ignoreError :: Task Text Unit) |> Task.runOrPanic)
+      NetworkErrorConnectionTerminationReason _ ->
+        ((Log.critical "[Pool] Connection terminated (network error)" |> Task.ignoreError :: Task Text Unit) |> Task.runOrPanic)
       ReleaseConnectionTerminationReason ->
         Prelude.pure ()
-      InitializationErrorTerminationReason err ->
-        ((Log.critical [fmt|[Pool] Connection terminated (init error: #{show err})|] |> Task.ignoreError :: Task Text Unit) |> Task.runOrPanic)
+      InitializationErrorTerminationReason _ ->
+        ((Log.critical "[Pool] Connection terminated (init error)" |> Task.ignoreError :: Task Text Unit) |> Task.runOrPanic)
     _ -> Prelude.pure ()

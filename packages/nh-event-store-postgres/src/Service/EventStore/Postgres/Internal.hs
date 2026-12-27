@@ -23,6 +23,7 @@ import Erasable.Cipher qualified as Cipher
 import Hasql.Connection qualified as HasqlConnection
 import Hasql.Connection.Setting (Setting)
 import Hasql.Pool qualified as HasqlPool
+import Hasql.Session qualified as HasqlSession
 import Json qualified
 import Log qualified
 import LinkedList (LinkedList)
@@ -94,6 +95,48 @@ data Ops = Ops
   }
 
 
+tableFailure :: HasqlPool.UsageError -> Text
+tableFailure failure =
+  case failure of
+    HasqlPool.ConnectionUsageError detail ->
+      Text.joinWith "\n" [connectionFailure detail, "Details: ConnectionUsageError"]
+    HasqlPool.AcquisitionTimeoutUsageError ->
+      "Timed out waiting for a PostgreSQL connection. Check the pool size and load.\nDetails: AcquisitionTimeoutUsageError"
+    HasqlPool.SessionUsageError session -> do
+      let reason :: Text
+          reason = case session of
+            HasqlSession.QueryError _ _ (HasqlSession.ResultError (HasqlSession.ServerError "42501" _ _ _ _)) ->
+              "Permission denied. Check the database role's schema and table privileges.\nDetails: SQLSTATE 42501"
+            HasqlSession.QueryError _ _ (HasqlSession.ResultError (HasqlSession.ServerError "3F000" _ _ _ _)) ->
+              "Check that the schema exists and is on the search path.\nDetails: SQLSTATE 3F000"
+            _ -> "Check the database schema and permissions.\nDetails: SessionUsageError"
+      [fmt|Could not initialize PostgreSQL event store tables. #{reason}|]
+
+
+connectionFailure :: HasqlConnection.ConnectionError -> Text
+connectionFailure detail = do
+  let message = detail |> Maybe.andThen (Bytes.fromLegacy .> Text.fromBytesIfValid) |> Maybe.withDefault ""
+  let failedWith :: Text -> Bool
+      failedWith reason = message |> Text.lines |> Array.any (Text.endsWith [fmt|failed: #{reason}|])
+  let unavailable :: Text -> Text
+      unavailable reason =
+        Text.joinWith "\n"
+          [ [fmt|Could not connect to PostgreSQL. #{reason}|],
+            "Check that PostgreSQL is running and verify the host and port. If you use Docker Compose, run docker compose up -d."
+          ]
+  if message |> Text.contains "password authentication failed"
+    then "PostgreSQL authentication failed. Check the database username and password."
+    else if message |> Text.contains "FATAL:"
+      then "PostgreSQL rejected the connection. Check the database name and access settings."
+    else if failedWith "Connection refused"
+      then unavailable "Connection refused."
+    else if failedWith "No such file or directory" && (message |> Text.startsWith "connection to server on socket")
+      then unavailable "The server socket is missing."
+    else if failedWith "Connection timed out" || failedWith "timeout expired"
+      then unavailable "Connection timed out."
+    else "PostgreSQL connection failed. Check the host, port and connection settings."
+
+
 defaultOps :: Ops
 defaultOps = do
   let acquire cfg = do
@@ -115,10 +158,10 @@ defaultOps = do
   let initializeTable connection = do
         Sessions.createEventsTableSession
           |> Sessions.run connection
-          |> Task.mapError toText
+          |> Task.mapError tableFailure
         ErasableKeys.createTable
           |> Sessions.run connection
-          |> Task.mapError toText
+          |> Task.mapError tableFailure
 
   let initializeSubscriptions _pool subscriptionStore cfg = do
         listenSettings <- connectionSettingsOrThrow cfg
@@ -197,7 +240,14 @@ new ops cfg = do
           , release = \_ -> Task.yield unit
           }
   result <- Task.asResult do
-    ops.initializeTable pool |> Task.mapError (TableInitializationError .> toText)
+    ops.initializeTable pool |> Task.mapError \message -> do
+      let port = cfg.port
+      let target :: Text
+          target = case cfg.host of
+            "localhost" -> [fmt|localhost:#{port}|]
+            "127.0.0.1" -> [fmt|127.0.0.1:#{port}|]
+            _ -> [fmt|port #{port}|]
+      [fmt|#{message} (TableInitializationError, #{target})|]
     insertionLock <- Lock.new
     subscriptionStore <- SubscriptionStore.new |> Task.mapError (toText .> SubscriptionInitializationError .> toText)
     cleanup <- ops.initializeSubscriptions pool subscriptionStore cfg |> Task.mapError (SubscriptionInitializationError .> toText)
