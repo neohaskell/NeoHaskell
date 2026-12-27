@@ -1,18 +1,6 @@
 packages:
   *.cabal
 
-source-repository-package
-  type: git
-  location: {{ neohaskell_git_url }}
-  tag: {{ neohaskell_commit }}
-  subdir: core
-
-source-repository-package
-  type: git
-  location: {{ neohaskell_git_url }}
-  tag: {{ neohaskell_commit }}
-  subdir: integrations
-
 {% for dep in git_dependencies %}
 source-repository-package
     type: git

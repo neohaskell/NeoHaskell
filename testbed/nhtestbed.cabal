@@ -32,7 +32,6 @@ common common_cfg
     ImpredicativeTypes
     NamedFieldPuns
     NoFieldSelectors
-    NoImplicitPrelude
     OverloadedLabels
     OverloadedLists
     OverloadedRecordDot
@@ -48,13 +47,39 @@ common common_cfg
     TypeFamilies
     TypeOperators
 
+  mixins:
+    base hiding (Prelude),
+    nhcore (Core as Prelude)
   build-depends:
+    base,
     nhcore,
+    nh-foundations,
+    nh-schema
+
+common application_deps
+  build-depends:
+    nh-contracts,
+    nh-th,
+    nh-runtime,
+    nh-transport-web,
+    nh-auth,
+    nh-postgres,
+    nh-event-store-postgres,
+    nh-file-upload,
+    nh-file-upload-postgres,
+    nh-file-upload-s3,
+    nh-file-upload-web,
+    nh-integration-pdf,
+    nh-http,
     nhintegrations
 
 library
-  import: common_cfg
+  import: common_cfg, application_deps
+  build-depends:
+    nh-integration-ocr-ai,
+    nh-integration-openrouter
   exposed-modules:
+    Testbed.Application
     Testbed.EventModel
     Testbed.Config
     Testbed.RequestOrigin
@@ -118,6 +143,7 @@ library
     Testbed.AccountConnection.Outbound
     Testbed.AccountConnection.RemovalOutbound
     Testbed.AccountConnection.Query
+    Testbed.OAuth2.Application
     Testbed.OAuth2.Configuration
     Testbed.OAuth2.EventModel
     Testbed.GeneratedPdf.Core
@@ -131,35 +157,36 @@ library
   default-language: GHC2021
 
 executable nhtestbed
-  import: common_cfg
+  import: common_cfg, application_deps
   main-is: Launcher.hs
   build-depends:
-    nhcore:launcher,
+    nh-launcher,
     nhtestbed
 
   hs-source-dirs: launcher
   default-language: GHC2021
 
 executable nhoauthtestbed
-  import: common_cfg
+  import: common_cfg, application_deps
   main-is: OAuth2Launcher.hs
   build-depends:
-    nhcore:launcher,
+    nh-launcher,
     nhtestbed
 
   hs-source-dirs: launcher
   default-language: GHC2021
 
 test-suite nhtestbed-spec-demo
-  import: common_cfg
+  import: common_cfg, application_deps
   type: exitcode-stdio-1.0
   hs-source-dirs: spec-demo
   main-is: SpecDemo.hs
   build-depends:
     base,
+    nh-contracts-test-kit,
     hspec,
     nhcore,
-    nhcore:launcher,
+    nh-launcher,
     nhtestbed,
     QuickCheck
   default-language: GHC2021
@@ -172,16 +199,18 @@ test-suite nhtestbed-datetime-schema
   default-language: GHC2021
   build-depends:
     base,
+    nh-contracts-test-kit,
     hspec
 
 test-suite nhtestbed-erasure
-  import: common_cfg
+  import: common_cfg, application_deps
   type: exitcode-stdio-1.0
   main-is: Main.hs
   hs-source-dirs: test-erasure
   default-language: GHC2021
   build-depends:
     base,
+    nh-contracts-test-kit,
     hspec,
     nhcore,
     nhtestbed

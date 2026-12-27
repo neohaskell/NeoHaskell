@@ -4,7 +4,7 @@ Inbound authentication validates who calls the application. Command and query po
 
 ## Inbound identity
 
-`Application.withAuth` takes a factory from application configuration to an identity provider's base URL. `withAuthOverrides` also accepts `AuthOverrides`. Startup uses OpenID Connect discovery and starts a JWKS manager.
+Import `Transport.Web qualified as Web`. Apply `Web.withAuth` to the application. The builder takes a factory from application configuration to an identity provider's base URL. `Web.withAuthOverrides` also accepts `AuthOverrides`. Startup uses OpenID Connect discovery and starts a JWKS manager.
 
 The identity provider must expose `/.well-known/openid-configuration` with an issuer and `jwks_uri`. Discovery and key fetches validate secure URLs. A provider that only offers external OAuth2 authorization and token endpoints does not satisfy this prerequisite.
 

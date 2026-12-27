@@ -13,17 +13,18 @@ use ratatui::layout::{Layout, Direction, Constraint};
 use ratatui::widgets::Paragraph;
 
 pub async fn build(environment: &ProjectEnvironment, output_mode: &mut OutputMode) -> miette::Result<()> {
-    execute(environment.command()?, "cabal build all", output_mode).await
+    let invocation = "cabal build all";
+    execute(environment.cabal_command(&["build", "all"])?, invocation, output_mode).await
 }
 
 pub async fn run(environment: &ProjectEnvironment, output_mode: &mut OutputMode) -> miette::Result<()> {
-    execute(environment.command()?, "cabal run all", output_mode).await
+    let invocation = "cabal run all";
+    execute(environment.cabal_command(&["run", "all"])?, invocation, output_mode).await
 }
 
 pub async fn spawn_app(environment: &ProjectEnvironment) -> miette::Result<tokio::process::Child> {
-    let mut cmd = environment.command()?;
-    cmd.args(["bash", "-c", "cabal run all"])
-        .stdout(Stdio::piped())
+    let mut cmd = environment.cabal_command(&["run", "all"])?;
+    cmd.stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
     #[cfg(unix)]
@@ -31,9 +32,9 @@ pub async fn spawn_app(environment: &ProjectEnvironment) -> miette::Result<tokio
 
     cmd.spawn()
         .map_err(|e| NeoError::SubprocessFailed {
-            operation: "spawning `nix develop --command bash -c 'cabal run all'`".to_string(),
+            operation: "spawning `cabal run all`".to_string(),
             cause: format!("could not spawn child process: {}", e),
-            fix: "Ensure `nix` is installed and on PATH (run `which nix`). If it is installed, ensure your shell can exec it (a new shell after install often helps). If you are not in a flake-enabled directory, `cd` into one first.".to_string(),
+            fix: "Check that the retained project environment is readable, then retry from the project directory.".to_string(),
         }.into())
 }
 
@@ -65,7 +66,12 @@ pub async fn test(environment: &ProjectEnvironment, output_mode: &mut OutputMode
     // per-example results + `N examples, M failures` summary) instead of hiding it
     // in a log file only shown on failure. Users see which tests ran, and CI output
     // carries proof the suite actually executed rather than merely exiting 0.
-    execute(environment.command()?, "cabal test all --test-show-details=direct", output_mode).await
+    let invocation = "cabal test all --test-show-details=direct";
+    execute(
+        environment.cabal_command(&["test", "all", "--test-show-details=direct"])?,
+        invocation,
+        output_mode,
+    ).await
 }
 
 fn parse_cabal_progress(line: &str) -> Option<(usize, usize)> {
@@ -127,13 +133,12 @@ async fn execute(mut command: Command, command_str: &str, output_mode: &mut Outp
     };
 
     let mut child = command
-        .args(["bash", "-c", command_str])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| NeoError::SubprocessFailed {
-            operation: format!("spawning `nix develop --command {}`", command_str),
+            operation: format!("spawning `{command_str}`"),
             cause: format!("could not spawn child process: {}", e),
             fix: "Ensure `nix` is installed and on PATH (run `which nix`). Re-open your shell after install. If you are outside a flake-enabled directory, `cd` to one first.".to_string(),
         })?;
@@ -175,7 +180,7 @@ async fn execute(mut command: Command, command_str: &str, output_mode: &mut Outp
                     }
                     Ok(None) => stdout_done = true,
                     Err(e) => return Err(NeoError::SubprocessFailed {
-                        operation: format!("reading stdout of `nix develop --command {}`", command_str),
+                        operation: format!("reading stdout of `{command_str}`"),
                         cause: format!("OS error while reading child stdout: {}", e),
                         fix: "This usually means the child was killed externally (signal, OOM). Re-run the command. If reproducible, capture `dmesg` and file a bug.".to_string(),
                     }.into()),
@@ -195,7 +200,7 @@ async fn execute(mut command: Command, command_str: &str, output_mode: &mut Outp
                     }
                     Ok(None) => stderr_done = true,
                     Err(e) => return Err(NeoError::SubprocessFailed {
-                        operation: format!("reading stderr of `nix develop --command {}`", command_str),
+                        operation: format!("reading stderr of `{command_str}`"),
                         cause: format!("OS error while reading child stderr: {}", e),
                         fix: "This usually means the child was killed externally (signal, OOM). Re-run the command. If reproducible, capture `dmesg` and file a bug.".to_string(),
                     }.into()),
@@ -243,7 +248,7 @@ async fn execute(mut command: Command, command_str: &str, output_mode: &mut Outp
 
     let status = child.wait().await
         .map_err(|e| NeoError::SubprocessFailed {
-            operation: format!("waiting on `nix develop --command {}`", command_str),
+            operation: format!("waiting on `{command_str}`"),
             cause: format!("could not reap child process: {}", e),
             fix: "Re-run the command. If reproducible, your shell may be out of file descriptors (`ulimit -n`).".to_string(),
         })?;
@@ -327,8 +332,10 @@ mod tests {
     #[tokio::test]
     async fn test_nix_not_found() {
         let mut output_mode = OutputMode::Ci;
+        let empty_project = tempfile::tempdir().unwrap();
         let mut command = Command::new("nix");
-        command.args(["develop", "--command"]);
+        command.current_dir(empty_project.path());
+        command.args(["develop", "--command", "bash", "-c", "ls /non-existent-directory-neo"]);
         let result = execute(command, "ls /non-existent-directory-neo", &mut output_mode).await;
         assert!(result.is_err());
         let err = result.unwrap_err();
@@ -337,10 +344,6 @@ mod tests {
                 NeoError::SubprocessRaw { operation, tail, full_output, log_path: _ } => {
                     assert!(operation.contains("ls /non-existent-directory-neo"));
                     assert!(!tail.is_empty(), "Captured tail should not be empty");
-                    // The failure may come from `nix develop` itself (no flake.nix in the
-                    // test cwd) or from `ls` (when a flake IS present). Either way, the
-                    // invariant under test is that full_output is threaded through —
-                    // not which subsystem produced the failing line.
                     assert!(!full_output.is_empty(), "full_output should not be empty");
                     assert_ne!(
                         full_output, "(no output)",

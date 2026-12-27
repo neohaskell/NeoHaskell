@@ -1,6 +1,5 @@
 module Starter.Counter.Events.CounterCreated (CounterCreated (..)) where
 
-import Core
 import Derive
 
 

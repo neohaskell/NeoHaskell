@@ -3,7 +3,6 @@
 module Main (main) where
 
 import Array qualified
-import Core
 import DateTime qualified
 import Json qualified
 import Schema.JsonSchema qualified

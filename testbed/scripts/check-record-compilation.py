@@ -43,10 +43,10 @@ command ''{name}
 def main_module():
     imports = "\n".join(f"import {name} ({name}(..))" for name in COMMANDS)
     slices = "\n".join(
-        f'        M.slice "{name}" do\n'
-        f"          M.entity @CartEntity do\n"
-        f"            M.command @{name} do\n"
-        f"              M.produces @CartCreatedPayload"
+        f'        EventModel.slice "{name}" do\n'
+        f"          EventModel.entity @CartEntity do\n"
+        f"            EventModel.command @{name} do\n"
+        f"              EventModel.produces @CartCreatedPayload"
         for name in COMMANDS
     )
     fields = "\n".join(f"          |> Service.command @{name}" for name in COMMANDS)
@@ -57,16 +57,18 @@ def main_module():
     return f"""-- | Run the compiled Event Model and check the state each command stores.
 module Main (main) where
 
+import Application qualified
 import Core
 import Integration qualified
 import Map qualified
 import Service qualified
-import Service.Application qualified as Application
-import Service.EntityFetcher.Core qualified as Fetcher
+import Service.Application qualified as RuntimeApplication
+import Service.EntityFetcher.Core qualified as EntityFetcherCore
 import Service.Event.EntityName (EntityName(..))
 import Service.Event.StreamId qualified as StreamId
-import Service.EventModel qualified as M
-import Service.EventStore.Core qualified as Store
+import Service.EventModel (EventModel)
+import Service.EventModel qualified as EventModel
+import Service.EventStore.Core qualified as EventStoreCore
 import Service.EventStore.InMemory qualified as InMemory
 import Service.Integration.Dispatcher qualified as Dispatcher
 import Task qualified
@@ -75,11 +77,11 @@ import Uuid qualified
 {imports}
 
 model :: EventModel
-model = M.eventModel do
-  M.appName "Record compilation"
-  M.features do
-    M.feature "Carts" do
-      M.chapter "Creation" do
+model = EventModel.eventModel do
+  EventModel.appName "Record compilation"
+  EventModel.features do
+    EventModel.feature "Carts" do
+      EventModel.chapter "Creation" do
 {slices}
 
 main :: IO ()
@@ -87,10 +89,10 @@ main = Task.runOrPanic run
 
 run :: Task Text ()
 run = do
-  validated <- case M.validate model of
+  runtime <- case Application.assemble (Application.fromEventModel model) of
     Ok value -> Task.yield value
     Err problem -> Task.throw problem
-  Task.unless (Application.serviceRunnerCount (M.toApplication validated) == 50) do
+  Task.unless (RuntimeApplication.serviceRunnerCount runtime == 50) do
     Task.throw "Expected fifty Event Model runners"
   let runner = Service.new
 {fields}
@@ -99,14 +101,14 @@ run = do
   (_, _, handlers) <- runner.getEndpointsByTransport store Map.empty
   Task.unless (Map.length handlers == 50) do
     Task.throw "Expected fifty handlers in the service record"
-  fetcher <- Fetcher.new (Store.castEventStore @CartEvent store)
+  fetcher <- EntityFetcherCore.new (EventStoreCore.castEventStore @CartEvent store)
     (initialStateImpl @CartEntity) (updateImpl @CartEntity) |> Task.mapError toText
   let check owner payload = do
         key <- Uuid.generate
         Dispatcher.dispatchCommandWithSource handlers Nothing (payload key)
         result <- fetcher.fetch (EntityName "CartEntity") (StreamId.toStreamId key) |> Task.mapError toText
         case result of
-          Fetcher.EntityFound value | value.state.ownerId == owner -> Task.yield ()
+          EntityFetcherCore.EntityFound value | value.state.ownerId == owner -> Task.yield ()
           _ -> Task.throw owner
 {dispatches}
 """
@@ -135,7 +137,7 @@ def main():
         subprocess.run(
             ["cabal", "exec", f"--builddir={args.builddir}", f"--project-file={args.project_file}",
              "--", "/usr/bin/time", "-l" if sys.platform == "darwin" else "-v", "ghc", "--make",
-             "-XGHC2021", *(f"-X{item}" for item in extensions), "-Wall", "-Werror", "-Wno-orphans",
+             "-XGHC2021", "-XNoImplicitPrelude", *(f"-X{item}" for item in extensions), "-Wall", "-Werror", "-Wno-orphans",
              "-Wno-name-shadowing",
              "-package-id", libraries["nhcore"], "-package-id", libraries["nhtestbed"], f"-O{args.optimization}",
              "-ddump-timings", "+RTS", "-s", "-RTS", f"-i{fixture}", "-outputdir", str(fixture),

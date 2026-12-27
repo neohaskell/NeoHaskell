@@ -46,8 +46,8 @@ retry-interval: 200
 HTTP/1.1 200
 
 [Asserts]
-jsonpath "$.items[?(@.effectId == '{{delivered_effect_id}}')].status" nth 0 == "delivered"
-jsonpath "$.items[?(@.effectId == '{{delivered_effect_id}}')].externalId" nth 0 == "test-effect-{{delivered_effect_id}}"
+jsonpath "$.items[?(@.effectId == '{{delivered_effect_id}}')].status" == "delivered"
+jsonpath "$.items[?(@.effectId == '{{delivered_effect_id}}')].externalId" == "test-effect-{{delivered_effect_id}}"
 
 GET http://127.0.0.1:8181/external/effects/{{delivered_effect_id}}
 [Options]
@@ -84,8 +84,8 @@ retry-interval: 200
 HTTP/1.1 200
 
 [Asserts]
-jsonpath "$.items[?(@.effectId == '{{failed_effect_id}}')].status" nth 0 == "failed"
-jsonpath "$.items[?(@.effectId == '{{failed_effect_id}}')].externalId" nth 0 == null
+jsonpath "$.items[?(@.effectId == '{{failed_effect_id}}')].status" == "failed"
+jsonpath "$.items[?(@.effectId == '{{failed_effect_id}}')].externalId" == null
 
 GET http://127.0.0.1:8181/external/effects/{{failed_effect_id}}
 [Options]

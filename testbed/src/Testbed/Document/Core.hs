@@ -4,7 +4,6 @@ module Testbed.Document.Core (
   initialState,
 ) where
 
-import Core
 import Json qualified
 import Service.Command.Core (Event (..))
 import Service.FileUpload.Core (FileRef)

@@ -26,4 +26,4 @@ retry-interval: 100ms
 HTTP/1.1 200
 
 [Asserts]
-jsonpath "$.items[?(@.cartSummaryId == '{{cart_id}}')].iban" nth 0 == "DE89370400440532013000"
+jsonpath "$.items[?(@.cartSummaryId == '{{cart_id}}')].iban" == "DE89370400440532013000"

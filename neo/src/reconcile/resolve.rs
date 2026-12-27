@@ -11,6 +11,7 @@ use crate::reconcile::source::FrameworkSource;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum DependencySource {
     Hackage(String),
+    Framework(String),
     Git { url: String, rev: String },
     File(String),
 }
@@ -99,6 +100,9 @@ pub(crate) fn resolve_decl(
     config: Option<&NeoConfig>,
 ) -> miette::Result<DependencySource> {
     match decl {
+        DependencyDecl::Framework { req } => {
+            Ok(DependencySource::Framework(dep_spec::to_cabal_constraint(req)))
+        }
         DependencyDecl::Hackage { req } => {
             Ok(DependencySource::Hackage(dep_spec::to_cabal_constraint(req)))
         }

@@ -5,6 +5,8 @@ description: Autonomously combine NeoHaskell's ordinary generated release prepar
 
 # Release preparation PR sweep
 
+Current releases use the verified merge queue tree. Follow [NeoHaskell release](../neohaskell-release/SKILL.md) for them. The procedure below applies to historical preparations on revisions that still contain the preparation workflow.
+
 Use this skill only for an explicit request to sweep ordinary generated release
 preparations in `neohaskell/NeoHaskell`. It owns the run through public release
 verification. Use [NeoHaskell release](../neohaskell-release/SKILL.md) for a

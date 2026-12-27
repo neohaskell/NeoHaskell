@@ -1,6 +1,6 @@
 ---
 name: neohaskell-code-guidelines
-description: NeoHaskell code style guidelines for writing and reviewing .hs code in this repository.
+description: NeoHaskell package layout and code style for writing and reviewing .hs code in this repository.
 ---
 
 | Use | Never |
@@ -8,6 +8,7 @@ description: NeoHaskell code style guidelines for writing and reviewing .hs code
 | `x \|> foo \|> bar` | `bar $ foo x`, `$` |
 | `do let y = expr` | `let..in`, `where` |
 | `case x of` | patterns in function head |
+| `\modifier -> case modifier of …` | `\case`, `\cases` or a `LambdaCase` pragma |
 | `if cond then a else b` | `case cond of True -> …` |
 | Named helpers with one abstraction level; orchestration reads top-to-bottom | nested control-flow pyramids, orchestration mixed with branch mechanics |
 | Comments that explain constraints or intent | comments narrating what code does; extract a named function instead |
@@ -17,16 +18,28 @@ description: NeoHaskell code style guidelines for writing and reviewing .hs code
 | `Task err val` | `IO` |
 | `Task.yield v` | `pure`, `return` |
 | `forall element result.` | single-letter type params |
-| `import Foo (Foo); import Foo qualified` | unqualified imports |
+| `import Foo (Foo); import Foo qualified` | unqualified imports except `import Test` in specs |
 | nhcore Core modules (`Text`, `Array`, `Char`, `File`, `Path`…) | raw `Data.*` / `System.*` / `Ghc*` imports |
 
+Name each lambda argument before matching it, even when the language edition
+enables `LambdaCase`. Preserve the arity, pattern order and evaluation of the
+original expression when converting existing code. Keep the project's language
+edition and the consumer's other extensions intact.
+
 For every new Haskell module, follow [module documentation](../neohaskell-module-docs/SKILL.md). Before changing source pragmas or Cabal extension settings, follow [language extensions](../neohaskell-language-extensions/SKILL.md).
+
+## Package layout
+
+Keep production Haskell library modules under the owning package's `src/`
+directory. Do not add a source root or compile a module in both library and
+test components to keep it private. Follow the
+[package test conventions](../neohaskell-test/SKILL.md#writing-package-tests).
 
 ## Readable service code
 
 Read [Name for the reader](../principle-name-for-the-reader/SKILL.md) before choosing module, type, or operation names. For service orchestration, exception boundaries, outcome types, serialization, or test resources, read [service design](../neohaskell-best-practices/references/readable-services.md).
 
-Run the [static checks](references/static-checks.md) after changing Haskell or tracked application and test code. These checks own the executable subset of the rules. Review the remaining design decisions against their owning skills.
+Run `nix develop --command sh infra/cicd/lint-dialect.sh` as described in the [static checks](references/static-checks.md) after changing Haskell or tracked application and test code. These checks own the executable subset of the rules. Review the remaining design decisions against their owning skills.
 
 ## Application examples
 

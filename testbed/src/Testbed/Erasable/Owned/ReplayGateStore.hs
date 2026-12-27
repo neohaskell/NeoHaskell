@@ -5,7 +5,6 @@ module Testbed.Erasable.Owned.ReplayGateStore (ReplayGateStoreConfig (..)) where
 
 import AsyncTask qualified
 import Array qualified
-import Core
 import Environment qualified
 import File qualified
 import Path qualified
@@ -50,14 +49,14 @@ waitAtGate gateDirectory markerName markerContent releaseName = do
   waitForRelease release (1500 :: Int)
 
 
-gatePath :: Text -> Text -> Task Error Path.Path
+gatePath :: Text -> Text -> Task Error Path
 gatePath directory name =
   case Path.fromText [fmt|#{directory}/#{name}|] of
     Nothing -> Task.throw (StorageError "Invalid replay test gate path")
     Just path -> Task.yield path
 
 
-waitForRelease :: Path.Path -> Int -> Task Error Unit
+waitForRelease :: Path -> Int -> Task Error Unit
 waitForRelease release attemptsLeft = do
   released <- File.exists release |> Task.mapError (\_ -> StorageError "Replay test gate unavailable")
   Task.unless released do

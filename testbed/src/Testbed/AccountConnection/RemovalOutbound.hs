@@ -2,7 +2,6 @@
 -- Keep this handler separate from the connection handler's payload.
 module Testbed.AccountConnection.RemovalOutbound (AccountTokenRemovalObserver (..), handleEvent) where
 
-import Core
 import Integration qualified
 import Service.OutboundIntegration.TH (outboundIntegration)
 import Testbed.AccountConnection.Core (AccountConnectionEntity, AccountRemovedPayload (..))

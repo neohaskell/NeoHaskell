@@ -45,7 +45,7 @@ retry-interval: 200
 
 HTTP/1.1 200
 [Asserts]
-jsonpath "$.items[?(@.cartSummaryId == '{{cart_id}}')].itemCount" nth 0 == 1
+jsonpath "$.items[?(@.cartSummaryId == '{{cart_id}}')].itemCount" == 1
 
 GET http://localhost:8080/queries/stock-level
 [Options]
@@ -54,7 +54,7 @@ retry-interval: 200
 
 HTTP/1.1 200
 [Asserts]
-jsonpath "$.items[?(@.stockLevelId == '{{stock_id}}')].reserved" nth 0 == 1
+jsonpath "$.items[?(@.stockLevelId == '{{stock_id}}')].reserved" == 1
 
 GET http://localhost:8080/queries/cart-stock-activity
 

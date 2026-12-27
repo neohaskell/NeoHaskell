@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 pub(crate) struct CandidateFixture {
     pub(crate) index: Value,
     pub(crate) files: BTreeMap<String, Vec<u8>>,
+    pub(crate) release_files: BTreeMap<String, Vec<u8>>,
     pub(crate) runtime_cases: Value,
 }
 
@@ -21,7 +22,7 @@ pub(crate) fn current_candidate() -> &'static CandidateFixture {
         let root = temporary.path().join("corpus");
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let generator = source.join(
-            ".agents/skills/neohaskell-release/scripts/releases/candidate_contract_tests/generate_fixtures.py",
+            "installer/release/fixtures/generate_fixtures.py",
         );
         let output = Command::new("python3")
             .arg("-B")
@@ -45,6 +46,7 @@ impl CandidateFixture {
         Self {
             index: read_json(&root.join("fixture-set.json")),
             files: read_fixture_files(&root.join("current")),
+            release_files: read_fixture_files(&root.join("release")),
             runtime_cases: read_json(&root.join("runtime_cases.json")),
         }
     }

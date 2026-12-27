@@ -1,10 +1,10 @@
 # Storage
 
-Event storage, query storage, and file upload storage have separate configuration. `withEventStore` selects the accepted event history. `withQueryObjectStore` selects stored read models. `withFileUpload` selects both the blob store backend and the file lifecycle state store. A Postgres event store does not implicitly make query rows or file uploads persistent.
+Event storage, query storage, and file upload storage have separate configuration. `withEventStore` selects the accepted event history. `withQueryObjectStore` selects stored read models. `FileUpload.attach` selects both the blob store backend and the file lifecycle state store. A Postgres event store does not implicitly make query rows or file uploads persistent.
 
 ## Event history
 
-`SimpleEventStore` has `basePath :: Path` and `persistent :: Bool`. With persistence enabled, it loads events from disk and writes event files. The starter selects `withEventStore inMemory`. Its events disappear when the process ends. Choose `withEventStore (jsonLines ".neo/events")` to replay and append JSON Lines files in that directory.
+`SimpleEventStore` has `basePath :: Path` and `persistent :: Bool`. With persistence enabled, it loads events from disk and writes event files. The starter selects `Application.withEventStore Application.inMemory`. Its events disappear when the process ends. Choose `Application.withEventStore (Application.jsonLines ".neo/events")` to replay and append JSON Lines files in that directory.
 
 `PostgresEventStore` configures Postgres event storage. Its fields are `host`, `databaseName`, `user`, `password`, `port`, `poolSize`, `sslMode`, `sslRootCert`, and `erasableApplicationScope`. `sslRootCert` is `Maybe Text`; use `Nothing` when no certificate path is needed. Set `erasableApplicationScope` to a stable, nonempty identifier for the application before using protected-value erasure.
 
@@ -14,13 +14,15 @@ The event store supports insertion preconditions, ordered reads, and subscriptio
 
 For application-owned key deletion, read [protected-value erasure](advanced-erasure.md).
 
+For PostgreSQL, import `Service.EventStore.Postgres qualified as PostgresEvents` and use `PostgresEvents.attach makeEventStore` on the application. The factory receives the application configuration at startup.
+
 ## Query rows
 
-For a model-backed application, call `withQueryObjectStore` before the Features that declare query Slices. Each `query @Row` Slice then registers against the selected store.
+For a model-backed application, apply `Application.withQueryObjectStore` before launching the application. Each `query @Row` Slice then registers against the selected store.
 
-For a legacy application assembled directly with `Application`, `Application.new` defaults to in-memory query storage. Call `Application.withQueryObjectStore` before `Application.withQuery @Row`, which captures the configured store factory at registration. This manual registration path remains supported and is not deprecated.
+For a legacy application using `Service.Application qualified as Application`, `Application.new` defaults to in-memory query storage. Call `Application.withQueryObjectStore` before `Application.withQuery @Row`, which captures the configured store factory at registration. This manual registration path remains supported and is not deprecated.
 
-`PostgresQueryObjectStoreConfig` takes the connection, pool and TLS fields. The store distinguishes query types through the query name and instance identifier.
+`PostgresQueryObjectStoreConfig` takes the connection, pool and TLS fields. Import `Service.QueryObjectStore.Postgres qualified as PostgresQueries` and call `PostgresQueries.attach queryConfig` on the application. The store distinguishes query types through the query name and instance identifier.
 
 Configuring Postgres event storage without `withQueryObjectStore` still leaves query rows in memory. A query result observed before restart does not prove that the row will survive restart.
 
@@ -32,9 +34,11 @@ A snapshot cache supports entity reconstruction. It does not replace the event h
 
 ## File uploads
 
-`EventModel.withFileUpload` and `Application.withFileUpload` accept a `config -> FileUploadConfig blobStore` factory for any `blobStore` type with a `BlobStoreConfig` instance from `Service.FileUpload.BlobStore`. Use `@()` when the configuration is static, or register `withConfig @AppConfig` so the factory receives the loaded application configuration at startup.
+Use `FileUpload` from `nh-file-upload-web`. Apply its `FileUpload.attach` builder to an `Application` for in-memory file state. For PostgreSQL file state, supply the state store opener to `FileUpload.attachUsing`. Both builders accept a `config -> FileUploadConfig blobStore` factory for any `blobStore` type with a `BlobStoreConfig` instance from `Service.FileUpload.BlobStore`. Use `@()` when the configuration is static, or register `Application.withConfig @AppConfig` so the factory receives the loaded application configuration at startup.
 
 `FileUploadConfig` from `Service.FileUpload.Core` has `blobStore`, `stateStoreBackend`, `maxFileSizeBytes`, `pendingTtlSeconds`, `cleanupIntervalSeconds`, `allowedContentTypes`, and `storeOriginalFilename`. Startup validates `maxFileSizeBytes`, `pendingTtlSeconds`, and `cleanupIntervalSeconds` as positive integers with `cleanupIntervalSeconds < pendingTtlSeconds` before calling `BlobStoreConfig.createBlobStore`. Backend initialization failures stop startup without falling back to local disk.
+
+For this example, add `nh-file-upload`, `nh-file-upload-web` and `nh-file-upload-s3` to the [project dependencies](project-and-cli.md) in `neo.json`.
 
 Shipped `BlobStoreConfig` implementations:
 
@@ -42,19 +46,18 @@ Shipped `BlobStoreConfig` implementations:
 - `S3Config` from `Service.FileUpload.BlobStore.S3` has `endpoint`, `bucket`, `region`, `accessKeyId`, and `secretAccessKey`. Requests use path-style URLs signed with AWS Signature Version 4. The bucket must already exist and use a valid DNS-style bucket name of 3 to 63 lowercase letters, digits, hyphens, and dots. Endpoints must include only scheme, host, and optional port. HTTPS is required unless the host is `127.0.0.1`, `[::1]`, or `localhost`. `S3Config` omits `Show` so credentials are not printed to logs.
 
 ```haskell
-{-# LANGUAGE BlockArguments #-}
+-- Use Core as the sole prelude in this standalone module.
 {-# LANGUAGE NoImplicitPrelude #-}
-{-# LANGUAGE OverloadedRecordDot #-}
+-- The S3 configuration fields take Text literals.
 {-# LANGUAGE OverloadedStrings #-}
+-- The path quasiquoter constructs the local upload directory.
 {-# LANGUAGE QuasiQuotes #-}
-{-# LANGUAGE TypeApplications #-}
 module AgentGuidance.FileUploadStorage where
 
 import Core
-import Service.Application (Application)
-import Service.Application qualified as Application
-import Service.EventModel (EventModelAction)
-import Service.EventModel qualified as EventModel
+import Application (Application)
+import Service.Application qualified as RuntimeApplication
+import FileUpload qualified
 import Service.FileUpload.BlobStore.Local (LocalBlobStoreConfig (..))
 import Service.FileUpload.BlobStore.S3 (S3Config (..))
 import Service.FileUpload.Core (FileStateStoreBackend (..), FileUploadConfig (..))
@@ -90,12 +93,12 @@ s3UploadConfig =
     , storeOriginalFilename = True
     }
 
-s3UploadConfiguration :: EventModelAction
+s3UploadConfiguration :: Application -> Application
 s3UploadConfiguration =
-  EventModel.withFileUpload @() (\_ -> s3UploadConfig)
+  FileUpload.attach @() (\_ -> s3UploadConfig)
 
-localUploadApplication :: Application
+localUploadApplication :: RuntimeApplication.Application
 localUploadApplication =
-  Application.new
-    |> Application.withFileUpload @() (\_ -> localUploadConfig)
+  RuntimeApplication.new
+    |> FileUpload.attach @() (\_ -> localUploadConfig)
 ```

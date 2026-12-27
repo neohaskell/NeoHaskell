@@ -6,7 +6,6 @@ module Testbed.GeneratedPdf.Commands.Request (
   decide,
 ) where
 
-import Core
 import Decider qualified
 import Service.Auth (RequestContext (..), UserClaims (..))
 import Service.Command.Core (TransportsOf)

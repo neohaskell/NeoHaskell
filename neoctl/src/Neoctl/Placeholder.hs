@@ -7,7 +7,6 @@ module Neoctl.Placeholder (
   canView,
 ) where
 
-import Core
 import Service.AccessControl (AccessError, UserClaims, publicAccess, publicView)
 
 

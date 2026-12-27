@@ -2800,7 +2800,6 @@ dependencies = [
  "fs2",
  "libc",
  "ratatui",
- "regex",
  "reqwest",
  "ring",
  "semver",

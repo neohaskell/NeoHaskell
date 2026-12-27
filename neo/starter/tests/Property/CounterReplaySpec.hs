@@ -1,26 +1,25 @@
 module Property.CounterReplaySpec (spec) where
 
-import Core
-import Prelude qualified as GhcPrelude
+import LinkedList qualified
 import Starter.Counter.Entity (CounterEntity (..), initialState, update)
 import Starter.Counter.Events.CounterCreated (CounterCreated (..))
 import Starter.Counter.Events.CounterIncremented (CounterIncremented (..))
 import Test.Hspec qualified as Hspec
-import Test.Hspec.QuickCheck qualified as HspecQC
-import Test.QuickCheck qualified as QC
+import Test.Hspec.QuickCheck qualified as HspecQuickCheck
+import Test.QuickCheck qualified as QuickCheck
 import Uuid qualified
 
 
 spec :: Hspec.Spec
 spec = Hspec.describe "CounterEntity replay" do
-  HspecQC.prop "value equals the total of the replayed increments" \(amounts :: [QC.Positive Int]) -> do
+  HspecQuickCheck.prop "value equals the total of the replayed increments" \(amounts :: [QuickCheck.Positive Int]) -> do
     let counterId = Uuid.nil
     let created = event CounterCreated {entityId = counterId, label = "downloads"}
     let increments =
           amounts
-            |> GhcPrelude.map \(QC.Positive a) ->
+            |> LinkedList.map \(QuickCheck.Positive a) ->
               event CounterIncremented {entityId = counterId, amount = a}
     let events = created : increments
-    let finalState = GhcPrelude.foldl (\entity event -> update event entity) initialState events
-    let expected = GhcPrelude.sum (GhcPrelude.map (\(QC.Positive a) -> a) amounts)
-    finalState.value QC.=== expected
+    let finalState = LinkedList.foldl update initialState events
+    let expected = LinkedList.sum (LinkedList.map (\(QuickCheck.Positive a) -> a) amounts)
+    finalState.value QuickCheck.=== expected

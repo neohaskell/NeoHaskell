@@ -77,5 +77,5 @@ HTTP/1.1 200
 Content-Type: application/json
 
 [Asserts]
-jsonpath "$.items[?(@.cartSummaryId == '{{derived_id}}')]" count == 1
-jsonpath "$.items[?(@.cartSummaryId == '{{derived_id}}')].ownerId" nth 0 == "6b833e0a-aa86-5500-8aa0-7308c7fef74a"
+jsonpath "$.items[?(@.cartSummaryId == '{{derived_id}}')]" isObject
+jsonpath "$.items[?(@.cartSummaryId == '{{derived_id}}')].ownerId" == "6b833e0a-aa86-5500-8aa0-7308c7fef74a"

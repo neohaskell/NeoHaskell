@@ -16,10 +16,8 @@
 #   tree is a committed part of the source (see `neo/assets/ide/.gitignore`).
 #   This derivation therefore compiles the frontend that ships in the binary
 #   from the committed `dist/`. To keep that from silently going stale, the
-#   committed bundle is proven against a from-lockfile rebuild by
-#   `./dev neo-dist-check` (run in `neo-ci.yml` and locally) and the frontend is
-#   rebuilt + diffed on every IDE-touching PR. The Nix build stays offline; the
-#   freshness proof lives in the CI/`./dev` contract, not in an unverified blob.
+#   IDE job in `ci.yml` rebuilds it from the npm lockfile and compares every
+#   shipped file on IDE changes.
 #
 # Embedded starter (rust-embed) contract:
 #   `src/network.rs` embeds `neo/starter/` at compile time so `neo new` scaffolds
@@ -38,6 +36,8 @@
 , python3
 , runCommand
 , zstd
+, apple-sdk
+, libiconv
 , cargoArtifactHooks ? null
 , command ? "neo"
 }:
@@ -45,18 +45,20 @@
 let
   cargoToml = lib.importTOML ../neo/Cargo.toml;
   isInstaller = command == "neo-installer";
+  isDarwinInstaller = isInstaller && stdenv.hostPlatform.isDarwin;
   cargoPackage = if isInstaller then "neo-lifecycle" else "neo";
-  releaseSkill = ../.agents/skills/neohaskell-release;
-  fixtureGenerator = ".agents/skills/neohaskell-release/scripts/releases/candidate_contract_tests/generate_fixtures.py";
-  contract = (lib.importJSON (releaseSkill + "/references/installer-contract.json")).source_inputs;
-  platform = (lib.importJSON (releaseSkill + "/references/config.json")).groups.platform;
+  fixtureGenerator = "installer/release/fixtures/generate_fixtures.py";
+  contract = (lib.importJSON ../neo/lifecycle/contract/registry.json).registry.source_inputs;
+  platform = (lib.importJSON ../installer/release/config.json).groups.platform;
   fixtureSource = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions (
-      [ releaseSkill ../.github/workflows/neo-ci.yml ]
+      [ ../installer/release ../neo/lifecycle/contract/registry.json
+        ../.github/workflows/release.yml ../infra/cicd/release-notes.sh
+        ../infra/cicd/smoke-consumer.sh ../flake.nix ./neo-package.nix ]
       ++ map (path: ../. + "/${path}") (
-        contract.recipe
-        ++ [ contract.build.flake_lock contract.build.cargo_lock ]
+        [ contract.bootstrap_generator contract.english_resource
+          contract.build.flake_lock contract.build.cargo_lock ]
         ++ builtins.attrValues contract.build.starter
         ++ builtins.attrNames platform.packages
         ++ builtins.attrNames platform.locks
@@ -221,15 +223,17 @@ let
     '';
   donorEnvelope = lockEnvelope dummyLock;
   releaseEnvelope = lockEnvelope ../neo/Cargo.lock;
-  cargoLane = old: {
-    preConfigure = "";
-    NIX_RUSTFLAGS = lib.concatStringsSep " " (lib.filter (flag: flag != "") [
-      (old.NIX_RUSTFLAGS or "") "--remap-path-prefix=${vendor}=/cargo-vendor"
-    ]);
-  };
+
+  # The processed Nix SDK replaces these stubs with a libiconv that fails library validation.
+  iconvStubs = runCommand "apple-sdk-iconv-stubs" { } ''
+    mkdir "$out"
+    ln -s ${apple-sdk.src}/usr/lib/libiconv.2.tbd "$out/libiconv.tbd"
+    ln -s ${apple-sdk.src}/usr/lib/libcharset.1.tbd "$out/libcharset.1.tbd"
+  '';
+
   withArtifactReuse = package:
     let
-      rustDeps = package.overrideAttrs (old: cargoLane old // {
+      rustDeps = package.overrideAttrs (old: {
         pname = "neo-rust-deps";
         version = "1";
         src = dummySource;
@@ -242,13 +246,13 @@ let
           runHook postInstall
         '';
         postInstall = "";
+        disallowedReferences = [ ];
         doInstallCargoArtifacts = true;
       });
-    in package.overrideAttrs (old: cargoLane old // {
-      cargoDeps = releaseEnvelope;
+    in package.overrideAttrs (old: {
       cargoArtifacts = rustDeps;
       nativeBuildInputs = old.nativeBuildInputs ++ [ cargoArtifactHooks.inheritCargoArtifactsHook zstd ];
-      disallowedReferences = [ vendor rustDeps releaseEnvelope donorEnvelope dummySource ];
+      disallowedReferences = old.disallowedReferences ++ [ rustDeps donorEnvelope dummySource ];
       passthru = (old.passthru or { }) // { inherit rustDeps; };
     });
 in
@@ -260,26 +264,13 @@ assert builtins.elem command [ "neo" "neo-installer" ];
   version = cargoToml.package.version;
   inherit src;
 
-  cargoLock = {
-    lockFile = ../neo/Cargo.lock;
+  cargoDeps = releaseEnvelope;
+  NIX_RUSTFLAGS = "--remap-path-prefix=${vendor}=/cargo-vendor"
+    + lib.optionalString isDarwinInstaller " -L native=${iconvStubs}";
+  disallowedReferences = [ vendor releaseEnvelope ]
+    ++ lib.optionals isDarwinInstaller [ libiconv iconvStubs ];
 
-    # nixpkgs' pinned importCargoLock still defaults to crates.io's API download
-    # endpoint, which can reject unauthenticated fixed-output fetches with 403.
-    # Override that registry's download base with crates.io's canonical static
-    # host; importCargoLock keeps verifying every tarball against Cargo.lock.
-    inherit extraRegistries;
-  };
-
-  # importCargoLock emits an extra Cargo source stanza for every override. Since
-  # this override replaces crates-io itself, that stanza aliases the built-in
-  # source and Cargo rejects it as a duplicate. The vendored-sources stanza is
-  # already authoritative, so remove only the redundant alias after setup.
-  preConfigure = ''
-    sed -i '/^\[source\."https:\/\/github\.com\/rust-lang\/crates\.io-index"\]$/,+2d' \
-      "$NIX_BUILD_TOP/.cargo/config.toml"
-  '';
-
-  cargoBuildFlags = [ "--package" cargoPackage "--bin" command ];
+  cargoBuildFlags = [ "--locked" "--package" cargoPackage "--bin" command ];
 
   postInstall = ''
     test -x "$out/bin/${command}"
@@ -288,7 +279,7 @@ assert builtins.elem command [ "neo" "neo-installer" ];
     done
   '';
 
-  postFixup = lib.optionalString (isInstaller && stdenv.hostPlatform.isDarwin) ''
+  postFixup = lib.optionalString isDarwinInstaller ''
     /usr/bin/codesign --force --sign - --timestamp=none --options runtime,library \
       --identifier org.neohaskell.neo-installer "$out/bin/${command}"
     /usr/bin/codesign --verify --strict "$out/bin/${command}"
@@ -299,7 +290,7 @@ assert builtins.elem command [ "neo" "neo-installer" ];
   dontUseCargoParallelTests = true;
   cargoTestFlags =
     (if isInstaller then [ "--package" cargoPackage ] else [ "--workspace" ])
-    ++ [ "--lib" "--bins" ];
+    ++ [ "--locked" "--lib" "--bins" ];
 
   # In-crate tests need Git, Nix, and a POSIX shell for immutable fixture
   # commands. None of them touch the network (`test_dispatch_new` sets
@@ -318,7 +309,7 @@ assert builtins.elem command [ "neo" "neo-installer" ];
   # make the package check platform-dependent). They are integration-flavored
   # (spawn a real `claude` subprocess), so per the same rule that keeps
   # integration/e2e out of the sealed build, they are scoped out HERE and run in
-  # full by the neo-ci.yml `rust` job (the complete binary suite in the dev
+  # full by the ci.yml `rust` job (the complete binary suite in the dev
   # shell, where `/usr/bin/env` exists). This scopes the sealed build to the
   # hermetic tests; it does not weaken any assertion.
   checkFlags = [

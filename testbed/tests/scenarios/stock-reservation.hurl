@@ -26,9 +26,9 @@ retry-interval: 100
 
 HTTP/1.1 200
 [Asserts]
-jsonpath "$.items[?(@.stockLevelId == '{{stock_id}}')]" count == 1
-jsonpath "$.items[?(@.stockLevelId == '{{stock_id}}')].available" nth 0 == 100
-jsonpath "$.items[?(@.stockLevelId == '{{stock_id}}')].reserved" nth 0 == 0
+jsonpath "$.items[?(@.stockLevelId == '{{stock_id}}')]" isObject
+jsonpath "$.items[?(@.stockLevelId == '{{stock_id}}')].available" == 100
+jsonpath "$.items[?(@.stockLevelId == '{{stock_id}}')].reserved" == 0
 
 # Step 3: Create a cart
 POST http://localhost:8080/commands/create-cart
@@ -55,7 +55,7 @@ retry-interval: 200
 
 HTTP/1.1 200
 [Asserts]
-jsonpath "$.items[?(@.cartSummaryId == '{{cart_id}}')].itemCount" nth 0 == 1
+jsonpath "$.items[?(@.cartSummaryId == '{{cart_id}}')].itemCount" == 1
 
 # Step 5: Verify stock was reserved (integration ran)
 # The Cart integration should have emitted ReserveStock command
@@ -67,8 +67,8 @@ retry-interval: 200
 HTTP/1.1 200
 [Asserts]
 # Stock should now show 95 available, 5 reserved
-jsonpath "$.items[?(@.stockLevelId == '{{stock_id}}')].available" nth 0 == 95
-jsonpath "$.items[?(@.stockLevelId == '{{stock_id}}')].reserved" nth 0 == 5
+jsonpath "$.items[?(@.stockLevelId == '{{stock_id}}')].available" == 95
+jsonpath "$.items[?(@.stockLevelId == '{{stock_id}}')].reserved" == 5
 
 # Step 6: Add more items to verify integration works multiple times
 POST http://localhost:8080/commands/add-item
@@ -87,7 +87,7 @@ retry-interval: 200
 
 HTTP/1.1 200
 [Asserts]
-jsonpath "$.items[?(@.cartSummaryId == '{{cart_id}}')].itemCount" nth 0 == 2
+jsonpath "$.items[?(@.cartSummaryId == '{{cart_id}}')].itemCount" == 2
 
 # Step 7: Verify cumulative reservation
 GET http://localhost:8080/queries/stock-level
@@ -98,5 +98,5 @@ retry-interval: 200
 HTTP/1.1 200
 [Asserts]
 # Stock should now show 85 available, 15 reserved (5 + 10)
-jsonpath "$.items[?(@.stockLevelId == '{{stock_id}}')].available" nth 0 == 85
-jsonpath "$.items[?(@.stockLevelId == '{{stock_id}}')].reserved" nth 0 == 15
+jsonpath "$.items[?(@.stockLevelId == '{{stock_id}}')].available" == 85
+jsonpath "$.items[?(@.stockLevelId == '{{stock_id}}')].reserved" == 15

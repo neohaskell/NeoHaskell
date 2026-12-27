@@ -1,0 +1,82 @@
+cabal-version: 3.4
+name: nh-integration-openrouter
+version: 0.20.3
+synopsis: OpenRouter chat completions integration for NeoHaskell
+homepage: https://neohaskell.org
+license: Apache-2.0
+license-file: LICENSE
+author: NeoHaskell Contributors
+maintainer: nhlib@nickseagull.dev
+category: Web, AI
+build-type: Simple
+
+common common_cfg
+  ghc-options:
+    -Wall
+    -Wno-orphans
+    -threaded
+    -fno-warn-partial-type-signatures
+    -fno-warn-name-shadowing
+    -Werror
+
+  default-extensions:
+    ApplicativeDo
+    BlockArguments
+    DataKinds
+    DeriveDataTypeable
+    DuplicateRecordFields
+    ImportQualifiedPost
+    ImpredicativeTypes
+    NamedFieldPuns
+    NoFieldSelectors
+    NoImplicitPrelude
+    OverloadedLabels
+    OverloadedLists
+    OverloadedRecordDot
+    OverloadedStrings
+    PartialTypeSignatures
+    QualifiedDo
+    QuasiQuotes
+    Strict
+    TemplateHaskell
+    TypeApplications
+    TypeFamilies
+    TypeOperators
+
+library
+  import: common_cfg
+  exposed-modules:
+    Integration.OpenRouter
+    Integration.OpenRouter.Internal
+    Integration.OpenRouter.Message
+    Integration.OpenRouter.Request
+    Integration.OpenRouter.Response
+  build-depends:
+    base,
+    nh-contracts,
+    nh-foundations,
+    nhintegrations
+  hs-source-dirs: .
+  default-language: GHC2021
+
+test-suite nh-integration-openrouter-test
+  import: common_cfg
+  type: exitcode-stdio-1.0
+  main-is: Main.hs
+  hs-source-dirs: test
+  other-modules:
+    Integration.OpenRouter.CompileSpec
+    Integration.OpenRouter.InternalSpec
+    Integration.OpenRouter.MessageSpec
+    Integration.OpenRouter.ResponseSpec
+  build-depends:
+    base,
+    hspec,
+    nh-contracts-test-kit,
+    nh-foundations,
+    nh-integration-openrouter,
+    nhintegrations
+  default-language: GHC2021
+  ghc-options:
+    -rtsopts
+    -with-rtsopts=-N

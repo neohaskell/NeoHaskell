@@ -124,7 +124,7 @@ fn missing_settings(
     has_flakes: bool,
 ) -> Result<String, TransactionError> {
     let settings: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| manual())?;
-    let (urls, keys) = crate::candidate::nix_cache_settings().map_err(|_| manual())?;
+    let (urls, keys) = crate::candidate::active_nix_cache_settings().map_err(|_| manual())?;
     let mut additions = String::new();
     for (name, required) in [
         ("substituters", urls.as_str()),
@@ -178,4 +178,27 @@ impl InstallationOwner {
         let has_flakes = flakes.exit_code == Some(0) && flakes.stdout == b"true\n";
         CachePlan::inspect(missing_settings(&config.stdout, needs_command, has_flakes)?)
     }
+}
+
+#[test]
+fn current_build_caches_satisfy_preflight_and_missing_keys_are_required() {
+    let (urls, keys) = crate::candidate::active_nix_cache_settings().unwrap();
+    let mut config = serde_json::json!({
+        "substituters": {"value": urls.split_whitespace().collect::<Vec<_>>()},
+        "trusted-public-keys": {"value": keys.split_whitespace().collect::<Vec<_>>()},
+        "experimental-features": {"value": ["nix-command", "flakes"]}
+    });
+    let missing = |config: &serde_json::Value| {
+        missing_settings(&serde_json::to_vec(config).unwrap(), false, true).unwrap()
+    };
+    assert!(missing(&config).is_empty());
+    let key = config["trusted-public-keys"]["value"]
+        .as_array_mut()
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(
+        missing(&config),
+        format!("extra-trusted-public-keys = {}\n", key.as_str().unwrap())
+    );
 }

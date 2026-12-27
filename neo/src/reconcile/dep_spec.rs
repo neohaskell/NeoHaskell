@@ -2,13 +2,15 @@
 //!
 //! User-facing grammar (string → DependencyDecl):
 //!
-//! - `"name": "<npm-range>"`            → `Bare { req }` (NeoPackages registry)
+//! - `"nh-…"`, `"nhcore"`, or `"nhintegrations"` with an npm range
+//!   → `Framework { req }` (pinned NeoHaskell)
+//! - other `"name": "<npm-range>"`      → `Bare { req }` (NeoPackages registry)
 //! - `"hackage:name": "<npm-range>"`    → `Hackage { req }`
 //! - `"name": "git:<url>[#ref]"`        → `Git`
 //! - `"name": "github:<owner>/<repo>[#ref]"` → `GitHub`
 //! - `"name": "file:<path>"`            → `File`
 //!
-//! Values for `Bare` and `Hackage` are parsed as npm semver ranges
+//! Values for `Bare`, `Framework`, and `Hackage` are parsed as npm semver ranges
 //! (caret, tilde, comparators, x-ranges, hyphen ranges, `||`, AND).
 //! `to_cabal_constraint` renders a parsed range as cabal `build-depends` syntax.
 
@@ -19,6 +21,7 @@ use crate::errors::NeoError;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DependencyDecl {
     Bare { req: NpmRange },
+    Framework { req: NpmRange },
     Hackage { req: NpmRange },
     Git { url: String, git_ref: Option<String> },
     GitHub { owner_repo: String, git_ref: Option<String> },
@@ -124,7 +127,11 @@ pub fn parse(name_key: &str, value: &str) -> miette::Result<(String, DependencyD
     } else {
         let req = parse_npm_range(trimmed_value)
             .map_err(|e| invalid(name_key, value, &e))?;
-        DependencyDecl::Bare { req }
+        if name.starts_with("nh-") || matches!(name.as_str(), "nhcore" | "nhintegrations") {
+            DependencyDecl::Framework { req }
+        } else {
+            DependencyDecl::Bare { req }
+        }
     };
 
     Ok((name, decl))

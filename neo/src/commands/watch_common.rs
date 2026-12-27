@@ -48,8 +48,9 @@ pub async fn run_watch(command_name: &str, environment: &ProjectEnvironment, out
                             state.status = WatchStatus::Running;
                             terminal.draw(|frame| state.view(frame)).into_diagnostic()?;
                             
-                            // Reconcile before reload
-                            crate::reconcile::run_project(".").await?;
+                            if !environment.uses_existing_manifests() {
+                                crate::reconcile::run_project(".").await?;
+                            }
                             
                             match ghci.reload().await {
                                 Ok(output) => {

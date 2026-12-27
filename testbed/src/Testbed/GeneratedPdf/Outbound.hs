@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 -- | Render a deterministic PDF and retain it through the application's file capability.
 -- Register this handler in a Feature that listens for GeneratedPdfRequested.
 module Testbed.GeneratedPdf.Outbound (
@@ -8,7 +6,6 @@ module Testbed.GeneratedPdf.Outbound (
 ) where
 
 import Bytes qualified
-import Core
 import Integration (CreateFileRequest (..))
 import Integration qualified
 import Service.OutboundIntegration.TH (outboundIntegration)
@@ -52,7 +49,7 @@ handleEvent _ payload =
         ]
 
 
-generatedPdf :: Bytes.Bytes
+generatedPdf :: Bytes
 generatedPdf =
   Bytes.pack
     [ 37,

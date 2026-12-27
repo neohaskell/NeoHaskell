@@ -127,6 +127,8 @@ The built-in documentation calls the API on its own origin. A frontend served fr
 
 In `src/App.hs`, replace the existing Web registration with the following configuration. Preserve the existing Features and shop decisions.
 
+This example uses the tutorial's pinned revision. For a project that imports `Transport.Web`, use the [current Web settings](../../reference/framework/transports/#web-settings) with the same policy and origin checks.
+
 ```haskell wrap
 EventModel.withTransport WebTransport.server
 EventModel.withCors @() (\_ -> WebTransport.CorsConfig {

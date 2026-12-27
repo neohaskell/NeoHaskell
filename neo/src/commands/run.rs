@@ -6,7 +6,6 @@ use crate::commands::watch_common;
 use miette::IntoDiagnostic;
 
 pub async fn run(watch: bool, output_mode: &mut OutputMode) -> miette::Result<()> {
-    prereqs::require_nix().await?;
     prereqs::warn_direnv(output_mode).await;
     
     if output_mode.is_ci() {

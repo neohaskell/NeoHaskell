@@ -5,7 +5,6 @@ module Starter.Counter.Entity (
   update,
 ) where
 
-import Core
 import Derive
 import Starter.Counter.Events.CounterCreated (CounterCreated (..))
 import Starter.Counter.Events.CounterDecremented (CounterDecremented (..))

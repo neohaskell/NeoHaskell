@@ -4,7 +4,6 @@ module Starter.Counter.Queries.CounterView (
   canView,
 ) where
 
-import Core
 import Derive
 import Service.AccessControl (AccessError, UserClaims, publicAccess, publicView)
 import Starter.Counter.Entity (CounterEntity (..))

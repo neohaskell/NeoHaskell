@@ -1,0 +1,23 @@
+cabal-version: 3.4
+name: neo-video-extractor-fixture
+version: 0.1.0
+build-type: Simple
+license: Apache-2.0
+
+library
+  exposed-modules: VideoExtractor
+  build-depends:
+    base,
+    nh-contracts,
+    nh-foundations,
+    nh-integration-video
+  default-language: GHC2021
+  default-extensions:
+    BlockArguments
+    DataKinds
+    NoFieldSelectors
+    NoImplicitPrelude
+    OverloadedRecordDot
+    OverloadedStrings
+    TypeFamilies
+  ghc-options: -Wall -Werror

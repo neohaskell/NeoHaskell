@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 -- | Configuration for the NeoHaskell testbed application.
 --
 -- This module defines the testbed's configuration using the declarative
@@ -22,7 +20,6 @@ module Testbed.Config (
 
 import Config (defineConfig)
 import Config qualified
-import Core
 import Environment qualified
 import Task qualified
 import Text qualified

@@ -76,6 +76,7 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 
 **Verification**
 
+- **Test current code only.** Build and run tests against the current source or exact release candidate. Use current-source fixtures to exercise compatibility and failure cases. Keep earlier run receipts as evidence. Historical releases, revisions, and retired public caches are outside the test inputs.
 - **Reuse CI build outputs.** When changing CI or release jobs, apply [the build reuse principle](.agents/skills/principle-reuse-ci-build-outputs/SKILL.md) to environment acquisition, compilation and artifact handoffs.
 - **Prove It Works.** Before declaring done, exercise the real contract. Compiler acceptance or rejection can prove a typechecking, diagnostic or generated-consumer contract. Runtime behavior needs demanded behavior, Task/service execution or the relevant maintained test harness. Read the principle for the required evidence.
 - **Fix Root Causes.** Debugging. Trace each symptom back to the first place the system went wrong and fix it there. A guard is a fix only when the state it handles is legitimate.

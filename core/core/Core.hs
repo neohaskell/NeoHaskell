@@ -1,10 +1,11 @@
--- | Language vocabulary and application configuration for NeoHaskell projects.
+-- | Language vocabulary and derivation helpers for NeoHaskell projects.
+--
+-- >>> (3 :: Int) |> identity
+-- 3
 module Core (
   derive,
-  module Authoring,
   module Core.Prelude,
 ) where
 
 import Core.Prelude
 import Derive (derive)
-import Service.EventModel.Authoring as Authoring

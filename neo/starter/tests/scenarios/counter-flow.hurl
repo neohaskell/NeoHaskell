@@ -38,15 +38,29 @@ Content-Type: application/json
 HTTP 200
 
 GET http://localhost:8080/queries/counter-view
+[Query]
+q: .counterId == "{{counter_id}}"
 [Options]
 retry: 10
 retry-interval: 200
 
+HTTP 200
+[Asserts]
+jsonpath "$.items" count == 1
+jsonpath "$.items[0].counterId" == "{{counter_id}}"
+jsonpath "$.items[0].value" == 1
+jsonpath "$.items[0].label" == "downloads"
+
+GET http://localhost:8080/queries/counter-view/{{counter_id}}
+[Options]
+retry: 10
+retry-interval: 200
 
 HTTP 200
 [Asserts]
-jsonpath "$.items[?(@.counterId == '{{counter_id}}')].value" nth 0 == 1
-jsonpath "$.items[?(@.counterId == '{{counter_id}}')].label" nth 0 == "downloads"
+jsonpath "$.counterId" == "{{counter_id}}"
+jsonpath "$.value" == 1
+jsonpath "$.label" == "downloads"
 
 POST http://localhost:8080/commands/create-counter
 Content-Type: application/json
@@ -55,3 +69,6 @@ Content-Type: application/json
 }
 
 HTTP 400
+[Asserts]
+jsonpath "$.tag" == "Rejected"
+jsonpath "$.reason" == "Label cannot be empty"

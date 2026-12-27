@@ -20,7 +20,7 @@ The reusable module owns the provider protocol. The application owns both mappin
 
 Place generic code in `src/Shipping/Booking.hs`, outside `src/MyShop`. It can import NeoHaskell modules and provider utilities, but it should not import the shop's entities, events or commands. Otherwise the next application would have to depend on the mug shop to book a shipment.
 
-Use the [complete Shipping.Booking module](/examples/shipping-booking.hs) as the starting file, importing it as `Shipping.Booking qualified as Shipping` from the application. Its HTTP configuration uses no authentication so it can run against a controlled local provider; configure the authentication required by your deployed provider.
+Use the [complete Shipping.Booking module](/examples/shipping-booking.hs) as the starting file, importing it as `Shipping.Booking qualified as Booking` from the application. Its HTTP configuration uses no authentication so it can run against a controlled local provider; configure the authentication required by your deployed provider.
 
 The following excerpts describe a small wrapper around the supplied `Integration.Http` integration. They show the contracts and mapping points rather than a complete application. `Request` and `Booking` are types we define in `Shipping.Booking`:
 
@@ -71,10 +71,10 @@ Here `decodeBooking` is our status-checking decoder, not a framework function. K
 
 ## The mappings stay in MyShop
 
-The shop's event handler constructs `Shipping.Request` from the accepted order and supplies the result mapping. In this adapted excerpt, `event` is the new order's payload, `request` is the provider input, and the callback preserves the shipment identity chosen by the application:
+The shop's event handler constructs `Booking.Request` from the accepted order and supplies the result mapping. In this adapted excerpt, `event` is the new order's payload, `request` is the provider input, and the callback preserves the shipment identity chosen by the application:
 
 ```haskell
-Shipping.request providerUrl request \result ->
+Booking.request providerUrl request \result ->
   case result of
     Ok booking -> RecordShipmentBooking {
       entityId = event.shipmentId,

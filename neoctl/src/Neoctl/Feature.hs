@@ -3,7 +3,6 @@ The Feature satisfies model validation without exposing business commands.
 -}
 module Neoctl.Feature (flow) where
 
-import Core
 import Neoctl.Placeholder (Placeholder)
 import Service.EventModel
 

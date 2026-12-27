@@ -46,16 +46,16 @@ Content-Type: application/json
 
 [Asserts]
 # All three carts should exist in results
-jsonpath "$.items[?(@.cartSummaryId == '{{cart_1_id}}')]" count == 1
-jsonpath "$.items[?(@.cartSummaryId == '{{cart_2_id}}')]" count == 1
-jsonpath "$.items[?(@.cartSummaryId == '{{cart_3_id}}')]" count == 1
+jsonpath "$.items[?(@.cartSummaryId == '{{cart_1_id}}')]" isObject
+jsonpath "$.items[?(@.cartSummaryId == '{{cart_2_id}}')]" isObject
+jsonpath "$.items[?(@.cartSummaryId == '{{cart_3_id}}')]" isObject
 
 # All should be empty (initial state)
-jsonpath "$.items[?(@.cartSummaryId == '{{cart_1_id}}')].isEmpty" nth 0 == true
-jsonpath "$.items[?(@.cartSummaryId == '{{cart_2_id}}')].isEmpty" nth 0 == true
-jsonpath "$.items[?(@.cartSummaryId == '{{cart_3_id}}')].isEmpty" nth 0 == true
+jsonpath "$.items[?(@.cartSummaryId == '{{cart_1_id}}')].isEmpty" == true
+jsonpath "$.items[?(@.cartSummaryId == '{{cart_2_id}}')].isEmpty" == true
+jsonpath "$.items[?(@.cartSummaryId == '{{cart_3_id}}')].isEmpty" == true
 
 # All should have zero items
-jsonpath "$.items[?(@.cartSummaryId == '{{cart_1_id}}')].itemCount" nth 0 == 0
-jsonpath "$.items[?(@.cartSummaryId == '{{cart_2_id}}')].itemCount" nth 0 == 0
-jsonpath "$.items[?(@.cartSummaryId == '{{cart_3_id}}')].itemCount" nth 0 == 0
+jsonpath "$.items[?(@.cartSummaryId == '{{cart_1_id}}')].itemCount" == 0
+jsonpath "$.items[?(@.cartSummaryId == '{{cart_2_id}}')].itemCount" == 0
+jsonpath "$.items[?(@.cartSummaryId == '{{cart_3_id}}')].itemCount" == 0

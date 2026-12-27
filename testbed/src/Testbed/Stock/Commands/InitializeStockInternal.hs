@@ -5,7 +5,6 @@ module Testbed.Stock.Commands.InitializeStockInternal (
   decide,
 ) where
 
-import Core
 import Service.Auth (RequestContext)
 import Service.Command.Core (TransportsOf)
 import Service.CommandExecutor.TH (command)

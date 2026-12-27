@@ -1,133 +1,197 @@
 {
-  # This is a template created by `hix init`
-  inputs.haskellNix.url = "github:input-output-hk/haskell.nix";
-  inputs.nixpkgs.follows = "haskellNix/nixpkgs-unstable";
-  inputs.flake-utils.url = "github:numtide/flake-utils";
-  inputs.crane.url = "github:ipetkov/crane/544d09fecc8c2338542c57f3f742f1a0c8c71e13";
-  outputs = { self, nixpkgs, flake-utils, haskellNix, crane }:
-    let
-      supportedSystems =
-        [ "x86_64-linux" "x86_64-darwin" "aarch64-linux" "aarch64-darwin" ];
-    in flake-utils.lib.eachSystem supportedSystems (system:
-      let
-        overlays = [
-          haskellNix.overlay
-          (final: _prev: {
-            hixProject = final.haskell-nix.hix.project {
-              src = ./.;
-              # uncomment with your current system for `nix flake show` to work:
-              #evalSystem = "x86_64-linux";
-            };
-          })
-        ];
-        pkgs = import nixpkgs {
-          inherit system overlays;
-          inherit (haskellNix) config;
-        };
-        flake = pkgs.hixProject.flake { };
-        ciProject = pkgs.hixProject.appendModule ({ lib, ... }: {
-          shell.tools = lib.mkForce {
-            cabal = "latest";
-            hspec-discover = "latest";
-            doctest = "latest";
-          };
-        });
+  description = "NeoHaskell framework, tools and development shells";
 
-        neo = pkgs.callPackage ./nix/neo-package.nix {
-          cargoArtifactHooks = if system == "x86_64-darwin" then null else crane.mkLib pkgs;
-        };
-        neoctlGenerated = pkgs.runCommand "neoctl-project" {
-          nativeBuildInputs = [ neo ];
-        } ''
-          cp -R ${./neoctl} "$out"
-          chmod -R u+w "$out"
-          cd "$out"
-          export HOME="$TMPDIR"
-          export NEO_SKIP_NETWORK=1
-          neo --ci generate
-        '';
-        neoctlSource = builtins.path {
-          path = "${neoctlGenerated}";
-          name = "neoctl-project";
-        };
-        neoctlFlake = (import "${neoctlSource}/flake.nix").outputs {
-          self = neoctlSource;
-          inherit nixpkgs flake-utils haskellNix;
-          neohaskell = self // {
-            frameworkPackageSource = import ./neo/starter/nix/framework-package-source.nix {
-              inherit (pkgs) lib;
-              frameworkSource = self;
-            };
-          };
-        };
-        neoctl = neoctlFlake.packages.${system}."neoctl:exe:neoctl";
-        neo-installer = pkgs.callPackage ./nix/neo-package.nix {
-          command = "neo-installer";
-        };
-        starterLock = builtins.fromJSON (builtins.readFile ./neo/starter/flake.lock);
-        starter = (import haskellNix.inputs.flake-compat {
-          src = ./neo/starter;
-          inherit system;
-          override-inputs.neohaskell = builtins.fetchTree starterLock.nodes.neohaskell.locked;
-        }).defaultNix;
-        neo-toolchain = starter.packages.${system}.neo-toolchain;
-        neo-pair = pkgs.symlinkJoin {
-          name = "neo-pair-${neo.version}";
-          paths = [ neo neoctl ];
-          postBuild = ''
-            mkdir -p "$out/share/neohaskell"
-            ln -s ${neo-toolchain} "$out/share/neohaskell/toolchain"
-            test -x "$out/bin/neo"
-            test -x "$out/bin/neoctl"
-            for installed in "$out/bin/"*; do
-              case "$installed" in
-                "$out/bin/neo"|"$out/bin/neoctl") ;;
-                *) exit 1 ;;
-              esac
-            done
-          '';
-        };
-      in flake // {
-        devShells = flake.devShells // {
-          ci = ciProject.shell;
-        };
-        legacyPackages = pkgs;
-        packages = flake.packages // { inherit neo neoctl; }
-          // pkgs.lib.optionalAttrs (system != "x86_64-darwin") {
-            inherit neo-installer neo-pair neo-toolchain;
-          };
-        apps = (flake.apps or { }) // {
-          neo = {
-            type = "app";
-            program = "${neo}/bin/neo";
-          };
-          neoctl = {
-            type = "app";
-            program = "${neoctl}/bin/neoctl";
-          };
-        } // pkgs.lib.optionalAttrs (system != "x86_64-darwin") {
-          neo-installer = {
-            type = "app";
-            program = "${neo-installer}/bin/neo-installer";
-          };
-        };
-      });
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    flake-utils.url = "github:numtide/flake-utils";
+    crane.url = "github:ipetkov/crane/544d09fecc8c2338542c57f3f742f1a0c8c71e13";
+  };
 
-  # --- Flake Local Nix Configuration ----------------------------
   nixConfig = {
-    # Binary caches for faster builds:
-    # - cache.iog.io: IOHK's cache (GHC, haskell.nix infrastructure)
-    # - neohaskell.cachix.org: NeoHaskell's cache (project deps, shell tools)
-    extra-substituters = [
-      "https://cache.nixos.org"
-      "https://cache.iog.io"
-      "https://neohaskell.cachix.org"
-    ];
+    extra-substituters = [ "https://cache.nixos.org" "https://neohaskell.cachix.org" ];
     extra-trusted-public-keys = [
       "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
-      "hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ="
       "neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc="
     ];
-    allow-import-from-derivation = "true";
   };
+
+  outputs = { self, nixpkgs, flake-utils, crane }:
+    let
+      systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
+      forSystem = system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          haskellPackages = import ./nix/haskell-packages.nix { inherit pkgs; };
+        in {
+          inherit pkgs haskellPackages;
+          project = workspace: import ./nix/mk-neo-project.nix {
+            inherit pkgs haskellPackages workspace;
+          };
+        };
+    in {
+      lib.mkNeoProject = { system, ... }@args:
+        (forSystem system).project false (removeAttrs args [ "system" ]);
+    } // flake-utils.lib.eachSystem systems (system:
+      let
+        inherit (forSystem system) pkgs haskellPackages project;
+        framework = pkgs.lib.getAttrs [
+          "neoctl"
+          "nh-auth"
+          "nh-contracts"
+          "nh-contracts-test-kit"
+          "nh-event-store-postgres"
+          "nh-file-upload"
+          "nh-file-upload-postgres"
+          "nh-file-upload-s3"
+          "nh-file-upload-test-kit"
+          "nh-file-upload-web"
+          "nh-foundations"
+          "nh-http"
+          "nh-integration-acs"
+          "nh-integration-audio-transcribe"
+          "nh-integration-azure-ai"
+          "nh-integration-brevo"
+          "nh-integration-command-router"
+          "nh-integration-ocr-ai"
+          "nh-integration-openrouter"
+          "nh-integration-oura"
+          "nh-integration-pdf"
+          "nh-integration-video"
+          "nh-launcher"
+          "nh-postgres"
+          "nh-query-store-postgres"
+          "nh-runtime"
+          "nh-runtime-tests"
+          "nh-schema"
+          "nh-th"
+          "nh-th-tests"
+          "nh-transport-cli"
+          "nh-transport-mcp"
+          "nh-transport-web"
+          "nhcore"
+          "nhintegrations"
+          "nhtestbed"
+        ] haskellPackages;
+        inherit (framework) neoctl;
+        workspace = project true {
+          # Cabal's workspace-only suites also need these test libraries offline.
+          packages = builtins.filter (name: !(pkgs.lib.hasSuffix "-tests" name)) (builtins.attrNames framework)
+            ++ [ "quickcheck-instances" "wai-extra" ];
+        };
+        rust = command: pkgs.callPackage ./nix/neo-package.nix {
+          inherit command;
+          cargoArtifactHooks = crane.mkLib pkgs;
+        };
+        neo = rust "neo";
+        neo-installer = rust "neo-installer";
+        counter-runtime = haskellPackages.callPackage ./testbed/scripts/event-model-runtime/package.nix { inherit pkgs; };
+        fixturePackages = [
+          "crypton-connection"
+          "crypton-x509-store"
+          "http-client"
+          "http-client-tls"
+          "http-types"
+          "tls"
+        ];
+        fixtureFramework = (removeAttrs framework [
+          "neoctl"
+          "nh-runtime-tests"
+          "nh-th-tests"
+        ]) // { nhtestbed = haskellPackages.nhtestbed-fixture-library; };
+        fixtureGhc = haskellPackages.ghcWithPackages (hpkgs:
+          map (name: hpkgs.${name}) fixturePackages ++ builtins.attrValues fixtureFramework
+        );
+        framework-runtime = pkgs.mkShell {
+          packages = with pkgs; [
+            bind.host
+            (lib.getBin curl)
+            hurl
+            lsof
+            (lib.getBin postgresql)
+            python3
+          ];
+        };
+        framework-fixtures = pkgs.mkShell {
+          packages = [
+            fixtureGhc
+            haskellPackages.doctest
+            pkgs.openssl
+            (pkgs.python3.withPackages (ps: [ ps.pyyaml ]))
+          ];
+          NH_FIXTURE_GHC = "${fixtureGhc}/bin";
+        };
+        neo-toolchain = pkgs.symlinkJoin {
+          name = "neo-toolchain";
+          paths = [ (project false { }).ghc haskellPackages.cabal-install ];
+        };
+        neo-pair = pkgs.runCommand "neo-pair-${neo.version}" { } ''
+          mkdir -p "$out/bin" "$out/share/neohaskell"
+          ln -s ${neo}/bin/neo "$out/bin/neo"
+          ln -s ${neoctl}/bin/neoctl "$out/bin/neoctl"
+          ln -s ${neo-toolchain} "$out/share/neohaskell/toolchain"
+          test -x "$out/bin/neo"
+          test -x "$out/bin/neoctl"
+        '';
+      in {
+        legacyPackages = pkgs // {
+          ciOwned = framework // {
+            inherit neo neo-pair neo-toolchain;
+            "neo.rustDeps" = neo.rustDeps;
+            "neo-toolchain.ghc" = (project false { }).ghc;
+          };
+          ciFramework = {
+            packages = framework;
+            checks = self.checks.${system};
+            live = { inherit (haskellPackages) nhcore-live-tests; };
+          };
+        };
+        packages = framework // {
+          inherit counter-runtime neo neo-installer neo-toolchain neo-pair;
+          inherit (haskellPackages) nhcore-live-tests;
+        };
+        # Test-only dependencies must not enter the libraries' Darwin link directories.
+        checks = framework // pkgs.lib.mapAttrs (_: drv: drv.override { doCheck = true; })
+          (pkgs.lib.getAttrs [
+            "nh-auth"
+            "nh-contracts"
+            "nh-contracts-test-kit"
+            "nh-file-upload"
+            "nh-file-upload-postgres"
+            "nh-file-upload-s3"
+            "nh-file-upload-test-kit"
+            "nh-file-upload-web"
+            "nh-foundations"
+            "nh-http"
+            "nh-integration-acs"
+            "nh-integration-audio-transcribe"
+            "nh-integration-azure-ai"
+            "nh-integration-brevo"
+            "nh-integration-command-router"
+            "nh-integration-ocr-ai"
+            "nh-integration-openrouter"
+            "nh-integration-oura"
+            "nh-launcher"
+            "nh-postgres"
+            "nh-query-store-postgres"
+            "nh-schema"
+            "nh-transport-cli"
+            "nh-transport-mcp"
+            "nh-transport-web"
+            "nhintegrations"
+          ] framework) // {
+            inherit (haskellPackages) nhcore-tests;
+            nh-event-store-postgres = framework.nh-event-store-postgres.override {
+              doCheck = true;
+              preCheck = "export HSPEC_OPTIONS=--fail-on=empty POSTGRES_AVAILABLE=true";
+            };
+          };
+        apps = pkgs.lib.mapAttrs (name: package: {
+          type = "app";
+          program = "${package}/bin/${name}";
+        }) { inherit neo neoctl neo-installer; };
+        devShells = workspace.devShells // {
+          inherit framework-runtime framework-fixtures;
+          inherit (import ./nix/shells.nix { inherit pkgs haskellPackages; }) neo;
+        };
+      });
 }
