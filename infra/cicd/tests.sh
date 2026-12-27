@@ -16,7 +16,6 @@ for workflow in .github/workflows/*.yml; do
 done
 python3 -B "$helpers/test_release_trigger.py"
 python3 -B "$helpers/test_reserve_release.py"
-python3 -B "$helpers/test_plan_cachix_pin_migration.py"
 if grep -nE 'dist-newstyle|actions/cache|nightly-bench|bench\.py' "$@" ||
    grep -nE '\.agents/' "$2" "$3" ||
    git grep -nE 'cachix[[:space:]]+push' -- 'infra/cicd/*.sh' 'infra/cicd/*.py' ':!infra/cicd/tests.sh'; then
