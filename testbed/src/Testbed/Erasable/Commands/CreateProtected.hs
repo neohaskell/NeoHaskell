@@ -7,7 +7,6 @@ module Testbed.Erasable.Commands.CreateProtected (
   decide,
 ) where
 
-import Core
 import Decider qualified
 import Erasable qualified
 import Service.Auth (RequestContext)

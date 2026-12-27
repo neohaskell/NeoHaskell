@@ -123,13 +123,14 @@ class ToolchainTests(unittest.TestCase):
         self.assertNotEqual(before, after)
 
     def test_fingerprint_tracks_static_package_definitions(self) -> None:
-        packages = self.root / "nix/packages"
-        packages.mkdir()
-        definition = packages / "nhcore.nix"
-        definition.write_text("{ base }: [ base ]")
-        before = self.fingerprint()
-        definition.write_text("{ base, text }: [ base text ]")
-        self.assertNotEqual(before, self.fingerprint())
+        for path in ("core/package.nix", "packages/nh-th/package.nix", "packages/nh-th/test/package.nix"):
+            with self.subTest(path=path):
+                definition = self.root / path
+                definition.parent.mkdir(parents=True, exist_ok=True)
+                definition.write_text("{ base }: [ base ]")
+                before = self.fingerprint()
+                definition.write_text("{ base, text }: [ base text ]")
+                self.assertNotEqual(before, self.fingerprint())
 
     def test_path_witness_restores_pinned_commands_and_preserves_argv(self) -> None:
         witness = self.base / "witness"

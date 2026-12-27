@@ -4,7 +4,6 @@ module Testbed.ExternalEffect.Commands.RecordExternalEffect (
   decide,
 ) where
 
-import Core
 import Decider qualified
 import Json qualified
 import Service.Auth (RequestContext)

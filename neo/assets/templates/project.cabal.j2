@@ -8,13 +8,6 @@ author: {{ author }}
 category: Development
 build-type: Simple
 
-{% if not is_library %}
-flag event-model-launcher
-  description: Event Model launcher supplied by the resolved framework version.
-  default: True
-  manual: False
-
-{% endif %}
 common common_cfg
   ghc-options:
     -Wall
@@ -35,7 +28,6 @@ common common_cfg
     ImpredicativeTypes
     NamedFieldPuns
     NoFieldSelectors
-    NoImplicitPrelude
     OverloadedLabels
     OverloadedLists
     OverloadedRecordDot
@@ -51,19 +43,16 @@ common common_cfg
     TypeOperators
 
   build-depends:
-    base,
-    nhcore,
-    nhintegrations,
-    aeson,
-    bytestring,
-    text,
-    uuid
+    {{ common_packages | join(",\n    ") }}
 {% for dep, ver in dependencies %}
     , {{ dep }} {{ ver }}
 {% endfor %}
 
 library
   import: common_cfg
+  mixins:
+    base hiding (Prelude),
+    nhcore (Core as Prelude)
   exposed-modules:
 {% for module in modules %}
     {{ module }}
@@ -77,10 +66,8 @@ executable {{ name }}
   main-is: Launcher.hs
   autogen-modules: {{ paths_module }}
   other-modules: {{ paths_module }}
-  if flag(event-model-launcher)
-    build-depends: nhcore:launcher
-    cpp-options: -DNHCORE_EVENT_MODEL_LAUNCHER
   build-depends:
+    {{ launcher_package }},
     base,
     {{ name }}
   hs-source-dirs: launcher
@@ -89,6 +76,9 @@ executable {{ name }}
 
 test-suite {{ name }}-test
   import: common_cfg
+  mixins:
+    base hiding (Prelude),
+    nhcore (Core as Prelude)
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   hs-source-dirs: tests
@@ -96,9 +86,7 @@ test-suite {{ name }}-test
   build-depends:
     base,
     {{ name }},
-    hspec,
-    QuickCheck,
-    quickcheck-instances
+    {{ test_packages | join(",\n    ") }}
 {% if test_modules %}
   other-modules:
 {% for module in test_modules %}

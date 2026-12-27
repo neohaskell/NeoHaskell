@@ -47,7 +47,6 @@ module Testbed.Examples.AiTranscription
   , TranscriptionOutcome (..)
   ) where
 
-import Core
 import Integration qualified
 import Integration.Ocr.Ai qualified as OcrAi
 import Integration.Ocr.Ai.Internal ()  -- ToAction instance

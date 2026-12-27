@@ -55,7 +55,6 @@ async fn wait_for_app_ready() -> miette::Result<()> {
 }
 
 pub async fn run(watch: bool, output_mode: &mut OutputMode) -> miette::Result<()> {
-    prereqs::require_nix().await?;
     prereqs::require_git().await?;
     prereqs::warn_direnv(output_mode).await;
     
@@ -169,7 +168,6 @@ pub async fn run(watch: bool, output_mode: &mut OutputMode) -> miette::Result<()
                 }
             }
 
-            // Tear down the app and every descendant nix develop / bash / cabal / app spawned.
             nix::kill_app(app_child).await;
 
             let total_duration = start_time.elapsed();

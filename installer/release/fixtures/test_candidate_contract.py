@@ -14,7 +14,8 @@ if str(RELEASES) not in sys.path:
 import candidate
 import assemble_candidate
 from fixtures.generate_fixtures import (
-    CandidateFixtureCorpus, _commit_source, _git, temporary_corpus_directory, write_seeded_candidate,
+    CandidateFixtureCorpus, _commit_source, _git, prepare_release_candidate, temporary_corpus_directory,
+    write_seeded_candidate,
 )
 ROOT = candidate.release.ROOT
 
@@ -72,6 +73,29 @@ def _write_candidate(directory, core, closure_bytes=None, receipt_table=None):
     core_bytes = candidate.canonical_json(core)
     (directory / "candidate.json").write_bytes(core_bytes)
     return core_bytes
+
+
+class StarterPin(unittest.TestCase):
+    def test_precompiled_and_legacy_starter_sources(self):
+        files = {
+            f"neo/starter/{name}": (ROOT / "neo/starter" / name).read_bytes()
+            for name in ("flake.nix", "flake.lock", "cabal.project")
+        }
+        locked = json.loads(files["neo/starter/flake.lock"])["nodes"]["neohaskell"]["locked"]
+        revision = locked["rev"]
+        starter = {"framework_revision": revision, "framework_nar_hash": locked["narHash"]}
+        native = b"packages:\n  *.cabal\n"
+        legacy = native + f"source-repository-package\n  tag: {revision}\n".encode()
+        for project in (native, legacy):
+            files["neo/starter/cabal.project"] = project
+            candidate._verify_starter_pin(files, starter)
+        for project in (b"", native + b"source-repository-package\n", legacy.replace(revision.encode(), b"0" * 40)):
+            files["neo/starter/cabal.project"] = project
+            with self.assertRaisesRegex(ValueError, "pins disagree"):
+                candidate._verify_starter_pin(files, starter)
+        files["neo/starter/cabal.project"] = native
+        with self.assertRaisesRegex(ValueError, "pins disagree"):
+            candidate._verify_starter_pin(files, dict(starter, framework_nar_hash="invalid"))
 
 
 class CandidateContract(unittest.TestCase):
@@ -160,26 +184,15 @@ class CandidateContract(unittest.TestCase):
             _git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                  "-c", "commit.gpgSign=false", "commit", "-q", "--allow-empty", "-m", "squash")
             main = _git(root, "rev-parse", "HEAD").decode().strip()
-            plan = assemble_candidate.release_plan(root, queue, main, self.seeded_version)
-            directory = self.copy_artifacts(temporary, self.seeded_directory)
-            registry = candidate._registry()[1]
-            old = registry["source_inputs"]["engineering_starter_framework_revision"]
-            core = json.loads((directory / "candidate.json").read_bytes())
-            for name in assemble_candidate.STARTER.values():
-                asset = "neo-starter-" + name
-                raw = (directory / asset).read_bytes().replace(old.encode(), main.encode())
-                (directory / asset).write_bytes(raw)
-                core["auxiliary_assets"][asset] = _identity(asset, raw)
-            core["context"], core["build_inputs"] = assemble_candidate.release_inputs(
-                root, plan, main, directory, registry,
-            )
-            receipts = json.loads((directory / "build-receipts.json").read_bytes())
-            _refresh_receipt_context(core, receipts)
-            payload = _write_candidate(directory, core, receipt_table=receipts)
-            parsed = candidate.parse_candidate(payload, directory)
-            bound = candidate.bind_source(parsed, root)
-            self.assertEqual((bound.change_source, bound.build_revision, bound.version),
-                             (queue, main, self.seeded_version))
+            for source in (queue, main):
+                with self.subTest(source=source), temporary_corpus_directory() as attempt:
+                    plan = assemble_candidate.release_plan(root, source, main, self.seeded_version)
+                    directory = self.copy_artifacts(attempt, self.seeded_directory)
+                    payload = prepare_release_candidate(directory, root, plan)
+                    parsed = candidate.parse_candidate(payload, directory)
+                    bound = candidate.bind_source(parsed, root)
+                    self.assertEqual((bound.change_source, bound.build_revision, bound.version),
+                                     (source, main, self.seeded_version))
             _git(root, "rm", "flake.nix")
             _git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                  "-c", "commit.gpgSign=false", "commit", "-qm", "change the main tree")
@@ -214,7 +227,7 @@ class CandidateContract(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "source-bound candidates"):
             candidate.parse_verification_selection(raw, forged, previous)
 
-    def test_build_cache_policy_retains_historical_candidate_signatures(self):
+    def test_current_closure_uses_only_active_caches_and_preserves_registry_identity(self):
         registry = candidate.contract_registry_projection()["registry"]
         keys = {item["key"] for item in registry["trusted_cache_keys"]}
         self.assertIn("hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=", keys)
@@ -225,20 +238,23 @@ class CandidateContract(unittest.TestCase):
             [cache["cache"] for cache in caches],
             ["https://neohaskell.cachix.org", "https://cache.nixos.org"],
         )
+        closure = json.loads((self.fixture_dir() / "closures.json").read_bytes())
+        locations = {row["cache"] for path in closure["paths"] for row in path["locations"]}
+        self.assertEqual(locations, {cache["cache"] for cache in caches})
         for unreviewed in (
             flake.replace(b"https://cache.nixos.org", b"https://cache.iog.io"),
             flake.replace(b"cache.nixos.org-1:", b"unreviewed-key:"),
         ):
             with self.assertRaisesRegex(ValueError, "trusted caches and keys differ"):
                 candidate.active_build_caches(unreviewed, registry)
-        legacy_flake = flake.replace(
+        fixture_with_extra_key = flake.replace(
             b'"https://cache.nixos.org"', b'"https://cache.iog.io" "https://cache.nixos.org"',
         ).replace(
             b'"cache.nixos.org-1:',
             b'"hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=" "cache.nixos.org-1:',
         )
         self.assertEqual(
-            candidate.active_build_caches(legacy_flake, registry, allow_retired_cache=True),
+            candidate.active_build_caches(fixture_with_extra_key, registry, allow_retired_cache=True),
             registry["trusted_cache_keys"],
         )
         self.assertEqual(

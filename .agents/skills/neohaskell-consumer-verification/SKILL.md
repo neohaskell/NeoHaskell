@@ -63,7 +63,7 @@ neo_path=$(nix build .#neo --no-link --print-out-paths)
 sh infra/cicd/smoke-consumer.sh "$neo_path/bin/neo" "$PWD" "$(git rev-parse HEAD)"
 ```
 
-Record the tested revision and the result of generation, build, tests and HTTP startup. Follow the [CI/CD commands](../../../infra/cicd/README.md) for release and public installer checks. The [CI workflow](../../../.github/workflows/ci.yml) owns IDE bundle freshness. Rebuild the lockfile install in `neo/assets/ide` and compare the temporary build output with its committed `dist` directory.
+Record the tested revision and the result of generation, build, tests and HTTP startup. Follow the [CI/CD commands](../../../infra/cicd/README.md) for release and current candidate installation checks. The [CI workflow](../../../.github/workflows/ci.yml) owns IDE bundle freshness. Rebuild the lockfile install in `neo/assets/ide` and compare the temporary build output with its committed `dist` directory.
 
 ## Source-owned agent guidance
 
@@ -111,7 +111,7 @@ assertion before accepting a public-feature PR. A passing guide check does not
 replace that verification. The gate rejects
 framework repository paths in published guidance. It compiles every runnable
 Haskell fence with `markdown-unlit`
-against the checkout's `nhcore` and `nhintegrations` packages. Use `haskell
+against the checkout's core, integration, runtime and file upload libraries. Use `haskell
 ignore` only for fragments that need surrounding application definitions.
 Declare each such fragment and its owning source in the policy.
 

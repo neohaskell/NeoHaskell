@@ -7,7 +7,6 @@ module Testbed.Erasable.Owned.Commands.Request (
   decide,
 ) where
 
-import Core
 import Decider qualified
 import Erasable (Erasable)
 import Erasable qualified

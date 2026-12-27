@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import finish_macos as finish
@@ -18,19 +20,27 @@ class FinalizerTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.inputs = self.root / "inputs"
         self.inputs.mkdir()
-        self.plan = {"build_revision": "a" * 40, "change_source": "b" * 40, "version": "0.19.1", "id": "plan"}
+        self.plan = {"build_revision": "a" * 40, "change_source": "b" * 40, "version": "9.8.7", "id": "plan"}
         (self.inputs / "plan.json").write_text(json.dumps(self.plan))
         (self.inputs / "publish").write_text("true\n")
         self.run = {"id": 71, "status": "completed", "conclusion": "success",
                     "path": ".github/workflows/release.yml", "head_repository": {"full_name": finish.REPOSITORY},
                     "head_sha": self.plan["build_revision"], "head_branch": "main", "event": "workflow_dispatch"}
+        self.artifacts = {
+            "release-inputs": {"id": 1, "digest": "sha256:" + "1" * 64},
+            "release-platform-aarch64-linux": {"id": 2, "digest": "sha256:" + "2" * 64},
+            "release-platform-x86_64-linux": {"id": 3, "digest": "sha256:" + "3" * 64},
+        }
+        self.release = {"databaseId": 10, "isDraft": True, "isPrerelease": False,
+                        "targetCommitish": self.plan["build_revision"]}
+        self.staging = {**self.release, "databaseId": 11, "body": json.dumps(self.artifacts)}
 
     def test_delayed_invocation_uses_frozen_revision(self):
-        finish.validate_run(self.run, 71, True)
+        finish.validate_run({**self.run, "event": "push", "status": "in_progress", "conclusion": None}, 71, True)
         self.assertEqual(self.plan, finish.validate_inputs(self.inputs, self.run, True))
 
-    def test_wrong_workflow_repository_sha_and_failure_are_rejected(self):
-        for change in ({"path": "evil.yml"}, {"id": 72}, {"conclusion": "failure"}, {"head_sha": "bad"},
+    def test_wrong_workflow_repository_sha_and_event_are_rejected(self):
+        for change in ({"path": "evil.yml"}, {"id": 72}, {"event": "workflow_run"}, {"head_sha": "bad"},
                        {"head_branch": "topic"}, {"head_repository": {"full_name": "other/repo"}}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 finish.validate_run({**self.run, **change}, 71, True)
@@ -68,6 +78,53 @@ class FinalizerTests(unittest.TestCase):
             env = finish.clean_environment()
         self.assertTrue({"GH_TOKEN", "GITHUB_TOKEN", "CACHIX_AUTH_TOKEN", "NIX_CONFIG", "PYTHONPATH"}.isdisjoint(env))
 
+    def starter_tools(self):
+        tools = self.root / "toolchain/bin"
+        tools.mkdir(parents=True)
+        for name, version in (("ghc", "9.10.3"), ("cabal", "3.16.1.0")):
+            command = tools / name
+            command.write_text(f'#!/bin/sh\ntest "$1" = --numeric-version && echo {version}\n')
+            command.chmod(0o755)
+        return tools
+
+    def test_starter_requires_compiler_and_cabal_without_editor_tools(self):
+        tools = self.starter_tools()
+        finish.verify_toolchain(tools.parent, finish.clean_environment())
+        for name in ("ghc", "cabal"):
+            with self.subTest(name=name):
+                (tools / name).chmod(0o644)
+                with self.assertRaises(PermissionError):
+                    finish.verify_toolchain(tools.parent, finish.clean_environment())
+                (tools / name).chmod(0o755)
+
+    def test_starter_rejects_an_invalid_compiler_version(self):
+        tools = self.starter_tools()
+        (tools / "ghc").write_text("#!/bin/sh\necho unavailable\n")
+        with self.assertRaisesRegex(ValueError, "Invalid ghc version"):
+            finish.verify_toolchain(tools.parent, finish.clean_environment())
+
+    def test_invalid_or_dangling_language_server_fails_verification(self):
+        tools = self.starter_tools()
+        hls = tools / "haskell-language-server"
+        hls.write_text("unsigned")
+        hls.chmod(0o755)
+        codesign = self.root / "codesign"
+        codesign.write_text('#!/bin/sh\n'
+                            'test "$1" = --verify && test "$2" = --strict && test "$3" = "$HLS" || exit 2\n'
+                            'exit 1\n')
+        codesign.chmod(0o755)
+        env = {"PATH": str(self.root), "HLS": str(hls)}
+        for case in ("unsigned", "dangling", "wrapper-only"):
+            if case == "dangling":
+                hls.unlink()
+                hls.symlink_to("missing")
+            elif case == "wrapper-only":
+                hls.unlink()
+                (tools / "haskell-language-server-wrapper").touch()
+            with self.subTest(case=case), self.assertRaises(subprocess.CalledProcessError) as error:
+                finish.verify_toolchain(tools.parent, env)
+            self.assertEqual(error.exception.returncode, 1)
+
     def test_retry_reuses_verified_native_binaries(self):
         work = self.root / "work"
         cache = work / "native"
@@ -91,89 +148,110 @@ class FinalizerTests(unittest.TestCase):
         with patch.object(finish, "execute"), self.assertRaisesRegex(ValueError, "were changed"):
             finish.native_build(self.root, self.inputs, self.root / "other", work, self.plan, {})
 
-    def test_default_command_never_uploads_or_dispatches(self):
-        self.run.update(event="push", head_branch="release-rehearsal/test")
-        def execute(*args, **kwargs):
-            if args[:3] == ("gh", "run", "download"):
-                destination = args[-1]
-                destination.mkdir()
-                for path in self.inputs.iterdir():
-                    (destination / path.name).write_bytes(path.read_bytes())
-            if args[:3] == ("git", "rev-parse", "HEAD"):
-                return self.plan["build_revision"]
-            if args[:3] == ("git", "hash-object", "-t"):
-                return self.plan["change_source"]
-            if args[:2] == ("git", "rev-parse"):
-                return "c" * 40
-        def native(checkout, inputs, out, work, plan, env):
-            out.mkdir()
-            return self.root / "pair", {}
-        with patch.object(finish, "CACHE", self.root), patch.object(finish.platform, "system", return_value="Darwin"), \
-             patch.object(finish.platform, "machine", return_value="arm64"), patch.object(finish, "api", return_value=self.run), \
-             patch.object(finish, "execute", side_effect=execute) as command, \
-             patch.object(finish, "native_build", side_effect=native), patch.object(finish, "verify_mac") as verify, \
-             patch.object(finish, "upload") as upload:
-            finish.finish(71, False)
-            self.assertFalse(verify.call_args.args[-1])
-            upload.assert_not_called()
-            self.assertIn("git+https://github.com/neohaskell/neohaskell.git?ref=refs/heads/release-rehearsal/test&rev="
-                          + self.plan["build_revision"],
-                          [call.args[3] for call in command.call_args_list if call.args[:3] == ("nix", "flake", "prefetch")])
-            self.assertTrue(any(call.args[:4] == ("git", "checkout", "--detach", self.plan["build_revision"])
-                                for call in command.call_args_list))
-
     def test_missing_or_expired_inputs_stop_before_build(self):
-        with patch.object(finish, "CACHE", self.root), patch.object(finish.platform, "system", return_value="Darwin"), \
-             patch.object(finish.platform, "machine", return_value="arm64"), patch.object(finish, "api", return_value=self.run), \
-             patch.object(finish, "execute", side_effect=subprocess.CalledProcessError(1, "gh run download")), \
-             patch.object(finish, "native_build") as native:
-            with self.assertRaises(subprocess.CalledProcessError):
-                finish.finish(71, False)
-            native.assert_not_called()
+        row = {"name": "release-inputs", "expired": True}
+        for rows, reason in (([], "Missing"), ([row], "Expired"), ([row, row], "duplicate")):
+            with patch.object(finish, "CACHE", self.root), patch.object(finish.platform, "system", return_value="Darwin"), \
+                 patch.object(finish.platform, "machine", return_value="arm64"), \
+                 patch.object(finish, "api", side_effect=[self.run, {"artifacts": rows}]), \
+                 patch.object(finish, "native_build") as native:
+                with self.assertRaisesRegex(ValueError, reason):
+                    finish.finish(71, False)
+                native.assert_not_called()
 
     def test_tampered_source_object_stops_before_build(self):
         def execute(*args, **kwargs):
-            if args[:3] == ("gh", "run", "download"):
-                destination = args[-1]
-                destination.mkdir()
-                for path in self.inputs.iterdir():
-                    (destination / path.name).write_bytes(path.read_bytes())
             if args[:3] == ("git", "rev-parse", "HEAD"):
                 return self.plan["build_revision"]
             if args[:3] == ("git", "hash-object", "-t"):
                 return "c" * 40
-        with patch.object(finish, "CACHE", self.root), patch.object(finish.platform, "system", return_value="Darwin"), \
-             patch.object(finish.platform, "machine", return_value="arm64"), patch.object(finish, "api", return_value=self.run), \
+
+        def download(artifact, destination):
+            self.assertEqual(self.artifacts["release-inputs"], artifact)
+            destination.mkdir()
+            for path in self.inputs.iterdir():
+                (destination / path.name).write_bytes(path.read_bytes())
+
+        with patch.dict(os.environ, {"CACHIX_AUTH_TOKEN": "unused"}), patch.object(finish, "CACHE", self.root), \
+             patch.object(finish.platform, "system", return_value="Darwin"), patch.object(finish.platform, "machine", return_value="arm64"), patch.object(finish, "api", return_value=self.run), \
+             patch.object(finish, "handoff_job", return_value={"completed_at": "2026-01-01T10:07:00Z"}), \
+             patch.object(finish, "frozen_artifacts", return_value=self.artifacts), \
+             patch.object(finish, "download_artifact", side_effect=download), \
+             patch.object(finish, "release_metadata", side_effect=[self.release, self.staging]), \
              patch.object(finish, "execute", side_effect=execute), patch.object(finish, "native_build") as native:
             with self.assertRaisesRegex(ValueError, "object digest differs"):
-                finish.finish(71, False)
+                finish.finish(71, True)
             native.assert_not_called()
 
-    def test_upload_verifies_draft_revision_and_assets_before_dispatch(self):
+    def test_stages_immutable_single_archive_and_accepts_identical_concurrent_upload(self):
         out = self.root / "out"
         out.mkdir()
         (out / "mac").write_text("verified")
-        release = {"databaseId": 9, "isDraft": True, "isPrerelease": False, "targetCommitish": self.plan["build_revision"]}
-        (out / "PLATFORM-SHA256SUMS").write_text(finish.files(out)["mac"] + "  mac\n")
-        assets = [{"name": name, "digest": "sha256:" + digest, "state": "uploaded"}
-                  for name, digest in finish.files(out).items()]
-        with patch.object(finish, "api", return_value=assets), \
-             patch.object(finish, "execute", side_effect=[json.dumps(release), None, None]) as command:
-            finish.upload(self.plan, out, 71)
-        self.assertEqual(3, command.call_count)
-        self.assertEqual(("gh", "release", "upload"), command.call_args_list[1].args[:3])
-        self.assertIn("finish_run=71", command.call_args_list[2].args)
-        self.assertIn("mac_sha256=" + finish.files(out)["PLATFORM-SHA256SUMS"], command.call_args_list[2].args)
-        for bad in ({**release, "isDraft": False}, {**release, "targetCommitish": "c" * 40}):
-            with patch.object(finish, "execute", return_value=json.dumps(bad)) as command:
-                with self.assertRaises(ValueError):
-                    finish.upload(self.plan, out, 71)
-                self.assertEqual(1, command.call_count)
-        with patch.object(finish, "api", return_value=[]), \
-             patch.object(finish, "execute", side_effect=[json.dumps(release), None]) as command:
-            with self.assertRaisesRegex(ValueError, "asset differs"):
-                finish.upload(self.plan, out, 71)
-            self.assertEqual(2, command.call_count)
+        sums = hashlib.sha256(b"verified").hexdigest() + "  mac\n"
+        (out / "PLATFORM-SHA256SUMS").write_text(sums)
+        assets = []
+
+        def upload(*args, **kwargs):
+            self.assertEqual(("gh", "release", "upload", "neo-mac-handoff-71"), args[:4])
+            self.assertNotIn("--clobber", args)
+            archive = args[4]
+            with zipfile.ZipFile(archive) as bundle:
+                self.assertEqual({"mac", "PLATFORM-SHA256SUMS"}, set(bundle.namelist()))
+                self.assertEqual(b"verified", bundle.read("mac"))
+                self.assertEqual(sums.encode(), bundle.read("PLATFORM-SHA256SUMS"))
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            self.assertEqual(f"mac-{digest}.zip", archive.name)
+            assets.append({"name": archive.name, "digest": "sha256:" + digest, "state": "uploaded"})
+            raise subprocess.CalledProcessError(1, args[:4])
+
+        def remote(endpoint, *, paginate):
+            self.assertEqual("releases/11/assets?per_page=100", endpoint)
+            self.assertTrue(paginate)
+            return [assets]
+
+        with patch.object(finish, "api", side_effect=remote), \
+             patch.object(finish, "release_metadata", side_effect=[self.release, self.staging] * 2), \
+             patch.object(finish, "execute", side_effect=upload) as command:
+            first = finish.stage_archive(self.plan, 71, out, self.root, self.artifacts)
+            (out / "mac").touch()
+            retry = self.root / "retry"
+            retry.mkdir()
+            self.assertEqual(first, finish.stage_archive(self.plan, 71, out, retry, self.artifacts))
+            command.assert_called_once()
+
+    def test_rejects_replaced_linux_artifacts_or_nonmatching_staged_bytes(self):
+        out = self.root / "out"
+        out.mkdir()
+        (out / "mac").write_text("verified")
+        for changes in ({"isDraft": False}, {"targetCommitish": "c" * 40}, {"body": "{}"}):
+            with self.subTest(changes=changes), \
+                 patch.object(finish, "release_metadata", side_effect=[self.release, {**self.staging, **changes}]), \
+                 patch.object(finish, "execute") as command, self.assertRaises(ValueError):
+                finish.stage_archive(self.plan, 71, out, self.root, self.artifacts)
+            command.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "archive differs"):
+            finish.archive_asset([{"name": "mac-" + "0"*64 + ".zip", "digest": "sha256:" + "9"*64,
+                                   "state": "uploaded"}], "0"*64)
+
+    def test_interrupted_upload_does_not_replace_a_concurrent_writer(self):
+        digest = "a" * 64
+        assets = [{"id": 301, "name": f"mac-{digest}.zip", "state": "starter"}]
+        retry, uploaded = finish.archive_asset(assets, digest)
+        self.assertFalse(uploaded)
+        self.assertEqual(f"mac-{digest}-301.zip", retry)
+        assets.append({"name": retry, "state": "uploaded", "digest": "sha256:" + digest})
+        self.assertEqual((retry, True), finish.archive_asset(assets, digest))
+
+    def test_deleted_staging_after_publication_is_a_no_op(self):
+        out = self.root / "out"
+        out.mkdir()
+        (out / "mac").write_text("verified")
+        gone = subprocess.CalledProcessError(1, ["gh", "release", "view"])
+        public = {**self.release, "isDraft": False}
+        with patch.object(finish, "release_metadata", side_effect=[self.release, gone, public]), \
+             patch.object(finish, "execute") as command:
+            self.assertIsNone(finish.stage_archive(self.plan, 71, out, self.root, self.artifacts))
+        command.assert_not_called()
 
 
 if __name__ == "__main__":

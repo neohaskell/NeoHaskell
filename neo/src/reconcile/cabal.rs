@@ -4,6 +4,23 @@ use crate::errors::NeoError;
 
 use std::path::Path;
 
+const COMMON_PACKAGES: &[&str] = &[
+    "base", "nhcore", "nh-foundations", "nh-contracts", "nh-schema", "nh-th",
+    "nh-runtime", "nh-transport-web", "nhintegrations", "aeson", "bytestring", "text", "uuid",
+];
+const TEST_PACKAGES: &[&str] = &["nh-contracts-test-kit", "hspec", "QuickCheck", "quickcheck-instances"];
+const LAUNCHER_PACKAGE: &str = "nh-launcher";
+
+pub(super) fn shell_packages(config: &ResolvedConfig) -> std::collections::BTreeSet<&str> {
+    COMMON_PACKAGES.iter().chain(TEST_PACKAGES).copied()
+        .chain((!config.kind.is_library()).then_some(LAUNCHER_PACKAGE))
+        .chain(config.dependencies.iter().filter_map(|dep| match dep.source {
+            DependencySource::Framework(_) | DependencySource::Hackage(_) => Some(dep.name.as_str()),
+            _ => None,
+        }))
+        .collect()
+}
+
 pub fn generate<P: AsRef<Path>>(
     project_dir: P,
     env: &Environment,
@@ -16,7 +33,7 @@ pub fn generate<P: AsRef<Path>>(
 
     let dependencies: Vec<(String, String)> = config.dependencies.iter().map(|dep| {
         let version = match &dep.source {
-            DependencySource::Hackage(v) => v.clone(),
+            DependencySource::Hackage(v) | DependencySource::Framework(v) => v.clone(),
             _ => ">= 0".to_string(), // For git/file, we just need a valid constraint
         };
         (dep.name.clone(), version)
@@ -31,6 +48,9 @@ pub fn generate<P: AsRef<Path>>(
         author => config.author,
         modules => modules,
         dependencies => dependencies,
+        common_packages => COMMON_PACKAGES,
+        test_packages => TEST_PACKAGES,
+        launcher_package => LAUNCHER_PACKAGE,
         is_library => config.kind.is_library(),
         test_modules => test_modules,
     }).map_err(|e| NeoError::TemplateError { template: "project.cabal".to_string(), reason: e.to_string() })?;

@@ -6,7 +6,6 @@ module Testbed.GeneratedPdf.Commands.Record (
   decide,
 ) where
 
-import Core
 import Decider qualified
 import Integration (FileRef)
 import Service.Auth (RequestContext)

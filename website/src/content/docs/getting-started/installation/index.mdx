@@ -118,12 +118,12 @@ If the installer offers to configure a cache for prebuilt packages, review the c
 <details>
 <summary>Nix settings for your administrator</summary>
 
-Add any missing features, caches, and signing keys to the system daemon's existing configuration. For standard multi-user Nix, this file is `/etc/nix/nix.conf`. On Windows, use the file inside the Linux distribution.
+Current builds use NeoHaskell Cachix and the official Nix cache. Add any missing features, caches, and signing keys to the system daemon's existing configuration. Keep signature checks enabled. For standard multi-user Nix, this file is `/etc/nix/nix.conf`. On Windows, use the file inside the Linux distribution.
 
 ```ini
 extra-experimental-features = nix-command flakes
-extra-substituters = https://neohaskell.cachix.org https://cache.iog.io https://cache.nixos.org
-extra-trusted-public-keys = neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+extra-substituters = https://neohaskell.cachix.org https://cache.nixos.org
+extra-trusted-public-keys = neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
 ```
 
 Apply the settings using the tool that manages the daemon. For a standard systemd installation, run `sudo systemctl restart nix-daemon.service` after other Nix jobs finish. On a Mac with standard multi-user Nix, restart the Mac.

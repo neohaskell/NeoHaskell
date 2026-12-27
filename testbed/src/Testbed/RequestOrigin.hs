@@ -2,7 +2,6 @@
 -- Include 'requestOriginFlow' in the application's Event Model.
 module Testbed.RequestOrigin (requestOriginFlow) where
 
-import Core
 import Decider qualified
 import Derive
 import Json qualified

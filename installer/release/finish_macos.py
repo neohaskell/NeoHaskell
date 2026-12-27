@@ -1,7 +1,9 @@
-"""Build, test and upload the Mac tools for a frozen release run."""
+"""Rehearse all three platforms locally, or explicitly publish a frozen main release."""
 import argparse
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,6 +13,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import zipfile
 
 import assemble_candidate
 
@@ -59,32 +63,45 @@ def execute(*args, cwd=None, env=None, capture=False):
     return result.stdout.strip() if capture else None
 
 
-def api(endpoint):
-    return json.loads(execute("gh", "api", f"repos/{REPOSITORY}/{endpoint}", env=github_environment(), capture=True))
+def api(endpoint, *, paginate=False):
+    flags = ["--paginate", "--slurp"] if paginate else []
+    return json.loads(execute("gh", "api", *flags, f"repos/{REPOSITORY}/{endpoint}",
+                              env=github_environment(), capture=True))
 
 
 def validate_run(run, run_id, publish):
-    require(run.get("id") == run_id and run.get("status") == "completed" and run.get("conclusion") == "success",
-            "The selected Linux release run must have completed successfully")
-    require(run.get("path") == ".github/workflows/release.yml"
+    require(run.get("id") == run_id and run.get("path") == ".github/workflows/release.yml"
             and run.get("head_repository", {}).get("full_name", "").lower() == REPOSITORY.lower(),
             "The run did not originate from the repository release workflow")
     require(isinstance(run.get("head_sha"), str) and SHA.fullmatch(run["head_sha"]), "Invalid run revision")
     branch, event = run.get("head_branch", ""), run.get("event")
-    main = event == "workflow_dispatch" and branch == "main"
+    main = branch == "main" and event in ("push", "workflow_dispatch")
     require(main or (event == "push" and re.fullmatch(r"release-rehearsal/[A-Za-z0-9._/-]+", branch)),
-            "Only main dispatches and release rehearsal pushes are supported")
-    require(not publish or main, "Publication requires an intentional main release run")
+            "Expected a main release run or a release rehearsal push")
+    require(not publish or main, "Publication requires a main release run")
 
 
 def validate_inputs(inputs, run, publish):
     plan = read_json(inputs / "plan.json")
     require(plan["build_revision"] == run["head_sha"], "Frozen plan revision differs from the selected run")
     require(isinstance(plan["change_source"], str) and SHA.fullmatch(plan["change_source"]), "Invalid verified source")
+    require(re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", plan["version"]),
+            "Invalid frozen release version")
     intent = (inputs / "publish").read_text().strip()
     require(intent in ("true", "false"), "Invalid frozen publication intent")
     require(not publish or intent == "true", "This handoff did not authorize publication")
+    require(publish or intent == "false", "Expected a read-only release run")
     return plan
+
+
+def verify_toolchain(toolchain, env):
+    tools = toolchain / "bin"
+    for name in ("ghc", "cabal"):
+        version = execute(tools / name, "--numeric-version", env=env, capture=True)
+        require(re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", version), f"Invalid {name} version in {toolchain}")
+    hls = tools / "haskell-language-server"
+    if os.path.lexists(hls) or os.path.lexists(tools / "haskell-language-server-wrapper"):
+        execute("codesign", "--verify", "--strict", hls, env=env)
 
 
 def native_build(checkout, inputs, out, work, plan, env):
@@ -101,15 +118,16 @@ def native_build(checkout, inputs, out, work, plan, env):
         require(pair.resolve(strict=True).as_posix() == receipt["pair"], "Cached Mac package pair changed")
         shutil.copytree(cache / "binaries", out)
         for path in out.iterdir():
-            path.chmod(0o755)
+            if path.suffix != ".json":
+                path.chmod(0o755)
         print("Reusing the verified native Mac build", flush=True)
         return pair, build_env
-    execute("nix", "build", "--accept-flake-config", "--no-update-lock-file", "--out-link", pair,
-            f".#packages.{SYSTEM}.neo-pair", cwd=checkout, env=env)
+    out.mkdir()
+    execute("python3", "-B", "installer/release/reuse_outputs.py", "--system", SYSTEM,
+            "--inputs", inputs, "--pair", pair, "--receipt", out / f"reuse-{SYSTEM}.json", cwd=checkout, env=env)
     execute("rustup", "toolchain", "install", RUST, "--profile", "minimal", "--target", TARGET, env=env)
     execute("cargo", "build", "--release", "--locked", "--manifest-path", "neo/Cargo.toml", "--target", TARGET,
             "--package", "neo-lifecycle", "--bin", "neo-installer", cwd=checkout, env=build_env)
-    out.mkdir()
     installer = out / f"neo-installer-{TARGET}"
     shutil.copyfile(work / "cargo" / TARGET / "release/neo-installer", installer)
     binary = out / f"neo-{TARGET}"
@@ -128,7 +146,7 @@ def native_build(checkout, inputs, out, work, plan, env):
         require("/nix/store/" not in execute("otool", "-l", path, env=env, capture=True),
                 f"Native binary references the Nix store at {path}")
     toolchain = (pair / "share/neohaskell/toolchain").resolve(strict=True)
-    execute("codesign", "--verify", "--strict", toolchain / "bin/haskell-language-server", env=env)
+    verify_toolchain(toolchain, env)
     execute("sh", "infra/cicd/smoke-consumer.sh", binary, cwd=checkout,
             env={**build_env, "EXPECTED_TOOLCHAIN": str(toolchain)})
     with tempfile.TemporaryDirectory(prefix="native-", dir=work) as temporary:
@@ -141,13 +159,11 @@ def native_build(checkout, inputs, out, work, plan, env):
     return pair, build_env
 
 
-def verify_mac(checkout, inputs, out, pair, env, publish):
+def verify_mac(checkout, inputs, out, pair, env, openssl, publish):
     command = ["python3", "-B", "installer/release/installer_platform.py", "--target", TARGET,
                "--out", out, "--pair", pair, "--inputs", inputs]
+    command += ["--openssl" if publish else "--rehearsal-openssl", openssl]
     if publish:
-        openssl = execute("nix", "build", "--accept-flake-config", "--no-link", "--print-out-paths",
-                          f".#legacyPackages.{SYSTEM}.openssl.bin", cwd=checkout, env=env, capture=True)
-        command += ["--openssl", str(Path(openssl) / "bin/openssl")]
         env = {**env, "CACHIX_AUTH_TOKEN": os.environ["CACHIX_AUTH_TOKEN"]}
     execute(*command, cwd=checkout, env=env)
     (out / "PLATFORM-SHA256SUMS").write_text("".join(f"{value}  {name}\n" for name, value in files(out).items()
@@ -161,43 +177,179 @@ def exclusive(work):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise ValueError("Another finalizer is running for this release") from None
+            raise ValueError("Another Mac command is running for this release") from None
         yield
 
 
-def upload(plan, out, run_id):
-    tag = "neo-v" + plan["version"]
-    release = json.loads(execute("gh", "release", "view", tag, "--repo", REPOSITORY, "--json",
-                                 "databaseId,isDraft,isPrerelease,targetCommitish", env=github_environment(), capture=True))
+def release_metadata(tag):
+    return json.loads(execute("gh", "release", "view", tag, "--repo", REPOSITORY, "--json",
+                              "databaseId,isDraft,isPrerelease,targetCommitish,body",
+                              env=github_environment(), capture=True))
+
+
+def published(plan):
+    release = release_metadata("neo-v" + plan["version"])
+    require(release["targetCommitish"] == plan["build_revision"] and release["isPrerelease"] is False
+            and type(release["isDraft"]) is bool, "Release reservation differs from the frozen plan")
+    if not release["isDraft"]:
+        print(f"NeoHaskell {plan['version']} is already published at {plan['build_revision']}")
+        return True
+    return False
+
+
+def validate_staging(release, revision, artifacts):
     require(release["isDraft"] is True and release["isPrerelease"] is False
-            and release["targetCommitish"] == plan["build_revision"],
-            "The existing draft release has a different revision or publication policy")
-    execute("gh", "release", "upload", tag, *sorted(out.iterdir()), "--repo", REPOSITORY, "--clobber",
-            env=github_environment())
-    expected = files(out)
-    assets = api(f"releases/{release['databaseId']}/assets?per_page=100")
-    for name, value in expected.items():
-        matches = [row for row in assets if row["name"] == name]
-        require(len(matches) == 1 and matches[0].get("digest") == "sha256:" + value
-                and matches[0]["state"] == "uploaded", "Uploaded Mac asset differs from the verified file " + name)
+            and release["targetCommitish"] == revision,
+            "Mac staging draft differs from the frozen plan")
+    require(json.loads(release["body"]) == artifacts, "Linux artifacts differ from the frozen handoff")
+    require(type(release["databaseId"]) is int and release["databaseId"] > 0, "Invalid Mac staging draft ID")
+
+
+def mac_archive(out, archive):
+    with zipfile.ZipFile(archive, "x") as bundle:
+        for path in sorted(out.iterdir()):
+            require(path.is_file() and not path.is_symlink(), f"Expected a regular file at {path}")
+            with path.open("rb") as source, bundle.open(zipfile.ZipInfo(path.name), "w") as target:
+                shutil.copyfileobj(source, target)
+    digest = assemble_candidate.file_identity(archive)["sha256"]
+    return archive.rename(archive.with_name(f"mac-{digest}.zip")), digest
+
+
+def archive_asset(assets, digest):
+    matches = [asset for asset in assets if re.fullmatch(rf"mac-{digest}(?:-[0-9]+)?[.]zip", asset["name"])]
+    for asset in matches:
+        if asset["state"] == "uploaded":
+            require(asset.get("digest") == "sha256:" + digest, "Staged Mac archive differs from the verified archive")
+            return asset["name"], True
+    require(all(row["state"] == "starter" for row in matches), "Invalid Mac upload state")
+    suffix = "-" + str(max(int(row["id"]) for row in matches)) if matches else ""
+    return f"mac-{digest}{suffix}.zip", False
+
+
+def staged_archive(release_id, digest):
+    pages = api(f"releases/{release_id}/assets?per_page=100", paginate=True)
+    return archive_asset((asset for page in pages for asset in page), digest)
+
+
+def stage_archive(plan, run_id, out, attempt, artifacts):
+    tag = f"neo-mac-handoff-{run_id}"
+    if published(plan):
+        return None
+    archive, digest = mac_archive(out, attempt / "mac.zip")
+    try:
+        release = release_metadata(tag)
+        validate_staging(release, plan["build_revision"], artifacts)
+        name, uploaded = staged_archive(release["databaseId"], digest)
+        if not uploaded:
+            archive = archive.rename(archive.with_name(name))
+            upload_error = None
+            try:
+                execute("gh", "release", "upload", tag, archive, "--repo", REPOSITORY, env=github_environment())
+            except subprocess.CalledProcessError as error:
+                upload_error = error
+            _, uploaded = staged_archive(release["databaseId"], digest)
+            if not uploaded and upload_error is not None:
+                raise upload_error
+            require(uploaded, "Missing completed Mac upload")
+    except subprocess.CalledProcessError:
+        if published(plan):
+            return None
+        raise
+    return digest
+
+
+def request_completion(run_id, digest, hosted):
+    if hosted:
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+            print(f"mac_sha256={digest}", file=output)
+        return
     execute("gh", "workflow", "run", "release.yml", "--repo", REPOSITORY, "--ref", "main",
             "-f", f"finish_run={run_id}", "-f", "publish=true",
-            "-f", "mac_sha256=" + expected["PLATFORM-SHA256SUMS"], env=github_environment())
+            "-f", f"mac_sha256={digest}", env=github_environment())
 
 
-def finish(run_id, publish):
+def timestamp(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def handoff_job(run):
+    pages = api(f"actions/runs/{run['id']}/jobs?filter=all&per_page=100", paginate=True)
+    jobs = [job for page in pages for job in page["jobs"] if job["name"] == "Prepare the Mac command"
+            and job["run_id"] == run["id"] and job["head_sha"] == run["head_sha"]
+            and job["status"] == "completed" and job["conclusion"] == "success"]
+    require(jobs, "Missing successful Linux handoff job for the frozen revision")
+    return min(jobs, key=lambda job: timestamp(job["completed_at"]))
+
+
+def frozen_artifacts(run, now):
+    listing = api(f"actions/runs/{run['id']}/artifacts?per_page=100")
+    result = {}
+    names = ["release-inputs", *("release-platform-" + s for s in assemble_candidate.TARGETS if s != SYSTEM)]
+    for name in names:
+        matches = [artifact for artifact in listing["artifacts"] if artifact["name"] == name]
+        require(len(matches) == 1, "Missing or duplicate artifact " + name)
+        row = matches[0]
+        require(row["expired"] is False and timestamp(row["expires_at"]) > now, "Expired artifact " + name)
+        require(row["workflow_run"]["id"] == run["id"] and row["workflow_run"]["head_sha"] == run["head_sha"]
+                and type(row["id"]) is int and re.fullmatch("sha256:[0-9a-f]{64}", row["digest"] or ""),
+                "Invalid artifact identity for " + name)
+        result[name] = {"id": row["id"], "digest": row["digest"]}
+    return result
+
+
+def download_artifact(artifact, destination):
+    with tempfile.TemporaryFile() as archive:
+        subprocess.run(["gh", "api", f"repos/{REPOSITORY}/actions/artifacts/{artifact['id']}/zip"],
+                       env=github_environment(), check=True, stdout=archive)
+        archive.seek(0)
+        digest = hashlib.sha256()
+        for block in iter(lambda: archive.read(1024 * 1024), b""):
+            digest.update(block)
+        require("sha256:" + digest.hexdigest() == artifact["digest"], "Artifact digest differs for " + destination.name)
+        destination.mkdir()
+        with zipfile.ZipFile(archive) as bundle:
+            for entry in bundle.infolist():
+                require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", entry.filename), "Invalid artifact filename")
+                with bundle.open(entry) as source, (destination / entry.filename).open("xb") as target:
+                    shutil.copyfileobj(source, target)
+
+
+def finish(run_id, publish, hosted=False):
     require(platform.system() == "Darwin" and platform.machine() == "arm64", "Run this command on an Apple silicon Mac")
-    if publish:
-        require(bool(os.environ.get("CACHIX_AUTH_TOKEN")), "Set CACHIX_AUTH_TOKEN for explicit publication")
+    invoked = datetime.now(timezone.utc)
+    started = time.monotonic()
     run = api(f"actions/runs/{run_id}")
     validate_run(run, run_id, publish)
     work = CACHE / str(run_id)
     with exclusive(work), tempfile.TemporaryDirectory(prefix="attempt-", dir=work) as temporary:
         attempt = Path(temporary)
         inputs = attempt / "release-inputs"
-        execute("gh", "run", "download", str(run_id), "--repo", REPOSITORY, "--name", "release-inputs",
-                "--dir", inputs, env=github_environment())
+        artifacts = frozen_artifacts(run, invoked)
+        handoff = timestamp(handoff_job(run)["completed_at"])
+        frozen = work / ("frozen-artifacts.json" if publish else "rehearsal-inputs.json")
+        if frozen.exists():
+            require(read_json(frozen) == artifacts, "Linux artifacts changed since the first attempt")
+        download_artifact(artifacts["release-inputs"], inputs)
         plan = validate_inputs(inputs, run, publish)
+        if publish:
+            if published(plan):
+                return
+            try:
+                staging = release_metadata(f"neo-mac-handoff-{run_id}")
+            except subprocess.CalledProcessError:
+                if published(plan):
+                    return
+                raise
+            validate_staging(staging, plan["build_revision"], artifacts)
+            require(bool(os.environ.get("CACHIX_AUTH_TOKEN")), "Set CACHIX_AUTH_TOKEN for publication")
+        else:
+            platforms = attempt / "platforms"
+            platforms.mkdir()
+            for name, artifact in artifacts.items():
+                if name != "release-inputs":
+                    download_artifact(artifact, platforms / name)
+        assemble_candidate.write_metadata(attempt, frozen.name, artifacts)
+        (attempt / frozen.name).replace(frozen)
         checkout = attempt / "source"
         env = clean_environment()
         execute("git", "clone", "--no-checkout", "--", REMOTE, checkout, env=env)
@@ -212,36 +364,64 @@ def finish(run_id, publish):
                 "Verified source tree differs from build revision")
         execute("python3", "-B", "installer/release/assemble_candidate.py", "validate", "--inputs", inputs,
                 cwd=checkout, env=env)
-        if run["event"] == "push":
+        if run["head_branch"] != "main":
             execute("nix", "flake", "prefetch",
                     f"git+https://github.com/neohaskell/neohaskell.git?ref=refs/heads/{run['head_branch']}&rev={plan['build_revision']}",
                     cwd=checkout, env=env)
-        out = attempt / "macos"
+        out = attempt / "macos" if publish else platforms / ("release-platform-" + SYSTEM)
         pair, build_env = native_build(checkout, inputs, out, work, plan, env)
-        verify_mac(checkout, inputs, out, pair, build_env, publish)
+        openssl = execute("nix", "build", "--accept-flake-config", "--no-link", "--print-out-paths",
+                          f".#legacyPackages.{SYSTEM}.openssl.bin", cwd=checkout, env=env, capture=True)
+        openssl = Path(openssl) / "bin/openssl"
         destination = work / ("publish-macos" if publish else "rehearsal-macos")
+        receipt_name = destination.name + ".json"
         if destination.exists():
-            shutil.rmtree(destination)
-        shutil.copytree(out, destination)
+            expected = read_json(work / receipt_name)
+            require(files(destination) == expected and all(expected.get(k) == v for k, v in files(out).items()),
+                    "Cached Mac verification differs from the frozen build")
+            shutil.copytree(destination, out, dirs_exist_ok=True)
+        else:
+            verify_mac(checkout, inputs, out, pair, build_env, openssl, publish)
+            assemble_candidate.write_metadata(attempt, receipt_name, files(out))
+            (attempt / receipt_name).replace(work / receipt_name)
+            saved = attempt / "verified-macos"
+            shutil.copytree(out, saved)
+            saved.rename(destination)
+        if not publish:
+            verified = time.monotonic()
+            receipt = attempt / "rehearsal.json"
+            execute("python3", "-B", "installer/release/rehearsal.py", "--inputs", inputs, "--platforms", platforms,
+                    "--openssl", openssl, "--receipt", receipt, cwd=checkout, env=env)
+            assembled = time.monotonic()
+            stages = {"start_to_handoff": (handoff - timestamp(run["created_at"])).total_seconds(),
+                      "wait": (invoked - handoff).total_seconds(), "mac": verified - started,
+                      "assembly": assembled - verified}
+            result = {**read_json(receipt), "run_id": run_id, "artifacts": artifacts,
+                      "milliseconds": {k: round(v * 1000) for k, v in stages.items()}}
+            assemble_candidate.write_metadata(attempt, receipt.name, result)
+            receipt.replace(work / receipt.name)
+            print(f"Verified read-only distribution. Receipt saved to {work / receipt.name}")
         if publish:
-            upload(plan, destination, run_id)
+            digest = stage_archive(plan, run_id, out, attempt, artifacts)
+            if digest is not None:
+                request_completion(run_id, digest, hosted)
+                print(f"Staged verified Mac archive {digest}")
         print(f"Verified Mac outputs saved to {destination}")
-        if publish:
-            print("Uploaded Mac outputs and requested GitHub release completion")
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_id", type=int)
-    parser.add_argument("--publish", action="store_true", help="Upload verified Mac files and request GitHub completion")
+    parser.add_argument("--publish", action="store_true", help="Stage verified Mac files for GitHub completion")
+    parser.add_argument("--hosted", action="store_true", help="Return the archive digest to the running workflow")
     args = parser.parse_args(argv)
     require(args.run_id > 0, "Expected a positive GitHub run ID")
-    finish(args.run_id, args.publish)
+    finish(args.run_id, args.publish, args.hosted)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
+    except (ValueError, KeyError, OSError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         print(f"Mac release finalization failed: {error}", file=sys.stderr)
         raise SystemExit(1)

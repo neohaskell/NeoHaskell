@@ -6,7 +6,6 @@ module Testbed.Integrations.TypedInboundExample (
 ) where
 
 import AsyncTask qualified
-import Core
 import Integration qualified
 import Testbed.Cart.Commands.CreateTypedInboundCart (CreateTypedInboundCart (..))
 import Testbed.Cart.Core (CartEntity)

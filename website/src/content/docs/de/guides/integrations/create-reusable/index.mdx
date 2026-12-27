@@ -20,7 +20,7 @@ Das wiederverwendbare Modul ist für das Anbieterprotokoll zuständig. Die Anwen
 
 Lege allgemeinen Code in `src/Shipping/Booking.hs` außerhalb von `src/MyShop` ab. Er darf NeoHaskell-Module und Hilfsprogramme des Anbieters importieren, aber keine Entitäten, Ereignisse oder Kommandos des Ladens. Sonst müsste die nächste Anwendung vom Tassenladen abhängen, um eine Sendung zu buchen.
 
-Verwende als Ausgangspunkt das [vollständige Modul Shipping.Booking](/examples/shipping-booking.hs) und importiere es in der Anwendung als `Shipping.Booking qualified as Shipping`. Seine HTTP-Konfiguration verwendet keine Authentifizierung, damit sie mit einem kontrollierten lokalen Anbieter ausgeführt werden kann. Richte die Authentifizierung ein, die dein bereitgestellter Anbieter verlangt.
+Verwende als Ausgangspunkt das [vollständige Modul Shipping.Booking](/examples/shipping-booking.hs) und importiere es in der Anwendung als `Shipping.Booking qualified as Booking`. Seine HTTP-Konfiguration verwendet keine Authentifizierung, damit sie mit einem kontrollierten lokalen Anbieter ausgeführt werden kann. Richte die Authentifizierung ein, die dein bereitgestellter Anbieter verlangt.
 
 Die folgenden Ausschnitte beschreiben einen kleinen Wrapper um die mitgelieferte `Integration.Http`-Integration. Sie zeigen die Verträge und Zuordnungspunkte, keine vollständige Anwendung. `Request` und `Booking` sind Typen, die wir in `Shipping.Booking` definieren:
 
@@ -71,10 +71,10 @@ onError = Just (\_ ->
 
 ## Die Zuordnungen bleiben in MyShop
 
-Der Ereignishandler des Ladens erstellt aus der angenommenen Bestellung `Shipping.Request` und gibt die Ergebniszuordnung mit. Im angepassten Ausschnitt ist `event` der Inhalt der neuen Bestellung, `request` die Anbietereingabe und der Callback übernimmt die von der Anwendung gewählte Identität der Sendung:
+Der Ereignishandler des Ladens erstellt aus der angenommenen Bestellung `Booking.Request` und gibt die Ergebniszuordnung mit. Im angepassten Ausschnitt ist `event` der Inhalt der neuen Bestellung, `request` die Anbietereingabe und der Callback übernimmt die von der Anwendung gewählte Identität der Sendung:
 
 ```haskell
-Shipping.request providerUrl request \result ->
+Booking.request providerUrl request \result ->
   case result of
     Ok booking -> RecordShipmentBooking {
       entityId = event.shipmentId,

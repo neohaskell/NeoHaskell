@@ -13,6 +13,8 @@ INPUTS = [
     Path(".hlint/cabal_extensions.py"),
     Path(".hlint/source_rules.py"),
     Path("core/nhcore.cabal"),
+    Path("packages/nh-foundations/nh-foundations.cabal"),
+    Path("packages/nh-launcher/nh-launcher.cabal"),
     Path("integrations/nhintegrations.cabal"),
     Path("testbed/nhtestbed.cabal"),
     Path("neoctl/neoctl.cabal"),
@@ -84,7 +86,7 @@ class DialectContract(unittest.TestCase):
 
     def test_text_conversion_allowance_requires_the_owning_file(self):
         body = TEXT_IMPORTS + "fromLinkedList :: LinkedList Char -> Text\n"
-        self.check(body, module="Text", file="core/core/Text.hs")
+        self.check(body, module="Text", file="packages/nh-foundations/src/Text.hs")
         self.check(body, "NeoHaskell: use Text parameters", module="Text")
 
     def test_fmt_conversion_requires_the_core_quasiquote(self):
@@ -96,6 +98,36 @@ class DialectContract(unittest.TestCase):
         body = "import Control.Exception qualified as Raw\nprotect action = Raw.mask_ action\n"
         self.check(body + SUPPRESSED, "Avoid restricted module")
         self.check(body, module="Task")
+
+    def test_lambda_case_is_rejected_even_when_the_edition_enables_it(self):
+        cabal = self.root / "core/nhcore.cabal"
+        original = cabal.read_text(encoding="utf-8")
+        self.addCleanup(cabal.write_text, original, encoding="utf-8")
+        cabal.write_text(original.replace("GHC2021", "GHC2024"), encoding="utf-8")
+        for expression in [
+            r"\case { Just value -> value; Nothing -> 0 }",
+            r"\cases { Just value _ -> value; Nothing fallback -> fallback }",
+            "\\ {- explain -}\n  case { Just value -> value; Nothing -> 0 }",
+        ]:
+            with self.subTest(expression=expression):
+                self.check("choose = " + expression + "\n" + SUPPRESSED, "NeoHaskell: name lambda arguments")
+        self.check("choose = \\input -> case input of { Just n -> n; Nothing -> 0 }\n")
+
+    def test_lambda_case_enablement_cannot_be_waived(self):
+        for prefix in ["{-# LANGUAGE LambdaCase #-}\n", "{-# LANGUAGE Strict,\n  LambdaCase #-}\n"]:
+            with self.subTest(prefix=prefix):
+                self.check("value = 1\n" + SUPPRESSED, "NeoHaskell: remove LambdaCase", prefix=prefix)
+        self.check("value = 1\n", "Source OPTIONS_GHC language flags",
+                   prefix="{-# OPTIONS_GHC -XLambdaCase #-}\n", status=2)
+
+    def test_lambda_case_ignores_literals_comments_and_longer_identifiers(self):
+        self.check(r"""-- \case
+{- nested {- \cases -} and {-# LANGUAGE LambdaCase #-} -}
+text = "\\case and \\cases"
+quote = [fmt|\case|]
+choose = \caseName -> caseName + 1
+select = \cases' -> cases' + 1
+""")
 
     def test_strict_pragmas_follow_source_order_and_ignore_comments(self):
         self.check(DEFER, prefix="{-# LANGUAGE NoStrict, Strict #-}\n")
@@ -119,16 +151,20 @@ class DialectContract(unittest.TestCase):
 
     def test_profiles_follow_maintained_cabal_and_starter_sources(self):
         self.check(DEFER)
-        self.check(DEFER, LAZY_PATTERN, file="core/launcher/Example.hs")
+        self.check(DEFER, file="packages/nh-launcher/src/Example.hs")
         self.check(DEFER, file="neo/starter/src/Example.hs")
         self.check(DEFER, file="website/public/examples/Example.hs")
 
-        cabal = self.root / "core/nhcore.cabal"
+        cabal = self.root / "packages/nh-launcher/nh-launcher.cabal"
         original = cabal.read_text(encoding="utf-8")
         self.addCleanup(cabal.write_text, original, encoding="utf-8")
-        relocated = original.replace("hs-source-dirs: launcher", "hs-source-dirs: launcher_next")
+        lazy = original.replace("    Strict\n", "    NoStrict\n")
+        cabal.write_text(lazy, encoding="utf-8")
+        self.check(DEFER, LAZY_PATTERN, file="packages/nh-launcher/src/Example.hs")
+
+        relocated = lazy.replace("hs-source-dirs: src", "hs-source-dirs: src_next")
         cabal.write_text(relocated, encoding="utf-8")
-        self.check(DEFER, LAZY_PATTERN, file="core/launcher_next/Example.hs")
+        self.check(DEFER, LAZY_PATTERN, file="packages/nh-launcher/src_next/Example.hs")
 
     def test_cabal_common_stanzas_and_compiler_flag_precedence(self):
         cabal = self.root / "core/nhcore.cabal"

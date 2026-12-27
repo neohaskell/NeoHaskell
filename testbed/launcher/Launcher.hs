@@ -1,11 +1,10 @@
 module Main where
 
-import Core
+import Application.Launcher qualified as Launcher
 import Environment qualified
-import Service.EventModel.Launcher qualified as EventModel
 import Task qualified
 import Testbed.Config (readHost, readPort)
-import Testbed.EventModel (appEventModel, s3AppEventModel)
+import Testbed.Application qualified as TestbedApplication
 import Text qualified
 
 
@@ -19,10 +18,10 @@ run = do
   httpHost <- readHost "TESTBED_HTTP_HOST" "127.0.0.1"
   httpPort <- readPort "TESTBED_HTTP_PORT" 8080
   s3Endpoint <- Environment.getVariable "S3_ENDPOINT" |> Task.asResult
-  let model = case s3Endpoint of
+  let application = case s3Endpoint of
         Ok endpoint ->
           if Text.isEmpty endpoint
-            then appEventModel httpHost httpPort
-            else s3AppEventModel httpHost httpPort
-        Err _ -> appEventModel httpHost httpPort
-  EventModel.run model
+            then TestbedApplication.application httpHost httpPort
+            else TestbedApplication.s3Application httpHost httpPort
+        Err _ -> TestbedApplication.application httpHost httpPort
+  Launcher.run application

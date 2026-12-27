@@ -1,0 +1,28 @@
+{
+  aeson,
+  base,
+  data-default,
+  hashable,
+  nh-contracts,
+  nh-foundations,
+  nh-schema,
+  opt-env-conf,
+  template-haskell,
+  text,
+  th-abstraction,
+}:
+{
+  libraryHaskellDepends = [
+    aeson
+    base
+    data-default
+    hashable
+    nh-contracts
+    nh-foundations
+    nh-schema
+    opt-env-conf
+    template-haskell
+    text
+    th-abstraction
+  ];
+}

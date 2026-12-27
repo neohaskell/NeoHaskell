@@ -1,12 +1,21 @@
-use crate::project_environment::ProjectEnvironment;
+use crate::commands::watch_common;
 use crate::output::OutputMode;
 use crate::prereqs;
+use crate::project_environment::ProjectEnvironment;
 use crate::subprocess::nix;
-use crate::commands::watch_common;
-use miette::IntoDiagnostic;
+use std::io::{self, IsTerminal};
 
-pub async fn run(watch: bool, skip_lock_check: bool, output_mode: &mut OutputMode) -> miette::Result<()> {
-    prereqs::require_nix().await?;
+pub async fn run(
+    watch: bool,
+    skip_lock_check: bool,
+    output_mode: &mut OutputMode,
+) -> miette::Result<()> {
+    let mut plain_output = OutputMode::Ci;
+    let output_mode = if !watch && !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
+        &mut plain_output
+    } else {
+        output_mode
+    };
     prereqs::warn_direnv(output_mode).await;
 
     if !skip_lock_check {
@@ -17,7 +26,7 @@ pub async fn run(watch: bool, skip_lock_check: bool, output_mode: &mut OutputMod
         println!("[info] Reconciling project artifacts...");
     }
     let environment = ProjectEnvironment::prepare(output_mode).await?;
-    
+
     if watch {
         watch_common::run_watch("build", &environment, output_mode).await?;
     } else {
@@ -26,20 +35,9 @@ pub async fn run(watch: bool, skip_lock_check: bool, output_mode: &mut OutputMod
             println!("[info] Running build...");
         }
         nix::build(&environment, output_mode).await?;
-        let duration = start.elapsed();
-        
-        if output_mode.is_ci() {
-            println!("[ok] Build successful in {:.1}s", duration.as_secs_f64());
-        } else {
-            let theme = crate::theme::Theme::neo();
-            let mut terminal = ratatui::Terminal::with_options(
-                ratatui::backend::CrosstermBackend::new(std::io::stdout()),
-                ratatui::TerminalOptions { viewport: ratatui::Viewport::Inline(13) }
-            ).into_diagnostic()?;
-            let msg = format!("Build successful in {:.1}s", duration.as_secs_f64());
-            crate::tui::success::SuccessDisplay::show_one_shot(&theme, &msg, &mut terminal).await?;
-        }
+        let status = if output_mode.is_ci() { "[ok]" } else { "✓" };
+        println!("{status} Build successful in {:.1}s", start.elapsed().as_secs_f64());
     }
-    
+
     Ok(())
 }

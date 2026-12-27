@@ -1,23 +1,9 @@
-# Dependabot triage — auto-merge patch/minor updates; label majors for human review.
-#
-# Policy (ADR-0074):
-#   patch / minor  → enable GitHub's native auto-merge (squash). GitHub then
-#                    holds the PR until EVERY required status check on `main` is
-#                    green; a single failure leaves it sitting there forever.
-#                    This workflow never decides "CI passed" itself — branch
-#                    protection is the only judge, so the guarantee cannot rot
-#                    when a new gate is added.
-#   major          → never auto-merged. Labelled `dependency-major`;
-#                    maintainers review breaking changes and migration steps manually.
-#
-# This pull_request workflow uses only GITHUB_TOKEN with per-job permissions.
-name: Dependabot auto-merge
+name: Dependabot triage
 
-on: pull_request
+on:
+  pull_request:
+    branches: [main]
 
-# Nothing by default: write scopes are declared on the one job that needs them,
-# so a job added later starts from zero instead of inheriting the ability to
-# merge. (zizmor: excessive-permissions.)
 permissions: {}
 
 concurrency:
@@ -26,38 +12,38 @@ concurrency:
 
 jobs:
   triage:
+    name: Maintainer queue required
     if: >-
       github.actor == 'dependabot[bot]' &&
       github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       github.repository == 'neohaskell/NeoHaskell'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write # `gh pr merge --auto` writes the auto-merge intent
-      pull-requests: write # enable auto-merge, label
+      contents: read
+      pull-requests: write
     steps:
       - name: Dependabot metadata
         id: meta
-        # SHA-pinned: this action's output is what decides whether a PR merges
-        # without a human, so a moving tag is not good enough here.
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # For a GROUPED update, `update-type` is the HIGHEST bump in the group —
-      # so a group containing one major is treated as major and never
-      # auto-merges. That is deliberate: the npm_and_yarn group bump that had to
-      # be reverted (8c5ab0b) is exactly this shape.
-      - name: Enable auto-merge (patch + minor only)
+      - name: Hand patch and minor updates to a maintainer
         if: >-
           steps.meta.outputs.update-type == 'version-update:semver-patch' ||
           steps.meta.outputs.update-type == 'version-update:semver-minor'
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        # --squash: the `Main` ruleset allows squash and nothing else, so any
-        # other method is rejected at merge time.
-        run: gh pr merge --auto --squash "$PR_URL"
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          echo "::notice::A maintainer must queue this update. No auto-merge was requested."
+          {
+            echo "Review [$HEAD_SHA]($PR_URL/files) and wait for the required CI gate."
+            echo "If the head still matches and the update is approved, add it to the merge queue from the PR."
+            echo "Check that CI starts for the merge group."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Label major updates for a human
         if: steps.meta.outputs.update-type == 'version-update:semver-major'

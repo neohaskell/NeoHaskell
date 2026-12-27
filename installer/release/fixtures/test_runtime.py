@@ -21,33 +21,21 @@ def apply_case(directory, case):
         raw = path.read_bytes()
         if operation == "starter-number":
             raw = b'{"unused_signed_zero":' + edit["text"].encode() + b',' + raw[1:]
-            path.write_bytes(raw)
-            core_path = directory / "candidate.json"
-            core = json.loads(core_path.read_bytes())
-            identity = hashlib.sha256(raw).hexdigest()
-            core["build_inputs"]["starter"]["lock_sha256"] = identity
-            core["auxiliary_assets"][path.name].update(sha256=identity, size=len(raw))
-            receipts_path = directory / "build-receipts.json"
-            receipts = json.loads(receipts_path.read_bytes())
-            expected = candidate._expected_output_receipts(core)
-            for row in receipts["receipts"]:
-                row["build_inputs_sha256"] = candidate._canonical_digest(core["build_inputs"])
-                expected[row["role"], row["platform"]][0]["build_receipt_sha256"] = candidate._canonical_digest(row)
-            receipts_path.write_bytes(candidate.canonical_json(receipts))
-            core_path.write_bytes(candidate.canonical_json(core))
-            changed_tables.add("build-receipts.json")
+        elif operation == "replace-text":
+            raw = edit["text"].encode()
         elif operation == "byteflip":
             body = bytearray(raw)
             body[edit["offset"]] = edit["byte"]
-            path.write_bytes(body)
+            raw = bytes(body)
         elif operation == "symlink":
             outside = directory.parent / ("outside-" + path.name)
             outside.write_bytes(raw)
             path.unlink()
             path.symlink_to(outside)
+            continue
         elif operation in {"suffix", "replace-prefix"}:
             encoded = edit["text"].encode()
-            path.write_bytes(raw + encoded if operation == "suffix" else encoded + raw[1:])
+            raw = raw + encoded if operation == "suffix" else encoded + raw[1:]
         else:
             value = json.loads(raw)
             parts = edit["pointer"].split("/")[1:]
@@ -66,9 +54,26 @@ def apply_case(directory, case):
                 del target[last]
             else:
                 target[last] = copy.deepcopy(edit["value"])
-            path.write_bytes(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode())
+            raw = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
             if edit["file"] in {"closures.json", "build-receipts.json"}:
                 changed_tables.add(edit["file"])
+        path.write_bytes(raw)
+        if "starter_identity" in edit:
+            core_path = directory / "candidate.json"
+            core = json.loads(core_path.read_bytes())
+            identity = hashlib.sha256(raw).hexdigest()
+            core["build_inputs"]["starter"][edit["starter_identity"]] = identity
+            core["auxiliary_assets"][path.name].update(sha256=identity, size=len(raw))
+            receipts_path = directory / "build-receipts.json"
+            receipts = json.loads(receipts_path.read_bytes())
+            expected = candidate._expected_output_receipts(core)
+            inputs_hash = candidate._canonical_digest(core["build_inputs"])
+            for row in receipts["receipts"]:
+                row["build_inputs_sha256"] = inputs_hash
+                expected[row["role"], row["platform"]][0]["build_receipt_sha256"] = candidate._canonical_digest(row)
+            receipts_path.write_bytes(candidate.canonical_json(receipts))
+            core_path.write_bytes(candidate.canonical_json(core))
+            changed_tables.add("build-receipts.json")
     if changed_tables:
         core_path = directory / "candidate.json"
         core = json.loads(core_path.read_bytes())
@@ -143,7 +148,7 @@ class RuntimeContract(unittest.TestCase):
                 CandidateFixtureCorpus(selected, root / "corpus")
             self.assertFalse((root / "escaped.cabal").exists())
 
-    def test_release_version_and_starter_seed_update_the_only_parse_fixture(self):
+    def test_fixture_versions_update_and_keep_their_own_starter_pins(self):
         with temporary_corpus_directory() as temporary:
             root = Path(temporary)
             selected = root / "next-release"
@@ -160,7 +165,8 @@ class RuntimeContract(unittest.TestCase):
                 manifest = selected / relative
                 manifest.write_text(manifest.read_text().replace(engineering_pin, release_pin))
             after = CandidateFixtureCorpus(selected, root / "corpus")
-            self.assertEqual({path.name for path in after.root.iterdir()}, {"current", "fixture-set.json", "runtime_cases.json", "source"})
+            self.assertEqual({path.name for path in after.root.iterdir()},
+                             {"current", "release", "fixture-set.json", "runtime_cases.json", "source"})
             directory = after.root / "current"
             parsed = candidate.parse_candidate((directory / "candidate.json").read_bytes(), directory)
             index = json.loads((after.root / "fixture-set.json").read_bytes())
@@ -169,6 +175,10 @@ class RuntimeContract(unittest.TestCase):
             self.assertIn(release_pin, (selected / registry["build"]["starter"]["flake"]).read_text())
             self.assertEqual(index["version"], updated_version)
             self.assertEqual(index["candidate_ids"], {"current": parsed.candidate_id})
+            directory = after.root / "release"
+            verified = candidate.parse_candidate((directory / "candidate.json").read_bytes(), directory)
+            self.assertEqual(verified.version, updated_version)
+            self.assertEqual(verified.core["build_inputs"]["starter"]["framework_revision"], index["source_revision"])
 
     def test_runtime_registry_matches_release_contract(self):
         registry_path = candidate.release.ROOT / "neo/lifecycle/contract/registry.json"
@@ -204,7 +214,7 @@ class RuntimeContract(unittest.TestCase):
                     accepted = False
                 self.assertEqual(accepted, vector["valid"])
 
-    def test_shared_negative_cases(self):
+    def test_shared_metadata_cases(self):
         for case in CASES["cases"]:
             with self.subTest(name=case["name"]), temporary_corpus_directory() as temporary:
                 directory = Path(temporary) / "candidate"

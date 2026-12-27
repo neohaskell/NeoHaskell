@@ -7,6 +7,7 @@ NeoHaskell application modules use Haskell with the generated package's language
 The data shape here is an `Int` input and a `Bool` check. This module has no application wiring or external effects.
 
 ```haskell
+-- Use the numeric types and operators from Core in this standalone module.
 {-# LANGUAGE NoImplicitPrelude #-}
 module AgentGuidance.Syntax where
 

@@ -6,12 +6,11 @@ module Testbed.Erasable.Owned.Outbound (
 ) where
 
 import AsyncTask qualified
-import Core
 import Environment qualified
 import Erasable (Erasable)
 import File qualified
 import Integration qualified
-import Integration.Erasable qualified as Erasure
+import Integration.Erasable qualified as Erasable
 import Path qualified
 import Service.Event.EntityName (EntityName (..))
 import Service.OutboundIntegration.TH (outboundIntegration)
@@ -63,7 +62,7 @@ requestAction entityId reference rejectResult simulateUnknownReference staleFirs
               else
                 if pause
                   then Integration.runAction context (pauseAfterCommittedErase target reference onResult onFailure)
-                  else Integration.runAction context (Integration.outbound Erasure.Erase {target, onResult, onFailure})
+                  else Integration.runAction context (Integration.outbound Erasable.Erase {target, onResult, onFailure})
 
 
 shouldPause :: Text -> Uuid -> Task Integration.IntegrationError Bool
@@ -80,20 +79,20 @@ shouldPause selectorVariable entityId = do
           Ok selectedId -> Task.yield (selectedId == Uuid.toText entityId)
 
 
-erasureTarget :: Uuid -> Text -> Bool -> Erasure.ErasureTarget
+erasureTarget :: Uuid -> Text -> Bool -> Erasable.ErasureTarget
 erasureTarget entityId reference simulateUnknownReference =
-  Erasure.ErasureTarget
-    { Erasure.reference = if simulateUnknownReference then [fmt|unknown-#{reference}|] else reference,
-      Erasure.entityName = EntityName "OwnedProtectedEntity",
-      Erasure.streamId = toStreamId entityId
+  Erasable.ErasureTarget
+    { Erasable.reference = if simulateUnknownReference then [fmt|unknown-#{reference}|] else reference,
+      Erasable.entityName = EntityName "OwnedProtectedEntity",
+      Erasable.streamId = toStreamId entityId
     }
 
 
-resultCommand :: Uuid -> Text -> Bool -> Bool -> Erasable SecretPayload -> Erasure.ErasureResult -> RecordErasureResult
+resultCommand :: Uuid -> Text -> Bool -> Bool -> Erasable SecretPayload -> Erasable.ErasureResult -> RecordErasureResult
 resultCommand entityId reference rejectResult throwResult staleFirst result = case result of
-  Erasure.ErasedNow -> RecordErasureSuccess {caseId = entityId, reference, wasAlreadyErased = False, rejectResult, throwResult, staleFirst}
-  Erasure.AlreadyErased -> RecordErasureSuccess {caseId = entityId, reference, wasAlreadyErased = True, rejectResult, throwResult, staleFirst}
-  Erasure.UnknownReference -> RecordErasureFailure {caseId = entityId, reference, reason = "unknown reference"}
+  Erasable.ErasedNow -> RecordErasureSuccess {caseId = entityId, reference, wasAlreadyErased = False, rejectResult, throwResult, staleFirst}
+  Erasable.AlreadyErased -> RecordErasureSuccess {caseId = entityId, reference, wasAlreadyErased = True, rejectResult, throwResult, staleFirst}
+  Erasable.UnknownReference -> RecordErasureFailure {caseId = entityId, reference, reason = "unknown reference"}
 
 
 failureCommand :: Uuid -> Text -> Integration.IntegrationError -> RecordErasureResult
@@ -101,7 +100,7 @@ failureCommand entityId reference _ =
   RecordErasureFailure {caseId = entityId, reference, reason = "operation failed"}
 
 
-omitResultCallback :: Erasure.ErasureTarget -> Integration.Action
+omitResultCallback :: Erasable.ErasureTarget -> Integration.Action
 omitResultCallback target =
   Integration.action \context -> case context.eraseErasableKey of
     Nothing -> Task.throw (Integration.UnexpectedError "Erasable key store unavailable")
@@ -122,9 +121,9 @@ pauseBeforeErase reference =
 
 
 pauseAfterCommittedErase ::
-  Erasure.ErasureTarget ->
+  Erasable.ErasureTarget ->
   Text ->
-  (Erasure.ErasureResult -> RecordErasureResult) ->
+  (Erasable.ErasureResult -> RecordErasureResult) ->
   (Integration.IntegrationError -> RecordErasureResult) ->
   Integration.Action
 pauseAfterCommittedErase target reference onResult onFailure =
@@ -134,7 +133,7 @@ pauseAfterCommittedErase target reference onResult onFailure =
       outcome <- erase target |> Task.asResult
       case outcome of
         Err failure -> Integration.emitCommand (onFailure failure)
-        Ok Erasure.ErasedNow -> do
+        Ok Erasable.ErasedNow -> do
           marker <- Environment.getVariable "CRYPTOERASURE_COMMIT_MARKER" |> Task.mapError Integration.UnexpectedError
           path <- case Path.fromText marker of
             Nothing -> Task.throw (Integration.UnexpectedError "Invalid erasure marker path")

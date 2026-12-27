@@ -24,4 +24,4 @@ testbed migrations in the same PR under that skill's verification contract.
 
 ## Cut a release
 
-Use the [release workflow](../../../.github/workflows/release.yml) and [CI/CD commands](../../../infra/cicd/README.md). Run `sh infra/cicd/release-notes.sh render` to preview the version and release notes. The workflow binds the main tree to its verified merge group before packaging. Rehearse before publishing. Retiring existing Cachix pins requires operator approval.
+Use the [release workflow](../../../.github/workflows/release.yml) and [CI/CD commands](../../../infra/cicd/README.md). Run `sh infra/cicd/release-notes.sh render` to preview the version and release notes. The workflow binds the main tree to its verified merge group before packaging. Rehearse install, update, and rollback with the candidate artifacts and isolated fixtures from current source. Retiring existing Cachix pins requires operator approval.

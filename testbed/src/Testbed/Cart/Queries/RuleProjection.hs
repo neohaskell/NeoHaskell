@@ -3,7 +3,6 @@
 module Testbed.Cart.Queries.RuleProjection (RuleProjection (..), projectionId, canAccess, canView) where
 
 import Array qualified
-import Core
 import Maybe qualified
 import Service.AccessControl (AccessError, UserClaims)
 import Service.AccessControl qualified as AccessControl

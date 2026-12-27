@@ -41,15 +41,12 @@ module Testbed.Examples.OpenRouterIntegration
   ) where
 
 import Array qualified
-import Basics
 import Integration.Http qualified as Http
 import Integration.OpenRouter qualified as OpenRouter
 import Integration.OpenRouter.Message (Content (..), ContentPart (..))
 import Integration.OpenRouter.Message qualified as Message
 import Json qualified
-import Maybe (Maybe (..))
 import Text qualified
-import Text (Text)
 
 
 -- | Events that can be emitted by AI interactions.

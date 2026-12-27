@@ -1,5 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
-
 module Testbed.Cart.Queries.CartSummary (
   CartSummary (..),
   canAccess,
@@ -7,7 +5,6 @@ module Testbed.Cart.Queries.CartSummary (
 ) where
 
 import Array qualified
-import Core
 import Service.AccessControl (AccessError, UserClaims)
 import Service.AccessControl qualified as AccessControl
 import Testbed.Cart.Core (CartEntity (..))

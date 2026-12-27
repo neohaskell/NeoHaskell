@@ -2,12 +2,15 @@
 set -eu
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 stable_pattern='^neo-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-mode=${1-}; tags=$(git tag --merged HEAD --sort=-version:refname --list 'neo-v*')
+mode=${1-}
+tag_head=HEAD
+if [ "$mode:$#" = eligible:2 ]; then tag_head=$2; fi
+tags=$(git tag --merged="$tag_head" --sort=-version:refname --list 'neo-v*')
 published=$(printf '%s\n' "$tags" | awk -v pattern="$stable_pattern" '$0 ~ pattern {print; exit}')
 case "$mode:$#" in
-  check:2) base=$2 ;;
+  check:2|eligible:2) base=$2 ;;
   render:1|render:2) base=${2:-$published}; published=$base; printf '%s\n' "$base" | grep -Eq "$stable_pattern" || fail "A stable release base tag is required" ;;
-  *) fail "Usage: $0 check BASE | render [neo-vVERSION]" ;;
+  *) fail "Usage: $0 (check | eligible) BASE | render [neo-vVERSION]" ;;
 esac
 base_commit=$(git merge-base "$(git rev-parse --verify --end-of-options "$base^{commit}")" HEAD)
 changes=$(git diff --name-status --no-renames "$base_commit" HEAD -- .changes/)
@@ -69,6 +72,7 @@ section=="Agent prompt" {prompt=prompt $0 "\n"; if(fence==tick && substr($0,1,3)
 END { if(bad) exit 1; collect()
   if(needs=="breaking" && !migrations) invalid("Breaking changes require a breaking fragment with migration instructions")
   if((needs=="compatible" || needs=="deps") && !has_notes) invalid("Feature, fix, or performance changes require a compatible or breaking fragment")
+  if(mode=="eligible" && has_notes) print "true"
   if(mode!="render" || !has_notes) exit
   split(base,v,"."); major=v[1]; minor=v[2]; patch=v[3]
   version=!migrations ? major "." minor "." (patch+1) : major==0 ? "0." (minor+1) ".0" : (major+1) ".0.0"; print "## " version

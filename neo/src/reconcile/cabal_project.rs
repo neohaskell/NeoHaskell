@@ -27,19 +27,16 @@ pub fn generate<P: AsRef<Path>>(
         }
     }
 
+    let project_dir = project_dir.as_ref();
     let rendered = template.render(context! {
         git_dependencies => git_dependencies,
         file_dependencies => file_dependencies,
-        neo_sha => config.framework_source.pin(),
-        neohaskell_git_url => config.framework_source.git_url(),
-        neohaskell_commit => config.framework_source.pin(),
         name => config.name,
     }).map_err(|e| NeoError::TemplateError { template: "cabal.project".to_string(), reason: e.to_string() })?;
 
-    let out_path = project_dir.as_ref().join("cabal.project");
+    let out_path = project_dir.join("cabal.project");
     super::write_generated_manifest(&out_path, rendered.as_bytes())
-        .map_err(|e| NeoError::io_at("writing generated `cabal.project` at", &out_path, e))?;
-
+        .map_err(|e| NeoError::io_at("writing generated Cabal project at", &out_path, e))?;
     Ok(())
 }
 
@@ -68,7 +65,7 @@ mod tests {
         let mut env = Environment::new();
         env.add_template(
             "cabal.project",
-            "packages:\n  *.cabal\nsha: {{ neo_sha }}\n{% for dep in git_dependencies %}source-repository-package\n    type: git\n    location: {{ dep.url }}\n    tag: {{ dep.rev }}\n{% endfor %}{% for dep in file_dependencies %}packages: {{ dep.path }}\n{% endfor %}package {{ name }}\n  tests: True\n",
+            "packages:\n  *.cabal\n{% for dep in git_dependencies %}source-repository-package\n    type: git\n    location: {{ dep.url }}\n    tag: {{ dep.rev }}\n{% endfor %}{% for dep in file_dependencies %}packages: {{ dep.path }}\n{% endfor %}package {{ name }}\n  tests: True\n",
         )
         .unwrap();
         env
@@ -171,48 +168,39 @@ mod tests {
     }
 
     #[test]
-    fn cabal_project_only_neo_pinned_when_no_deps() {
+    fn cabal_project_has_no_framework_source_stanzas() {
         let dir = tempdir().unwrap();
         let env = stanza_env();
         let config = rc(vec![]);
         generate(dir.path(), &env, &config).unwrap();
         let content = fs::read_to_string(dir.path().join("cabal.project")).unwrap();
-        assert!(content.contains("sha: deadbeef"));
         assert!(!content.contains("source-repository-package"));
         // Testing is built in by default → the per-package tests stanza is always present.
         assert!(content.contains("tests: True"), "missing tests stanza:\n{}", content);
     }
 
     #[test]
-    fn cabal_project_uses_the_typed_local_framework_source() {
+    fn cabal_project_omits_framework_packages_from_real_template() {
         let dir = tempdir().unwrap();
         let mut env = Environment::new();
         env.add_template(
             "cabal.project",
-            "sha: {{ neo_sha }}\nframework-location: {{ neohaskell_git_url }}\nframework-tag: {{ neohaskell_commit }}\n",
-        )
-        .unwrap();
-        let mut config = rc(vec![]);
-        let sha = "0123456789012345678901234567890123456789";
-        config.framework_source = crate::reconcile::source::FrameworkSource::Commit {
-            sha: crate::reconcile::source::FullSha::parse(sha).unwrap(),
-            origin: crate::reconcile::source::FrameworkOrigin::LocalGit {
-                root: std::path::PathBuf::from("/work/Neo Haskell"),
-            },
-        };
+            include_str!("../../assets/templates/cabal.project.j2"),
+        ).unwrap();
+        let config = rc(vec![ResolvedDependency {
+            name: "nh-integration-brevo".to_string(),
+            source: DependencySource::Framework(String::new()),
+        }]);
 
         generate(dir.path(), &env, &config).unwrap();
 
         let content = fs::read_to_string(dir.path().join("cabal.project")).unwrap();
-        assert!(content.contains(&format!("sha: {sha}")));
-        assert!(content.contains("location: file:///work/Neo%20Haskell"));
-        assert!(content.contains(&format!("tag: {sha}")));
+        assert!(!content.contains("source-repository-package"));
+        assert!(!content.contains("nh-integration-brevo"));
     }
 
     #[test]
     fn cabal_project_always_enables_tests_for_app_package() {
-        // `package <name>\n tests: True` makes the (haskell.nix) plan include the
-        // app's test-suite; scoped to the app, not the source-repo-package deps.
         let dir = tempdir().unwrap();
         let env = stanza_env();
         let mut config = rc(vec![]);

@@ -18,12 +18,13 @@ import weakref
 import product as release
 
 
+REHEARSAL_CACHE = "https://rehearsal.invalid"
 CONFIG_RELATIVE_PATH = "installer/release/config.json"
 CONTRACT_RELATIVE_PATH = "neo/lifecycle/contract/registry.json"
 PRODUCER_RECIPE = (
     "installer/release/product.py", CONFIG_RELATIVE_PATH, CONTRACT_RELATIVE_PATH,
     "installer/release/assemble_candidate.py", "installer/release/candidate.py",
-    "installer/release/installer_platform.py", ".github/workflows/release.yml",
+    "installer/release/installer_platform.py", "installer/release/reuse_outputs.py", ".github/workflows/release.yml",
     "infra/cicd/release-notes.sh", "infra/cicd/smoke-consumer.sh",
     "flake.nix", "nix/neo-package.nix", "neo/lifecycle/scripts/generate_bootstraps.py",
     "neo/lifecycle/src/english.json",
@@ -595,9 +596,7 @@ def _validate_context(core: Dict[str, Any], registry: Dict[str, Any], wire: Dict
     if kind == "release":
         _exact_keys(context, wire, "release_context")
         _commit(context["change_source"], "Release change source")
-        _commit(context["build_revision"], "Generated release build revision")
-        if context["build_revision"] == context["change_source"]:
-            raise ValueError("Release build revision must be the generated preparation")
+        _commit(context["build_revision"], "Release build revision")
         _sha(context["source_tree_sha256"], "Release source tree identity")
         _sha(context["build_tree_sha256"], "Release build tree identity")
         _sha(context["plan_id"], "Release plan identity")
@@ -861,7 +860,7 @@ def _closure_digest(paths: List[str], path_map: Dict[str, Dict[str, Any]]) -> st
 
 
 def _validate_closure_table(value: Any, core: Dict[str, Any], registry: Dict[str, Any],
-                            expected_roots: Dict[str, Dict[str, str]]) -> None:
+                            expected_roots: Dict[str, Dict[str, str]], *, rehearsal=False) -> None:
     wire = registry["wire_fields"]
     limits = registry["limits"]
     table = _exact_keys(value, wire, "closure_table")
@@ -874,6 +873,10 @@ def _validate_closure_table(value: Any, core: Dict[str, Any], registry: Dict[str
         raise ValueError("Closure path count exceeds its bound")
     path_map: Dict[str, Dict[str, Any]] = {}
     trusted_keys = {item["cache"]: item["key"] for item in registry["trusted_cache_keys"]}
+    primary = "https://neohaskell.cachix.org"
+    if rehearsal:
+        primary = REHEARSAL_CACHE
+        trusted_keys = {primary: "rehearsal-1"}
     total_edges = 0
     previous_path = None
     for value in paths:
@@ -941,7 +944,7 @@ def _validate_closure_table(value: Any, core: Dict[str, Any], registry: Dict[str
             reachable_union.update(reachable)
             if _closure_digest(sorted(reachable), path_map) != core["packages"][system][role]["closure_id"]:
                 raise ValueError("Declared closure identity differs from reachable NAR metadata")
-            if not any(location["cache"] == "https://neohaskell.cachix.org"
+            if not any(location["cache"] == primary
                        for location in path_map[root]["locations"]):
                 raise ValueError("Every package root must be listed in the NeoHaskell cache")
             output = core["packages"][system][role]
@@ -1063,6 +1066,10 @@ def parse_candidate(core_bytes: bytes, materialized_dir: Path) -> ParsedCandidat
     The result establishes only schema, identity, graph, and receipt consistency.
     It does not verify Nix signatures or claim that the receipt author executed a build.
     """
+    return _parse_candidate(core_bytes, materialized_dir, rehearsal=False)
+
+
+def _parse_candidate(core_bytes, materialized_dir, *, rehearsal):
     _raw_registry, registry = _registry()
     limits = registry["limits"]
     data = _loads(
@@ -1093,7 +1100,7 @@ def parse_candidate(core_bytes: bytes, materialized_dir: Path) -> ParsedCandidat
         raise ValueError("Closure table is not canonical UTF-8 JSON")
     if canonical_json(receipts_table) != receipts_bytes:
         raise ValueError("Build receipt table is not canonical UTF-8 JSON")
-    _validate_closure_table(closure_table, checked["core"], registry, checked["output_roots"])
+    _validate_closure_table(closure_table, checked["core"], registry, checked["output_roots"], rehearsal=rehearsal)
     _validate_receipts_table(receipts_table, checked["core"], registry)
     candidate_id = _sha256(core_bytes)
     for name in (entry["file"]["name"] for entry in checked["core"]["bootstraps"].values()):
@@ -1323,7 +1330,7 @@ def _starter_fields(core: Dict[str, Any], metadata: Dict[str, bytes], directory:
     for source_path, content in output.items():
         if _sha256(content) != expected_hashes[source_path]:
             raise ValueError("Starter bytes differ from build input identity: " + source_path)
-    _verify_starter_pin(output, starter)
+    _verify_starter_lock(output["neo/starter/flake.lock"], starter)
     expected_framework = (
         registry["source_inputs"]["engineering_starter_framework_revision"]
         if core["context"]["kind"] == "engineering"
@@ -1334,27 +1341,32 @@ def _starter_fields(core: Dict[str, Any], metadata: Dict[str, bytes], directory:
     return output
 
 
-def _verify_starter_pin(starter_files: Dict[str, bytes], starter: Dict[str, Any]) -> None:
-    try:
-        flake = starter_files["neo/starter/flake.nix"].decode("utf-8", "strict")
-        project = starter_files["neo/starter/cabal.project"].decode("utf-8", "strict")
-        lock_bytes = starter_files["neo/starter/flake.lock"]
-    except UnicodeDecodeError as error:
-        raise ValueError("Starter source metadata is malformed") from error
+def _verify_starter_lock(lock_bytes: bytes, starter: Dict[str, Any]) -> None:
     lock = _loads(lock_bytes, 32 * 1024 * 1024, 24, 2500000)
-    revisions = re.findall(r"\?rev=([0-9a-f]{40})", flake)
-    declarations = re.findall(r'(?m)^\s*neohaskellCommit\s*=\s*"([0-9a-f]{40})"\s*;', flake)
-    tags = re.findall(r"(?m)^\s*tag:\s*([0-9a-f]{40})\s*$", project)
     try:
         locked = lock["nodes"]["neohaskell"]["locked"]
     except (TypeError, KeyError) as error:
         raise ValueError("Starter lock has no pinned NeoHaskell input") from error
     if not isinstance(locked, dict):
         raise ValueError("Starter lock has no pinned NeoHaskell input")
-    revision = starter["framework_revision"]
-    if (revisions != [revision] or declarations != [revision] or not tags
-            or any(tag != revision for tag in tags) or locked.get("rev") != revision
+    if (locked.get("rev") != starter["framework_revision"]
             or locked.get("narHash") != starter["framework_nar_hash"]):
+        raise ValueError("Starter Nix lock pins disagree with the build input identity")
+
+
+def _verify_starter_pin(starter_files: Dict[str, bytes], starter: Dict[str, Any]) -> None:
+    try:
+        flake = starter_files["neo/starter/flake.nix"].decode("utf-8", "strict")
+        project = starter_files["neo/starter/cabal.project"].decode("utf-8", "strict")
+    except UnicodeDecodeError as error:
+        raise ValueError("Starter source metadata is malformed") from error
+    _verify_starter_lock(starter_files["neo/starter/flake.lock"], starter)
+    revisions = re.findall(r"\?rev=([0-9a-f]{40})", flake)
+    declarations = re.findall(r'(?m)^\s*neohaskellCommit\s*=\s*"([0-9a-f]{40})"\s*;', flake)
+    tags = re.findall(r"(?m)^\s*tag:\s*([0-9a-f]{40})\s*$", project)
+    revision = starter["framework_revision"]
+    valid_project = project == "packages:\n  *.cabal\n" or (tags and all(tag == revision for tag in tags))
+    if revisions != [revision] or declarations != [revision] or not valid_project:
         raise ValueError("Starter flake, Cabal, and Nix lock pins disagree")
 
 
@@ -1470,7 +1482,7 @@ def _validate_release_context(root: Path, core: Dict[str, Any], registry: Dict[s
     revision = context["build_revision"]
     source_tree, _source_index = _git_tree(root, source, registry["limits"])
     revision_tree, revision_index = _git_tree(root, revision, registry["limits"])
-    if source == revision or revision_tree != source_tree:
+    if revision_tree != source_tree:
         raise ValueError("Published main tree differs from its verified merge group")
     plan = {"change_source": source, "build_revision": revision, "version": core["version"],
             "contract_registry_sha256": contract_registry_sha256()}
@@ -1505,6 +1517,17 @@ def bind_source(parsed: ParsedCandidate, repository_root: Path) -> SourceBoundCa
     if type(parsed) is not ParsedCandidate:
         raise ValueError("Source binding requires a ParsedCandidate")
     parsed = parse_candidate(parsed.core_bytes, parsed.artifact_directory)
+    result = _check_source(parsed, repository_root)
+    _SOURCE_BOUND_CANDIDATES.add(result)
+    return result
+
+
+def verify_rehearsal(core_bytes: bytes, materialized_dir: Path, repository_root: Path) -> None:
+    parsed = _parse_candidate(core_bytes, materialized_dir, rehearsal=True)
+    _check_source(parsed, repository_root)
+
+
+def _check_source(parsed, repository_root):
     root = Path(repository_root).resolve(strict=True)
     if not root.is_dir():
         raise ValueError("Source repository root is not a directory")
@@ -1609,7 +1632,7 @@ def bind_source(parsed: ParsedCandidate, repository_root: Path) -> SourceBoundCa
             if content != source_content:
                 raise ValueError("Engineering candidate changed the committed starter input")
     _verify_starter_pin(starter_overlays, starter)
-    result = SourceBoundCandidate(
+    return SourceBoundCandidate(
         candidate_id=parsed.candidate_id,
         change_source=context["change_source"],
         build_revision=build_revision,
@@ -1619,8 +1642,6 @@ def bind_source(parsed: ParsedCandidate, repository_root: Path) -> SourceBoundCa
         context_kind=context["kind"],
         artifact_directory=parsed.artifact_directory,
     )
-    _SOURCE_BOUND_CANDIDATES.add(result)
-    return result
 
 
 def _read_bootstrap_metadata(parsed: ParsedCandidate) -> Dict[str, bytes]:

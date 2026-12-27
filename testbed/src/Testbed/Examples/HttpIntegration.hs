@@ -49,7 +49,6 @@ module Testbed.Examples.HttpIntegration
   ) where
 
 import Array qualified
-import Core
 import Integration qualified
 import Integration.Http qualified as Http
 import Json qualified

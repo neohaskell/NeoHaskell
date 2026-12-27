@@ -4,7 +4,6 @@ module Testbed.Stock.Commands.InitializeStock (
   decide,
 ) where
 
-import Core
 import Decider qualified
 import Service.Auth (RequestContext)
 import Derive

@@ -175,20 +175,14 @@ fn terminal_owner_fixture() {
     } else if mode == "worker-loss" || mode == "private-output" {
         super::super::coordinator::dashboard_process_fixture(layout, mode == "worker-loss")
     } else if mode == "signed-owner" {
-        let scenario: serde_json::Value =
+        let arguments: Vec<String> =
             serde_json::from_slice(&std::fs::read(root.join("scenario.json")).unwrap()).unwrap();
-        let version = scenario["version"].as_str().map(str::to_owned);
-        let request = match scenario["operation"].as_str().unwrap() {
-            "install" => Request::Install(version),
-            "update" => Request::Update(version),
-            "rollback" => Request::Rollback,
-            _ => panic!("unsupported signed owner scenario"),
-        };
-        let executor = scenario["bootstrap_locator"]
-            .as_str()
-            .map(|value| super::super::runtime::CandidateLocator::parse(value).unwrap())
-            .map(super::super::runtime::Executor::Bootstrap)
-            .unwrap_or(super::super::runtime::Executor::NativeInstaller);
+        let arguments: Vec<_> = arguments
+            .into_iter()
+            .map(std::ffi::OsString::from)
+            .collect();
+        let (request, _, executor) =
+            crate::parse_execution(&arguments, Executor::NativeInstaller).unwrap();
         super::super::coordinator::dashboard_owned_fixture(layout, request, executor)
     } else {
         Coordinator::new(

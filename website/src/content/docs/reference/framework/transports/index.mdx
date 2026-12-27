@@ -16,7 +16,7 @@ This reference builds on [Event models and features](../), [Commands and decisio
 
 ## Command permission and application registration <a id="registration" />
 
-Two declarations determine whether a command is available. Its `TransportsOf` instance lists the transport types it permits. The application's Event Model supplies a configuration for every declared transport. Merely importing a command, or installing another transport, doesn't expose that command through it. The command must also belong to a registered Feature.
+A command's `TransportsOf` instance lists the transport types it permits. The command must belong to a feature in the Event Model, and the application must attach each declared transport.
 
 <TransportContract />
 
@@ -26,41 +26,72 @@ The retained mug-shop command permits Web:
 type instance TransportsOf PlaceMugOrder = '[WebTransport]
 ```
 
-This module imports `WebTransport` from `Service.Transport.Web`. In the surrounding `EventModel.eventModel do` block, the application registers its configuration before its Features:
+The command module imports `WebTransport` from `Service.Transport.Web`. In `App.hs`, import `Application` qualified and `Transport.Web` qualified as `Web`. The Event Model includes `shopFlow`. The application attaches Web when it composes that model.
 
 ```haskell wrap
-EventModel.withTransport WebTransport.server
-EventModel.features shopFlow
+application =
+  Application.fromEventModel appEventModel
+    |> Web.attach Web.server
 ```
 
-Here `WebTransport` is also the qualified module alias used by `App.hs`, and `shopFlow` registers the shop's command and query slices. The configuration value and the transport type have different jobs. A missing declared transport stops handler setup with `Transport not registered`; the declaration does not install it automatically.
+`Web.server` is the configuration value, while `WebTransport` is the type permitted by the command. `shopFlow` registers the shop's command and query slices. A missing declared transport stops handler setup with a diagnostic that names the command and unregistered transport.
 
 For a new command that genuinely needs several interfaces, its type list can contain several transport types. Preserve deployed commands unchanged when adding an interface later: create new command identities and slices with the required permissions, as [Expose MCP tools and resources](../../../guides/transports/mcp/) demonstrates. A transport declaration belongs to the command's frozen contract too.
 
 ## The three supplied interfaces <a id="interfaces" />
 
-Web uses `WebTransport.server`. Commands have kebab-case HTTP routes, and queries have collection and keyed reads. The application CLI uses `CliTransport.cli`; it generates entity groups, command names and field flags, with no query commands. MCP stdio uses original command type names as tools and exposes collection resources.
+Web uses `Web.server`. Commands have kebab-case HTTP routes, and queries have collection and keyed reads. The application CLI uses `Cli.cli` to generate entity groups, command names and field flags. It has no query commands. MCP stdio uses original command type names as tools and exposes collection resources.
 
-The CLI registration is:
-
-```haskell wrap
-EventModel.withTransport CliTransport.cli
-```
-
-MCP takes a server identity instead of supplying a default configuration value:
+To run the application as a CLI, attach the CLI transport to the application.
 
 ```haskell wrap
-EventModel.withTransport McpTransport.McpTransport {
-  serverName = "mug-shop",
-  serverVersion = "0.1.0"
-}
+application =
+  Application.fromEventModel appEventModel
+    |> Cli.attach Cli.cli
 ```
 
-These excerpts assume a corresponding qualified import from `Service.Transport.Web`, `Service.Transport.Cli` or `Service.Transport.Mcp`. Choose the registrations for the process you intend to run. Registered transports aren't a promise of simultaneous servers: a long-running transport can keep the next one from starting.
+MCP takes a server name and version.
+
+```haskell wrap
+application =
+  Application.fromEventModel appEventModel
+    |> Mcp.attach Mcp.McpTransport {
+      Mcp.serverName = "mug-shop",
+      Mcp.serverVersion = "0.1.0"
+    }
+```
+
+For CLI, add `nh-transport-cli` to the [project dependencies](../../configuration/project/) and import `Transport.Cli` qualified as `Cli`. For MCP, add `nh-transport-mcp` and import `Transport.Mcp` qualified as `Mcp`. Choose the registrations for the process you intend to run. A long-running transport can keep the next one from starting.
 
 The application CLI is part of your built application. Its generated groups come from entity names with the `Entity` suffix removed, and fields become flags such as `--entity-id`. It is separate from the `neo` development commands that create, build, inspect and test projects. [Run commands from a terminal](../../../guides/transports/cli/) covers argument ownership, history between invocations and JSON output.
 
 The supplied CLI and MCP command paths use trusted local execution, bypassing the command authorization gate while still running the decision. This does not establish a signed-in caller or bypass query visibility. MCP query reads use an anonymous context. Web obtains its request context through HTTP authentication; see [Verify caller identity](../../../guides/authentication/) and [Authorize commands](../../../guides/authorization/).
+
+## Web settings
+
+Attaching Web selects the transport. Use separate builders on the application for its options. The starter registers `StarterConfig` and reads its `httpPort` field.
+
+```haskell wrap
+application =
+  Application.fromEventModel appEventModel
+    |> Application.withConfig @StarterConfig
+    |> Web.withPortFromConfig @StarterConfig (.httpPort)
+    |> Application.withEventStore Application.inMemory
+    |> Web.attach Web.server
+```
+
+For a separate browser application, add this CORS policy to the application pipeline.
+
+```haskell wrap
+|> Web.withCors @() (\_ -> Web.CorsConfig {
+  Web.allowedOrigins = ["http://127.0.0.1:3000"],
+  Web.allowedMethods = ["GET", "POST", "OPTIONS"],
+  Web.allowedHeaders = ["Content-Type", "Authorization"],
+  Web.maxAge = Just 600
+})
+```
+
+Use the browser application's actual origin. `@()` selects a policy that needs no application configuration value. The [HTTP guide's origin checks](../../../guides/transports/#a-separate-browser-application) apply to this policy too.
 
 ## Web routes and responses <a id="web-routes" />
 
@@ -139,4 +170,4 @@ type EndpointHandler =
 
 `buildHandler` receives a transport configuration, a `Record.Proxy command`, and a typed function `RequestContext -> command -> Task Text CommandResponse`. Under its `Command`, `Json.FromJSON` and name constraints, it builds an `EndpointHandler`: decode bytes, call that function with the context, and pass the structured response plus encoded bytes to the callback. A custom interface must also decide how its protocol represents those outcomes.
 
-These callbacks carry a command response, not a typed provider result or a query-convergence signal. The [public Transport source](https://github.com/neohaskell/NeoHaskell/blob/414602b9510a92dfac647bc68d6afadfb594502c/core/service/Service/Transport.hs) defines the complete constraints and records for implementing an additional protocol. The supplied-interface walkthroughs belong in [Expose an HTTP API](../../../guides/transports/), [Expose MCP tools and resources](../../../guides/transports/mcp/) and [Run commands from a terminal](../../../guides/transports/cli/).
+These callbacks carry a command response, not a typed provider result or a query-convergence signal. The [public Transport source](https://github.com/neohaskell/NeoHaskell/blob/main/packages/nh-contracts/src/Service/Transport.hs) defines the complete constraints and records for implementing an additional protocol. The walkthroughs for [Web](../../../guides/transports/), [MCP](../../../guides/transports/mcp/) and [CLI](../../../guides/transports/cli/) use the registration API from the tutorial's pinned revision.

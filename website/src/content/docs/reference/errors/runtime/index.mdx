@@ -20,7 +20,7 @@ For an application that is listening, the branches in the figure describe differ
 | Symptom | Responsible boundary | First recovery check |
 | --- | --- | --- |
 | Missing setting, invalid value or `Unrecognised args` at startup | Registered `Config` parser | Check the effective environment and required fields in the registered record. |
-| `Application.withHost` or `Application.withPort` diagnostic | Web bind validation | Supply a bare host and a port in `1..65535`. |
+| `Web.withHost` or `Web.withPort` diagnostic | Web bind validation | Supply a bare host and a port in `1..65535`. |
 | `WebTransport could not bind` | Operating-system listener | Check which process owns that address and port. |
 | HTTP 401 or 403 | Authentication or command authorization | Check the caller's identity and permission for this command. |
 | `Rejected` with `reason` | Public `CommandResponse.Rejected` | Compare the reason with the existing order and intended change. |
@@ -30,7 +30,7 @@ For an application that is listening, the branches in the figure describe differ
 
 The registered configuration parser can refuse a missing required value, an invalid typed value or an argument it doesn't recognize. `Application.run` loads the current directory's optional `.env` before that parser; existing process environment values take precedence. Correct the selected source rather than adding a default that hides the missing deployment setting. [Runtime configuration](/reference/configuration/#precedence) explains this order and the current restriction on declared command-line flags.
 
-A successfully parsed integer still needs to be a valid listening port. Web rejects port `0`, negative values and values above `65535`. It also rejects empty hosts, whitespace, URL or path syntax, hosts carrying a port, and malformed brackets. For a local listener, use a bare host such as `127.0.0.1`, with the port supplied separately through `Application.withPort`. A syntactically acceptable address can still fail when the operating system tries to use it.
+A successfully parsed integer still needs to be a valid listening port. Web rejects port `0`, negative values and values above `65535`. It also rejects empty hosts, whitespace, URL or path syntax, hosts carrying a port, and malformed brackets. For a local listener, use a bare host such as `127.0.0.1`. Supply the port separately through `Web.withPort` from `Transport.Web`. A syntactically acceptable address can still fail when the operating system tries to use it.
 
 An occupied listener produces a diagnostic beginning `WebTransport could not bind`, naming the attempted host and port. Identify the owning process before stopping it. If it is an older instance of this application, stop that instance and rerun the same application. If another service needs the address, choose a different application port and use that port in your client too. An address not owned by the machine can produce the same bind-error prefix, so inspect the rest of the diagnostic rather than assuming every bind failure is a port collision.
 

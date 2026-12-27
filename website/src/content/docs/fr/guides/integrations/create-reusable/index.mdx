@@ -20,7 +20,7 @@ Le module réutilisable est responsable du protocole du fournisseur. L’applica
 
 Placez le code générique dans `src/Shipping/Booking.hs`, en dehors de `src/MyShop`. Il peut importer des modules NeoHaskell et les utilitaires du fournisseur, mais pas les entités, événements ou commandes de la boutique. Sinon, la prochaine application devra dépendre de la boutique de tasses pour réserver une expédition.
 
-Utilisez le [module Shipping.Booking complet](/examples/shipping-booking.hs) comme fichier de départ et importez-le dans l’application avec `Shipping.Booking qualified as Shipping`. Sa configuration HTTP n’utilise pas d’authentification afin qu’elle puisse communiquer avec un fournisseur local contrôlé ; configurez l’authentification exigée par le fournisseur déployé.
+Utilisez le [module Shipping.Booking complet](/examples/shipping-booking.hs) comme fichier de départ et importez-le dans l’application avec `Shipping.Booking qualified as Booking`. Sa configuration HTTP n’utilise pas d’authentification afin qu’elle puisse communiquer avec un fournisseur local contrôlé ; configurez l’authentification exigée par le fournisseur déployé.
 
 Les extraits suivants décrivent une petite couche qui encapsule l’intégration `Integration.Http` fournie. Ils montrent les contrats et les points de correspondance, pas une application complète. `Request` et `Booking` sont des types définis dans `Shipping.Booking` :
 
@@ -71,10 +71,10 @@ Ici, `decodeBooking` est notre décodeur qui vérifie le statut, et non une fonc
 
 ## Les correspondances restent dans MyShop
 
-Le gestionnaire d’événement de la boutique construit `Shipping.Request` à partir de la commande acceptée et fournit la correspondance du résultat. Dans cet extrait adapté, `event` est la charge utile de la nouvelle commande, `request` est la donnée envoyée au fournisseur et la fonction de rappel conserve l’identité d’expédition choisie par l’application :
+Le gestionnaire d’événement de la boutique construit `Booking.Request` à partir de la commande acceptée et fournit la correspondance du résultat. Dans cet extrait adapté, `event` est la charge utile de la nouvelle commande, `request` est la donnée envoyée au fournisseur et la fonction de rappel conserve l’identité d’expédition choisie par l’application :
 
 ```haskell
-Shipping.request providerUrl request \result ->
+Booking.request providerUrl request \result ->
   case result of
     Ok booking -> RecordShipmentBooking {
       entityId = event.shipmentId,
