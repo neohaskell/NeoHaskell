@@ -1220,6 +1220,62 @@ mod tests {
     }
 
     #[test]
+    fn symlinked_zshrc_leaves_both_profiles_unowned_and_checks_installed_versions() {
+        use super::super::process::shell_startup::ShellKind;
+        let (_temp, home, owner) = fixture();
+        let target = home.join("managed");
+        let profile = home.join(".zprofile");
+        let rc = home.join(".zshrc");
+        fs::write(&target, "touch \"$HOME/sourced\"\n").unwrap();
+        fs::write(&profile, "export KEEP=1\n").unwrap();
+        std::os::unix::fs::symlink(&target, &rc).unwrap();
+        let link = fs::symlink_metadata(&rc).unwrap().ino();
+        let output = home.join("pair");
+        let bin = output.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::create_dir(&owner.layout.command_directory).unwrap();
+        for tool in ["neo", "neoctl"] {
+            let path = bin.join(tool);
+            fs::write(&path, format!("#!/bin/sh\necho '{tool} 1.2.3'\n")).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let pair = super::super::PairIdentity {
+            version: "1.2.3".into(),
+            output,
+            selection: None,
+        };
+        owner
+            .with_fixture_lease(|| async {
+                let setup = owner
+                    .prepare_shell_context(context(home.clone(), ShellKind::Zsh))
+                    .await?;
+                let _lease = owner.install_shell(&setup).await?;
+                let after = owner.next_receipt(None, pair.clone());
+                owner
+                    .switch_pair(
+                        None,
+                        after,
+                        super::super::Operation::Install(super::super::InstallSelection::ExactVersion),
+                    )
+                    .await?;
+                owner.verify_shell_pair(&setup, &pair).await?;
+                fs::write(bin.join("neoctl"), "#!/bin/sh\necho 'neoctl 1.2.2'\n").unwrap();
+                assert!(owner.verify_shell_pair(&setup, &pair).await.is_err());
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(fs::read_to_string(profile).unwrap(), "export KEEP=1\n");
+        assert_eq!(fs::symlink_metadata(&rc).unwrap().ino(), link);
+        assert_eq!(fs::read_link(rc).unwrap(), target);
+        assert_eq!(fs::read_to_string(target).unwrap(), "touch \"$HOME/sourced\"\n");
+        assert!(!home.join("sourced").exists());
+        assert!(!home.join(CLAIM).exists());
+        let record: super::super::InstallationRecord =
+            serde_json::from_slice(&fs::read(owner.layout.record()).unwrap()).unwrap();
+        assert!(record.shell.is_none());
+    }
+
+    #[test]
     fn shell_owner_install_rerun_through_normal_worker() {
         use super::super::process::shell_startup::ShellKind;
         for shell in [ShellKind::Bash, ShellKind::Zsh] {
