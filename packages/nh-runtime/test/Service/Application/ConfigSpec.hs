@@ -1,5 +1,5 @@
 -- | Exercise both public config readers across startup in the runtime test process.
-module ConfigSpec (spec) where
+module Service.Application.ConfigSpec (spec) where
 
 import Basics
 import Config qualified

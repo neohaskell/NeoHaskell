@@ -56,7 +56,7 @@ test-suite nh-runtime-test
   hs-source-dirs: .
   main-is: Main.hs
   other-modules:
-    ConfigSpec
+    Service.Application.ConfigSpec
     Service.Application.InboundWorkerSpec
     Service.EventStore.InMemorySpec
     Service.QueryObjectStore.InMemorySpec
