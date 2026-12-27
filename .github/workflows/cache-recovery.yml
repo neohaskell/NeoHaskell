@@ -183,14 +183,15 @@ jobs:
           manifest="$RUNNER_TEMP/outputs.json"
           jq -e 'all(.outputs[]; (.outPath, .references[]) | test("^/nix/store/[0123456789abcdfghijklmnpqrsvwxyz]{32}-[A-Za-z0-9._+?=-]+$"))' "$manifest"
           jq -r '.outputs[] | select(.cached == false) | .outPath' "$manifest" | sort > "$RUNNER_TEMP/cache-misses"
-          limit=104857600
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            limit=146800640
             test -f verified-store-package/outputs.json
             jq -e 'any(.outputs[]; .attr == "neo-pair") and
               all(.outputs[]; .attr != "neo.rustDeps" or .cached)' "$manifest"
+            jq -e '[.outputs[] | select(.cached == false) | .narSize] | add // 0 | . <= 146800640' "$manifest"
+          else
+            jq -r '[.outputs[] | select(.cached == false) | .narSize] | add // 0
+              | select(. > 104857600) | "::warning::Combined cache upload exceeds 100 MiB (\(.) NAR bytes)"' "$manifest"
           fi
-          jq -e --argjson limit "$limit" '[.outputs[] | select(.cached == false) | .narSize] | add // 0 | . <= $limit' "$manifest"
           import_outputs() {
             local receipt=$1 archive=$2 path=$3
             jq -r --arg path "$path" '

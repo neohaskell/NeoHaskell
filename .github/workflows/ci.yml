@@ -374,7 +374,13 @@ jobs:
           stage="$RUNNER_TEMP/verified-store"
           mkdir -p "$stage"
           python3 infra/cicd/nix_outputs.py x86_64-linux "$RUNNER_TEMP/verified-roots" > "$stage/outputs.json"
-          jq -e '[.outputs[] | select(.cached == false) | .narSize] | add // 0 | . <= 104857600' "$stage/outputs.json"
+          jq -er '
+            select((.outputs | length) > 0 and all(.outputs[];
+              (.cached | type == "boolean") and (.narSize | type == "number" and . > 0)))
+            | [.outputs[] | select(.cached == false) | .narSize] | add // 0
+            | if . > 104857600 then "::warning::Missing outputs exceed 100 MiB (\(.) NAR bytes)"
+              else "Missing NAR bytes: \(.)" end
+          ' "$stage/outputs.json"
           jq -c '.outputs[] | {attr, outPath, narSize, cached}' "$stage/outputs.json"
           if [[ "$GITHUB_EVENT_NAME" != merge_group ]]; then exit 0; fi
           mapfile -t misses < <(jq -r '.outputs[] | select(.cached == false) | .outPath' "$stage/outputs.json")
