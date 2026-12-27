@@ -9,6 +9,7 @@ module Command (
   json,
   flag,
   parseHandler,
+  parseRoot,
   commands,
   map,
   fromSchema,
@@ -20,6 +21,7 @@ import Array (Array)
 import Array qualified
 import Basics
 import Char (Char)
+import Console qualified
 import Control.Applicative (Applicative)
 import Control.Applicative qualified as Applicative
 import Data.Aeson qualified as Aeson
@@ -36,6 +38,7 @@ import Mappable qualified
 import Maybe (Maybe (..))
 import OptEnvConf qualified
 import OptEnvConf.Args qualified as Args
+import OptEnvConf.Doc qualified as Docs
 import OptEnvConf.EnvMap qualified as EnvMap
 import OptEnvConf.Error qualified as GhcOptError
 import Text.Colour qualified as GhcColour
@@ -49,6 +52,7 @@ import Text (Text, fromLinkedList, toLinkedList)
 import Text qualified
 import ToText (ToText)
 import Unknown qualified
+import Version qualified
 
 
 newtype OptionsParser value = OptionsParser (OptEnvConf.Parser value)
@@ -80,8 +84,51 @@ newtype Error = Error Text
 
 parseHandler :: CommandOptions event -> Task _ event
 parseHandler options = do
-  let (OptionsParser parser) = options.decoder
   rawArgs <- Task.fromIO GhcEnvironment.getArgs
+  parseArguments options rawArgs
+
+
+-- | Print standalone root help or a configured version and return 'Nothing'.
+-- All other invocations, including no arguments, use the command decoder.
+parseRoot :: CommandOptions event -> Task Error (Maybe event)
+parseRoot options = do
+  rawArgs <- Task.fromIO GhcEnvironment.getArgs
+  let display message = do
+        Console.print message
+        Task.yield Nothing
+  case (rawArgs, options.version) of
+    (["--help"], _) -> display (rootHelp options)
+    (["-h"], _) -> display (rootHelp options)
+    (["--version"], Just version) -> do
+      let program = options.name
+      display [fmt|#{program} #{Version.toText version}|]
+    _ -> parseArguments options rawArgs |> Task.map Just
+
+
+rootHelp :: CommandOptions event -> Text
+rootHelp options = do
+  let flags = case options.version of
+        Just _ -> "--help | -h | --version" :: Text
+        Nothing -> "--help | -h"
+  let (OptionsParser parser) = options.decoder
+  let docs = Docs.parserOptDocs parser
+  let render chunks = chunks |> GhcColour.renderChunksText GhcColour.WithoutColours |> Text.trimRight
+  let details = docs |> Docs.renderLongOptDocs |> render
+  let program = options.name
+  let usage = [fmt|Usage: #{program} (#{flags})|]
+  let commandUsage = if Text.isEmpty details
+        then ""
+        else do
+          let synopsis = docs |> Docs.renderShortOptDocs (Text.toLinkedList program) |> render
+          [fmt|       #{synopsis}|]
+  [usage, commandUsage, options.description, details]
+    |> Array.dropIf Text.isEmpty
+    |> Text.joinWith "\n"
+
+
+parseArguments :: CommandOptions event -> [LinkedList Char] -> Task Error event
+parseArguments options rawArgs = do
+  let (OptionsParser parser) = options.decoder
   rawEnv <- Task.fromIO GhcEnvironment.getEnvironment
   let args = Args.parseArgs rawArgs
   let envMap = EnvMap.parse rawEnv

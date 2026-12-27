@@ -159,21 +159,18 @@ instance Transport CliTransport where
           , version = parsedVersion
           , decoder = topParser
           }
-    -- Parse CLI args
-    (_cmdName, selectedHandler, jsonVal) <- Command.parseHandler options
+    invocation <- Command.parseRoot options
       |> Task.mapError (\_ -> "Failed to parse CLI arguments")
-    -- Build a trusted context for CLI invocations: the operator is invoking
-    -- the binary directly, no external untrusted caller is involved, so the
-    -- dispatcher's canExecuteImpl gate is bypassed (preserving pre-gate
-    -- behaviour where every CLI command was reachable).
-    requestContext <- Auth.trustedContext
-    -- Encode JSON value to bytes
-    let requestBytes = Json.encodeText jsonVal |> Text.toBytes
-    -- Call the handler
-    selectedHandler requestContext requestBytes (\(response, _responseBytes) -> do
-      let output = Output.formatResponse Output.JsonOutput response
-      Console.print output
-      )
+    case invocation of
+      Nothing -> Task.yield unit
+      Just (_cmdName, selectedHandler, jsonVal) -> do
+        -- The local operator invokes the binary directly, so CLI commands bypass canExecuteImpl.
+        requestContext <- Auth.trustedContext
+        let requestBytes = Json.encodeText jsonVal |> Text.toBytes
+        selectedHandler requestContext requestBytes (\(response, _responseBytes) -> do
+          let output = Output.formatResponse Output.JsonOutput response
+          Console.print output
+          )
 
 
   runTransport :: CliTransport -> Task Text Unit -> Task Text Unit

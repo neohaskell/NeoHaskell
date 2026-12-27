@@ -49,14 +49,22 @@ spec = do
     rejects executable ["--empty", "--version", "unknown"]
 
   it "decodes a command flag and prints the handler's JSON result" \executable -> do
-    (code, output, errors) <- runCli executable ["--dispatch", "widget", "rename-widget", "--label", "cerulean"]
-    code |> shouldBe ExitSuccess
-    errors |> shouldBe "handler called\n"
-    let expected = Json.object ["tag" Json..= ("Accepted" :: Text), "entityId" Json..= ("cerulean" :: Text)]
-    (output |> Text.fromLinkedList |> Json.decodeText) |> shouldBe (Ok expected)
+    checkRename executable "cerulean"
+
+  it "treats a help flag in a command value as data" \executable -> do
+    checkRename executable "--help"
 
   it "fails when a required flag is absent before executing the handler" \executable -> do
     rejects executable ["--dispatch", "widget", "rename-widget"]
+
+
+checkRename :: FilePath -> Text -> Task Text Unit
+checkRename executable label = do
+  (code, output, errors) <- runCli executable ["--dispatch", "widget", "rename-widget", "--label", Text.toLinkedList label]
+  code |> shouldBe ExitSuccess
+  errors |> shouldBe "handler called\n"
+  let expected = Json.object ["tag" Json..= ("Accepted" :: Text), "entityId" Json..= label]
+  (output |> Text.fromLinkedList |> Json.decodeText) |> shouldBe (Ok expected)
 
 
 rootExamples :: String -> Text -> Spec FilePath
