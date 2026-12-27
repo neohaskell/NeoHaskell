@@ -480,16 +480,15 @@ endpoint, not a separate URL.
 
 ### Example: handling a rebuilding query in client code
 
-Jess never writes this — it is what the framework returns. Sample
-response body:
+If `GET /queries/user-orders` overlaps a rebuild, retry the read later.
+The framework returns this response instead of a partial page.
 
-```json
-{
-  "status": "rebuilding",
-  "queries": [
-    {"name": "user-orders", "lag": 42091, "position": 1234567}
-  ]
-}
+```http
+HTTP/1.1 503 Service Unavailable
+Content-Type: application/json
+X-Query-Status: rebuilding
+
+{"status":"rebuilding"}
 ```
 
 ## Consequences
@@ -610,8 +609,7 @@ With those landed, this ADR is end-to-end complete. The epic is
 prioritized as:
 
 - **P1 — operational impact:** mid-rebuild checkpoints (#661),
-  SIGTERM cancellation safety (#662), `/ready` per-query lag/ETA (#663),
-  `X-Query-Status` header on query endpoints (#664).
+  SIGTERM cancellation safety (#662), `/ready` per-query lag/ETA (#663).
 - **P2 — future-proofing:** multi-instance projections (#665),
   field-level schema hashing (#666), versioned migration file (#667).
 - **P3 — cosmetic / refactor:** `Postgres.Internal` module split (#668),

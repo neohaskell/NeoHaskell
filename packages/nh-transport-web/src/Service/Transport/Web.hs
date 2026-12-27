@@ -896,6 +896,11 @@ instance Transport WebTransport where
                   |> Wai.responseLBS HttpStatus.status400 [(HttpHeader.hContentType, "application/json")]
           respondFn response400
 
+    let queryUnavailable queryStatus readiness = do
+          let (status, body) = renderReadiness readiness
+          let headers = [(HttpHeader.hContentType, "application/json"), ("X-Query-Status", queryStatus)]
+          respond (Wai.responseLBS status headers body)
+
     let respondToQueryResult result =
           case result of
             Result.Ok responseText -> okJson responseText
@@ -907,6 +912,8 @@ instance Transport WebTransport where
                     Forbidden -> forbidden "Access denied"
                     InsufficientPermissions _ -> forbidden "Insufficient permissions"
                 QueryNotFound -> notFound "{\"error\":\"Query object not found\"}"
+                QueryRebuilding -> queryUnavailable "rebuilding" Subscriber.Rebuilding
+                QueryFailed reason -> queryUnavailable "failed" (Subscriber.Failed reason)
                 StorageError _ -> internalError "Internal server error"
 
     -- Helper function for 302 redirect with configurable extra headers.

@@ -93,27 +93,33 @@ guardQueryEndpoint ::
   Task AccessControl.QueryEndpointError (Maybe Subscriber.Readiness) ->
   QueryEndpointHandler ->
   QueryEndpointHandler
-guardQueryEndpoint queryReadiness handler userClaims maybeExpr pageRequest = do
-  before <- queryReadiness |> Task.asResult
-  response <- handler userClaims maybeExpr pageRequest
-  after <- queryReadiness |> Task.asResult
-  case (before, after) of
-    (Ok Nothing, Ok Nothing) -> Task.yield response
-    (Ok (Just Subscriber.Ready), Ok (Just Subscriber.Ready)) -> Task.yield response
-    _ -> Task.throw (AccessControl.StorageError "Query projection unavailable")
+guardQueryEndpoint queryReadiness handler userClaims maybeExpr pageRequest =
+  handler userClaims maybeExpr pageRequest |> guardQueryResponse queryReadiness
 
 
 guardQueryByIdEndpoint ::
   Task AccessControl.QueryEndpointError (Maybe Subscriber.Readiness) ->
   QueryByIdEndpointHandler ->
   QueryByIdEndpointHandler
-guardQueryByIdEndpoint queryReadiness handler userClaims queryId = do
+guardQueryByIdEndpoint queryReadiness handler userClaims queryId =
+  handler userClaims queryId |> guardQueryResponse queryReadiness
+
+
+guardQueryResponse ::
+  Task AccessControl.QueryEndpointError (Maybe Subscriber.Readiness) ->
+  Task AccessControl.QueryEndpointError Text ->
+  Task AccessControl.QueryEndpointError Text
+guardQueryResponse queryReadiness handleQuery = do
   before <- queryReadiness |> Task.asResult
-  response <- handler userClaims queryId
+  response <- handleQuery
   after <- queryReadiness |> Task.asResult
   case (before, after) of
     (Ok Nothing, Ok Nothing) -> Task.yield response
     (Ok (Just Subscriber.Ready), Ok (Just Subscriber.Ready)) -> Task.yield response
+    (_, Ok (Just (Subscriber.Failed reason))) -> Task.throw (AccessControl.QueryFailed reason)
+    (Ok (Just (Subscriber.Failed reason)), _) -> Task.throw (AccessControl.QueryFailed reason)
+    (_, Ok (Just Subscriber.Rebuilding)) -> Task.throw AccessControl.QueryRebuilding
+    (Ok (Just Subscriber.Rebuilding), _) -> Task.throw AccessControl.QueryRebuilding
     _ -> Task.throw (AccessControl.StorageError "Query projection unavailable")
 
 
