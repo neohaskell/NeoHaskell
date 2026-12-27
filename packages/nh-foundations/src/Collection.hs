@@ -39,10 +39,14 @@ module Collection (
 ) where
 
 import Basics hiding (Item)
+import Data.Foldable qualified
 import Data.Vector (Vector)
+import Data.Vector qualified
 import IO (IO)
 import LinkedList (LinkedList)
+import LinkedList qualified
 import Maybe (Maybe (..))
+import Prelude qualified
 
 
 -- | The Collection typeclass defines the behavior of a sequence whose
@@ -98,7 +102,146 @@ class Collection (f :: Type -> Type) where
   reverseImpl :: f a -> f a
 
 
--- | Wrapper functions without the Impl suffix
+-- | A 'LinkedList' uses the built-in list type. You can pass it directly
+-- to the same collection functions as an array.
+--
+-- >>> let numbers = LinkedList.range 1 4
+-- >>> empty |> isEmpty @[]
+-- True
+-- >>> repeat 3 7 |> push 9 :: LinkedList Int
+-- [7,7,7,9]
+-- >>> numbers |> append (wrap 5)
+-- [1,2,3,4,5]
+-- >>> LinkedList.append [5] numbers
+-- [5,1,2,3,4]
+-- >>> numbers |> fromLinkedList @[] |> toLinkedList
+-- [1,2,3,4]
+-- >>> Data.Vector.fromList numbers |> fromLegacy @[] |> length
+-- 4
+--
+-- Indices start at zero. An invalid index leaves the list unchanged on
+-- write and returns 'Nothing' on read.
+--
+-- >>> numbers |> indices
+-- [0,1,2,3]
+-- >>> numbers |> set 1 8 |> get 1
+-- Just 8
+-- >>> numbers |> set (-1) 8 |> set 4 9
+-- [1,2,3,4]
+-- >>> (get (-1) numbers, get 4 numbers)
+-- (Nothing,Nothing)
+-- >>> (first numbers, last numbers, splitFirst numbers)
+-- (Just 1,Just 4,Just (1,[2,3,4]))
+-- >>> let none = empty :: LinkedList Int
+-- >>> (first none, last none, splitFirst none)
+-- (Nothing,Nothing,Nothing)
+--
+-- A slice excludes the end index. Negative bounds count from the end.
+--
+-- >>> numbers |> slice 1 3
+-- [2,3]
+-- >>> numbers |> slice (-3) (-1)
+-- [2,3]
+-- >>> numbers |> slice (-9) 9
+-- [1,2,3,4]
+-- >>> numbers |> slice 3 1
+-- []
+-- >>> ([0..] :: LinkedList Int) |> slice 2 5
+-- [2,3,4]
+--
+-- >>> numbers |> map (\n -> n * 2) |> flatMap (repeat 2)
+-- [2,2,4,4,6,6,8,8]
+-- >>> numbers |> indexedMap (+)
+-- [1,3,5,7]
+-- >>> numbers |> indexed |> take 2
+-- [(0,1),(1,2)]
+-- >>> numbers |> toIndexedLinkedList |> drop 2
+-- [(2,3),(3,4)]
+-- >>> numbers |> zip [True,False]
+-- [(1,True),(2,False)]
+-- >>> numbers |> takeIf isEven
+-- [2,4]
+-- >>> numbers |> dropIf isEven
+-- [1,3]
+-- >>> numbers |> dropWhile (\n -> n < 2) |> takeWhile (\n -> n < 4)
+-- [2,3]
+-- >>> numbers |> partitionBy isEven
+-- ([2,4],[1,3])
+-- >>> numbers |> any (\n -> n > 4)
+-- False
+-- >>> numbers |> reverse
+-- [4,3,2,1]
+-- >>> numbers |> sumIntegers
+-- 10
+-- >>> numbers |> reduce (:) []
+-- [1,2,3,4]
+-- >>> numbers |> foldl (:) []
+-- [4,3,2,1]
+-- >>> numbers |> foldM (\total n -> pure (total * 10 + n)) 0
+-- 1234
+instance Collection [] where
+  emptyImpl = []
+  repeatImpl = LinkedList.repeat
+  wrapImpl = LinkedList.singleton
+  fromLinkedListImpl = identity
+
+  isEmptyImpl = LinkedList.isEmpty
+  lengthImpl = LinkedList.length
+  indicesImpl values = LinkedList.map2 always [0 ..] values
+  getImpl index values =
+    if index < 0 then Nothing else LinkedList.get index values
+  firstImpl = LinkedList.head
+
+  setImpl index ~replacement values =
+    if index < 0
+      then values
+      else case values of
+        [] -> []
+        value : rest ->
+          if index == 0
+            then replacement : rest
+            else value : setImpl (index - 1) replacement rest
+  pushImpl value values = LinkedList.append values [value]
+  appendImpl other values = LinkedList.append values other
+  sliceImpl start end values = do
+    let ~size = LinkedList.length values
+    let offset index = if index < 0 then max 0 (size + index) else index
+    let from = offset start
+    let count = offset end - from
+    if count <= 0
+      then []
+      else values |> LinkedList.drop from |> LinkedList.take count
+
+  toLinkedListImpl = identity
+  toIndexedLinkedListImpl = indexedImpl
+
+  mapImpl = LinkedList.map
+  indexedMapImpl transform values = LinkedList.map2 transform [0 ..] values
+  reduceImpl = LinkedList.foldr
+  flatMapImpl = LinkedList.concatMap
+  takeIfImpl = LinkedList.filter
+  dropIfImpl predicate values = LinkedList.filter (\value -> not (predicate value)) values
+  dropWhileImpl = Prelude.dropWhile
+  takeWhileImpl = Prelude.takeWhile
+  takeImpl = LinkedList.take
+  dropImpl = LinkedList.drop
+  indexedImpl values = indexedMapImpl (,) values
+  foldlImpl = LinkedList.foldl
+  foldMImpl = Data.Foldable.foldlM
+
+  partitionByImpl = LinkedList.partition
+  splitFirstImpl values =
+    case values of
+      [] -> Nothing
+      value : rest -> Just (value, rest)
+  anyImpl = LinkedList.any
+
+  fromLegacyImpl = Data.Vector.toList
+  lastImpl values = LinkedList.foldl (\ ~value _ -> Just value) Nothing values
+  zipImpl other values = LinkedList.map2 (,) values other
+  sumIntegersImpl = LinkedList.sum
+  reverseImpl = LinkedList.reverse
+
 
 -- | Creates an empty collection.
 empty :: (Collection f) => f a
