@@ -52,6 +52,60 @@ class Recovery(unittest.TestCase):
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result.stdout
 
+    def test_share_only_when_both_jobs_run_on_the_trusted_queue(self):
+        for trusted, framework, package, expected in (
+            ("true", "true", "true", "true"),
+            ("false", "true", "true", "false"),
+            ("true", "false", "true", "false"),
+            ("true", "true", "false", "false"),
+            ("true", "false", "false", "false"),
+        ):
+            with self.subTest(trusted=trusted, framework=framework, package=package):
+                output = self.root / "job-output"
+                output.write_text("")
+                self.shell(script(CI["changes"], "Select shared"), TRUSTED_QUEUE=trusted,
+                           FRAMEWORK=framework, PACKAGE=package, GITHUB_OUTPUT=str(output))
+                self.assertEqual(output.read_text().strip(), f"shared={expected}")
+                jobs = {"changes": {"result": "success", "outputs": {"shared": expected}}}
+                for result in ("skipped", "success", "failure", "cancelled"):
+                    jobs["shared"] = {"result": result}
+                    required = "success" if expected == "true" else "skipped"
+                    self.shell(script(CI["verify"], "Require each"), result == required,
+                               JOBS=json.dumps(jobs))
+
+    def test_both_consumers_require_the_same_artifact_before_building(self):
+        self.assertIn("shared", CI["verify"]["needs"])
+        self.assertNotIn("secrets.", str(CI["shared"]))
+        for job, first_build in (("framework", "Build and test"), ("package", "Build and verify")):
+            self.assertCountEqual(CI[job]["needs"], ["changes", "shared"])
+            steps = CI[job]["steps"]
+            download, = (s for s in steps if "download-artifact" in s.get("uses", ""))
+            self.assertEqual(download["with"]["artifact-ids"], "${{ needs.shared.outputs.artifact }}")
+            self.assertEqual(download["with"]["digest-mismatch"], "error")
+            restore = next(s for s in steps if s.get("name", "").startswith("Restore shared"))
+            self.assertEqual(download["if"], CI["shared"]["if"])
+            self.assertEqual(restore["if"], CI["shared"]["if"])
+            self.assertLess(steps.index(download), steps.index(restore))
+            self.assertLess(steps.index(restore), next(i for i, step in enumerate(steps)
+                                                     if step.get("name", "").startswith(first_build)))
+
+    def test_missing_or_changed_shared_artifact_stops_before_import(self):
+        stage = self.root / "shared"
+        stage.mkdir()
+        (stage / "outputs.json").write_text(json.dumps(self.receipt))
+        archive = stage / "outputs.zst"
+        archive.write_bytes(b"original")
+        digest = subprocess.check_output(["bash", "-ec", "sha256sum outputs.* | sha256sum"],
+                                         cwd=stage, text=True).split()[0]
+        body = 'python3() { touch "$RUNNER_TEMP/accepted"; }\n' + script(CI["package"], "Restore shared")
+        self.shell(body, SHARED_DIGEST=digest)
+        (self.root / "accepted").unlink()
+        archive.write_bytes(b"changed")
+        self.shell(body, False, SHARED_DIGEST=digest)
+        archive.unlink()
+        self.shell(body, False, SHARED_DIGEST=digest)
+        self.assertFalse((self.root / "accepted").exists())
+
     def test_only_explicit_verified_publish_can_use_the_environment(self):
         inputs = RECOVERY["on"]["workflow_dispatch"]["inputs"]
         self.assertEqual(list(inputs), ["mode"])
