@@ -5,10 +5,10 @@ module Main (main) where
 import App (appEventModel)
 import Application qualified
 import Application.Launcher qualified as Launcher
+import Collection qualified
 import Console qualified
 import Default qualified
 import Environment qualified
-import LinkedList qualified
 import Service.EventModel (Chapter)
 import Service.EventModel qualified as EventModel
 import Service.EventStore.Postgres (PostgresEventStore)
@@ -37,7 +37,7 @@ inspectModel =
       let features =
             model
               |> EventModel.modelFeatures
-              |> LinkedList.map (\feature -> (EventModel.featureName feature, EventModel.featureChapters feature |> LinkedList.map chapterShape))
+              |> Collection.map (\feature -> (EventModel.featureName feature, EventModel.featureChapters feature |> Collection.map chapterShape))
       let expected =
             [("Counter flow", [("Manage counters",
               [ ("Create a counter", "state-change")
@@ -53,7 +53,7 @@ inspectModel =
 chapterShape :: Chapter -> (Text, [(Text, Text)])
 chapterShape chapter =
   ( EventModel.chapterName chapter
-  , EventModel.chapterSlices chapter |> LinkedList.map (\slice -> (EventModel.sliceName slice, EventModel.sliceKind slice))
+  , EventModel.chapterSlices chapter |> Collection.map (\slice -> (EventModel.sliceName slice, EventModel.sliceKind slice))
   )
 
 

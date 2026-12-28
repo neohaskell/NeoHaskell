@@ -266,6 +266,12 @@ nix develop --command hurl --test testbed/tests/integrations/typed-inbound.hurl
 
 `Testbed.EventModel.appEventModel` composes the testbed Features. `Testbed.Application.application` supplies the stores, Web settings, uploads and lifecycle worker. `Launcher` reads `TESTBED_HTTP_HOST` (default `"127.0.0.1"`) and `TESTBED_HTTP_PORT` (default `8080`) and starts the application with `Application.Launcher.run`. Assembly registers each command, query and handler from its Slice.
 
+The Counter example uses `Collection.map` on the linked lists of features, chapters and slices. Run the model check without a database to verify the names and order of all four slices.
+
+```sh
+NEO_COUNTER_RUNTIME=model nix develop --command cabal run --project-file=cabal.project.counter-runtime -O0 exe:counter-runtime
+```
+
 To exercise two applications built from the same starter `App.appEventModel`, start local PostgreSQL on port 5432 with the testbed role and database creation privileges. Run `nix develop .#ci --command python3 testbed/scripts/verify-event-model-runtime.py`. The check inspects the model, sends HTTP requests, verifies PostgreSQL replay after a restart and exercises the CLI with fresh in-memory storage.
 
 To start `exe:nhtestbed` directly on loopback with a custom port, run:
