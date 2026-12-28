@@ -51,6 +51,8 @@ def request(method, url, token=None, payload=None):
         with urlopen(Request(url, data=body, headers=headers, method=method), timeout=20) as response:
             return response.status, response.read().decode("utf-8", errors="replace")
     except HTTPError as error:
+        if error.code == 503 and url == f"{API}/queries/owned-protected-view":
+            assert error.headers.get("X-Query-Status") == "rebuilding", error.headers
         return error.code, error.read().decode("utf-8", errors="replace")
 
 
@@ -197,7 +199,7 @@ try:
             (GATE / "replay-release").write_text("release\n")
             (GATE / "query-release").write_text("release\n")
         status, body = pending.result(timeout=20)
-    assert status == 500, (status, body)
+    assert status == 503 and json.loads(body) == {"status": "rebuilding"}, (status, body)
     assert case_id not in body and MARKER not in body and "\\u00c1lvaro" not in body, body
     page, recovered = wait_owner(case_id, token)
     assert page["total"] == 1 and len(page["items"]) == 1, page

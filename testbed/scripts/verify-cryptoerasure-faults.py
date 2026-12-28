@@ -47,6 +47,8 @@ def request(method, url, token=None, payload=None):
         with urlopen(Request(url, data=body, headers=headers, method=method), timeout=4) as response:
             return response.status, response.read().decode("utf-8", errors="replace")
     except HTTPError as error:
+        if error.code == 503 and url == f"{API}/queries/owned-protected-view":
+            assert error.headers.get("X-Query-Status") == "failed", error.headers
         return error.code, error.read().decode("utf-8", errors="replace")
 
 
@@ -289,7 +291,11 @@ try:
     failure_status, failure_body = request(
         "GET", f"{API}/queries/owned-protected-view", token
     )
-    assert failure_status == 500, (failure_status, failure_body)
+    if replay_status == 503:
+        assert failure_status == 503, (failure_status, failure_body)
+        assert json.loads(failure_body) == {"status": "failed", "reason": "Event store replay failed"}, failure_body
+    else:
+        assert failure_status == 500, (failure_status, failure_body)
     assert case_id not in failure_body, failure_body
     assert all(marker not in failure_body for marker in MARKER_ENCODINGS), failure_body
     assert original_reference not in failure_body, failure_body

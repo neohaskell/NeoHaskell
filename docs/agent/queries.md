@@ -33,6 +33,8 @@ For a legacy application assembled directly with `Application`, `Application.wit
 
 Projection updates are asynchronous. A successful command response does not prove that its query row has caught up. Retry reads until the expected values appear when a test depends on the projection.
 
+If a query rebuild overlaps a read, the server can return HTTP 503 with `X-Query-Status: rebuilding` and `{"status":"rebuilding"}`. Retry the read after the rebuild. If the rebuild fails, the header value is `failed` and the JSON body includes `status` and `reason`.
+
 ## Choose which routes to publish
 
 By default a query publishes both `Index` and `Lookup`. `Index` lists visible rows at `GET /queries/{name}`. `Lookup` reads one visible row at `GET /queries/{name}/{id}`.

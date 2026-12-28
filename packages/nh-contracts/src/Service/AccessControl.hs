@@ -84,6 +84,9 @@ data QueryEndpointError
     AuthorizationError AccessError
   | -- | The query object is missing or is not visible to the caller.
     QueryNotFound
+  | QueryRebuilding
+  | -- | The projection failed to rebuild. The reason is safe to show to clients.
+    QueryFailed Text
   | -- | Storage/serialization failed (maps to 500)
     StorageError Text
   deriving (Generic, Eq, Show)

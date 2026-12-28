@@ -25,9 +25,12 @@ import Service.Application.Transports qualified as Transports
 import Service.AccessControl (AccessError (..))
 import Service.AccessControl qualified as AccessControl
 import Service.Auth (RequestContext (..), RequestOrigin (..))
+import Service.EventStore.Core (EventStore (..))
+import Service.EventStore.InMemory qualified as Events
 import Service.Query.Core qualified
 import Service.Query.Endpoint qualified as Endpoint
 import Service.Query.Pagination (QueryPageRequest (..), absoluteMaxLimit)
+import Service.Query.Registry qualified as Registry
 import Service.Query.Subscriber qualified as Subscriber
 import Service.QueryObjectStore.Core (Error (..), QueryObjectStore (..))
 import Service.QueryObjectStore.InMemory qualified as InMemoryStore
@@ -41,6 +44,7 @@ import Test
 import Test.Auth.Jwt.Core qualified as JwtCore
 import Text qualified
 import ToText qualified
+import Tuple qualified
 import Uuid qualified
 import Var qualified
 
@@ -152,6 +156,37 @@ spec = do
       rebuildingStatus |> shouldBe HTTPStatus.status503
       failedStatus |> shouldBe HTTPStatus.status503
       readyStatus |> shouldBe HTTPStatus.status200
+
+  describe "query readiness" do
+    it "reports the named query status and returns data only when ready" \_ -> do
+      events <- Events.new |> Task.mapError toText
+      let exercise = do
+            subscriber <- Subscriber.new events Registry.empty
+            let readiness = Subscriber.readinessOfQuery subscriber "UserOrders" |> Task.mapError AccessControl.StorageError
+            store <- InMemoryStore.new @WebQueryByIdFixture |> Task.mapError toText
+            let handler = Transports.guardQueryEndpoint readiness (Endpoint.createQueryEndpoint store)
+            let endpoints = (webEndpoints "UserOrders" (Endpoint.createQueryByIdEndpoint store))
+                  { Transport.queryEndpoints = Map.fromArray [("UserOrders", handler)] }
+            let request = Wai.defaultRequest { Wai.pathInfo = ["queries", "user-orders"] }
+            let fetch state = do
+                  subscriber.queryReadiness |> ConcurrentVar.modify (Map.set "UserOrders" state)
+                  runWebRequest endpoints request
+            subscriber.queryReadiness |> ConcurrentVar.modify (Map.set "OtherQuery" Subscriber.Rebuilding)
+            rebuilding <- fetch Subscriber.Rebuilding
+            rebuilding.simpleStatus |> shouldBe HTTPStatus.status503
+            queryStatus rebuilding |> shouldBe (Just "rebuilding")
+            responseBodyText rebuilding |> shouldBe "{\"status\":\"rebuilding\"}"
+            failed <- fetch (Subscriber.Failed "Replay \"failed\"")
+            failed.simpleStatus |> shouldBe HTTPStatus.status503
+            queryStatus failed |> shouldBe (Just "failed")
+            Json.decodeText @Json.Value (responseBodyText failed)
+              |> shouldBe (Ok (Json.object ["status" Json..= ("failed" :: Text), "reason" Json..= ("Replay \"failed\"" :: Text)]))
+            ready <- fetch Subscriber.Ready
+            ready.simpleStatus |> shouldBe HTTPStatus.status200
+            queryStatus ready |> shouldBe Nothing
+            Json.decodeText @Json.Value (responseBodyText ready)
+              |> shouldBe (Json.decodeText "{\"items\":[],\"total\":0,\"hasMore\":false,\"effectiveLimit\":100}")
+      exercise |> Task.finally events.close
 
   describe "Web request origin" do
     it "defaults to no trusted proxies and parses only exact IP literals" \_ -> do
@@ -393,8 +428,11 @@ spec = do
             }
       let protectedHandler userClaims queryId = Endpoint.createQueryByIdEndpoint @ProtectedQuery protectedSpy userClaims queryId
       let protectedRequest = queryByIdRequest "GET" "ProtectedQuery" "00000000-0000-0000-0000-000000000001"
-      unauthorized <- runWebRequest (webEndpoints "ProtectedQuery" protectedHandler) protectedRequest
+      let failed = Task.yield (Just (Subscriber.Failed "Query updater failed"))
+      let guarded = Transports.guardQueryByIdEndpoint failed protectedHandler
+      unauthorized <- runWebRequest (webEndpoints "ProtectedQuery" guarded) protectedRequest
       HTTPStatus.statusCode unauthorized.simpleStatus |> shouldBe 401
+      queryStatus unauthorized |> shouldBe Nothing
       responseBodyText unauthorized |> shouldBe "Authentication required"
 
       forbiddenStore <- InMemoryStore.new @ForbiddenByIdQuery |> Task.mapError toText
@@ -406,8 +444,11 @@ spec = do
             }
       let forbiddenHandler userClaims queryId = Endpoint.createQueryByIdEndpoint @ForbiddenByIdQuery forbiddenSpy userClaims queryId
       let forbiddenRequest = queryByIdRequest "GET" "ForbiddenByIdQuery" "00000000-0000-0000-0000-000000000001"
-      forbidden <- runWebRequest (webEndpoints "ForbiddenByIdQuery" forbiddenHandler) forbiddenRequest
+      let rebuilding = Task.yield (Just Subscriber.Rebuilding)
+      let guardedForbidden = Transports.guardQueryByIdEndpoint rebuilding forbiddenHandler
+      forbidden <- runWebRequest (webEndpoints "ForbiddenByIdQuery" guardedForbidden) forbiddenRequest
       HTTPStatus.statusCode forbidden.simpleStatus |> shouldBe 403
+      queryStatus forbidden |> shouldBe Nothing
       responseBodyText forbidden |> shouldBe "Access denied"
       protectedIds <- protectedLookups |> ConcurrentVar.peek
       forbiddenIds <- forbiddenLookups |> ConcurrentVar.peek
@@ -467,8 +508,9 @@ spec = do
       let guardedHandler = Transports.guardQueryByIdEndpoint (ConcurrentVar.peek readiness) changesReadiness
       let request = queryByIdRequest "GET" "WebQueryByIdFixture" (Uuid.toText queryId)
       response <- runWebRequest (webEndpoints "WebQueryByIdFixture" guardedHandler) request
-      response.simpleStatus |> shouldBe HTTPStatus.status500
-      responseBodyText response |> shouldBe "Internal server error"
+      response.simpleStatus |> shouldBe HTTPStatus.status503
+      queryStatus response |> shouldBe (Just "rebuilding")
+      responseBodyText response |> shouldBe "{\"status\":\"rebuilding\"}"
 
   describe "HTTP Transport Authorization" do
     describe "401 Unauthorized responses" do
@@ -657,6 +699,11 @@ runWebRequest endpoints request =
     (WaiTest.srequest (WaiTest.SRequest request ""))
     (webApplication endpoints)
     |> Task.fromIO
+
+
+queryStatus :: WaiTest.SResponse -> Maybe ByteString
+queryStatus response =
+  response.simpleHeaders |> LinkedList.find (\(name, _) -> name == "X-Query-Status") |> fmap Tuple.second
 
 
 responseBodyText :: WaiTest.SResponse -> Text

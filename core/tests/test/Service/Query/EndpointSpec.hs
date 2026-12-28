@@ -421,4 +421,6 @@ endpointErrorToText :: QueryEndpointError -> Text
 endpointErrorToText err = case err of
   AccessControl.AuthorizationError authErr -> ToText.toText authErr
   AccessControl.QueryNotFound -> "Query object not found"
+  AccessControl.QueryRebuilding -> "Query rebuilding"
+  AccessControl.QueryFailed reason -> reason
   AccessControl.StorageError msg -> msg

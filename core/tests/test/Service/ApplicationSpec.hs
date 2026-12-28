@@ -78,9 +78,18 @@ spec = do
         let guarded = Transports.guardQueryEndpoint readReadiness handler
         let pageRequest = QueryPageRequest {limit = 1, offset = 0}
         result <- guarded Nothing Nothing pageRequest |> Task.asResult
-        result |> shouldBe (Err (AccessControl.StorageError "Query projection unavailable"))
+        result |> shouldBe (Err AccessControl.QueryRebuilding)
         freshResult <- guarded Nothing Nothing pageRequest |> Task.asResult
         freshResult |> shouldBe (Ok completePage)
+
+      it "preserves the failure reason when replay fails during a read" \_ -> do
+        readiness <- ConcurrentVar.containing (Just Subscriber.Rebuilding)
+        let handler _ _ _ = do
+              readiness |> ConcurrentVar.modify (\_ -> Just (Subscriber.Failed "Query updater failed"))
+              Task.yield "stale"
+        let guarded = Transports.guardQueryEndpoint (ConcurrentVar.peek readiness) handler
+        result <- guarded Nothing Nothing QueryPageRequest {limit = 1, offset = 0} |> Task.asResult
+        result |> shouldBe (Err (AccessControl.QueryFailed "Query updater failed"))
 
       it "preserves an authorization error when readiness cannot be read" \_ -> do
         let unavailable = Task.throw (AccessControl.StorageError "Query readiness unavailable")

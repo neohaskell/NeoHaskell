@@ -53,6 +53,7 @@ type DispatchHandler = Maybe EventMetadata -> EndpointHandler
 -- - AuthorizationError Unauthenticated -> 401
 -- - AuthorizationError Forbidden -> 403
 -- - AuthorizationError InsufficientPermissions -> 403
+-- - QueryRebuilding or QueryFailed -> 503
 -- - StorageError -> 500
 --
 -- Used for GET /queries/{query-name} endpoints.
