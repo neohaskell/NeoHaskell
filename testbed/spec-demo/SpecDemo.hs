@@ -8,6 +8,7 @@ import Array qualified
 import AsyncTask qualified
 import Auth.Config qualified as AuthConfig
 import Auth.SecretStore.InMemory qualified as InMemorySecretStore
+import Config qualified
 import Data.Dynamic qualified as Dynamic
 import Integration qualified
 import Map qualified
@@ -20,6 +21,7 @@ import Service.Integration qualified as ServiceIntegration
 import Service.Integration.Adapter (Integration (..))
 import Service.Integration.Selection (Selection (..))
 import Service.Integration.DispatchRegistry qualified as DispatchRegistry
+import System.Environment qualified as GhcEnvironment
 import Task qualified
 import Test
 import Test.Hspec qualified as Hspec
@@ -35,7 +37,7 @@ import Testbed.Cart.Feature (cartFlow)
 import Testbed.Cart.Integrations.ReserveStockOnItemAdded (ReserveStockOnItemAdded)
 import Testbed.Cart.Queries.CartSummary (CartSummary (..))
 import Testbed.Cart.Queries.RuleProjection (RuleProjection (..), projectionId)
-import Testbed.Config (TestbedConfig)
+import Testbed.Config (TestbedConfig, configuredPort, readPort)
 import Testbed.EventModel (appEventModel)
 import Testbed.Integrations.TypedInboundExample (TypedInboundExample)
 import Testbed.Stock.Commands.InitializeStockInternal (InitializeStockInternal)
@@ -111,6 +113,21 @@ spec = do
       let generators = RuleRunner.emptyGenerators
             |> RuleRunner.withGenerator @Int (QuickCheck.choose (1, 100)) toText
       RuleRunner.specFor generators 583 3 model
+
+  describe "Config.getSafe" do
+    it "reads the configured port only after the application loads it" \_ -> do
+      let app = RuntimeApplication.new
+            |> RuntimeApplication.withConfig @TestbedConfig
+            |> RuntimeApplication.withEventStore @() (\_ -> Application.inMemory)
+      before <- configuredPort |> Task.asResult
+      before |> shouldBe (Err Config.NotInitialized)
+      RuntimeApplication.run app
+        |> Task.runResult
+        |> GhcEnvironment.withArgs []
+        |> Task.fromIOResult
+      expectedPort <- readPort "HTTP_PORT" 8080
+      port <- configuredPort |> Task.asResult
+      port |> shouldBe (Ok expectedPort)
 
   describe "source-local Event Model" do
     it "retains generated cart and stock IDs across given, when and therefore" \_ -> do

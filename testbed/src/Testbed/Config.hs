@@ -14,6 +14,7 @@
 module Testbed.Config (
   TestbedConfig (..),
   HasTestbedConfig,
+  configuredPort,
   readHost,
   readPort,
 ) where
@@ -110,3 +111,8 @@ defineConfig
       |> Config.envVar "S3_SECRET_ACCESS_KEY"
       |> Config.secret
   ]
+
+
+-- | Read the configured HTTP port even when the caller can run before startup.
+configuredPort :: Task Config.AccessError Int
+configuredPort = Config.getSafe @TestbedConfig |> Task.map (.httpPort)

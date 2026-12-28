@@ -10,6 +10,10 @@ Startup loads `.env` before parsing configuration. Values take precedence in thi
 
 Use `secret` for credential fields so their display is redacted. Secret marking does not choose persistent credential storage. OAuth2 tokens belong in a [SecretStore](advanced-oauth2.md).
 
+After startup loads the registered type, `Config.get @StarterConfig` reads it synchronously. An early read or a different type causes a panic. For code that can run before startup, use `Config.getSafe @StarterConfig |> Task.asResult`. Handle `Err Config.NotInitialized`, `Err (Config.TypeMismatch expected actual)`, or `Ok config`.
+
+An integration that requires `?config` needs a local binding. Enable `ImplicitParams` and use `let ?config = config` with the loaded record or a test fixture. The record must provide the fields the integration requires.
+
 ## Factories and registration order
 
 Import `Application (Application)`, `Application qualified`, `Service.EventModel.Authoring` and `Transport.Web qualified as Web`. This example also imports the Counter Feature and `StarterConfig` with its fields.

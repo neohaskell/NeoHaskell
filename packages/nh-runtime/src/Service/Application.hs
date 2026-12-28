@@ -293,10 +293,9 @@ new =
 -- main = Application.run app
 -- @
 --
--- After 'run', the config is accessible via:
---
--- * Implicit parameter: @?config@ (with @HasAppConfig@ constraint)
--- * Explicit accessor: @Config.get \@AppConfig@
+-- Once 'run' loads the config, read it with @Config.get \@AppConfig@
+-- or @Config.getSafe \@AppConfig@. For an integration that requires
+-- @HasAppConfig@, bind @let ?config = Config.get \@AppConfig@ at the call site.
 withConfig ::
   forall config.
   (HasParser config, Typeable config) =>

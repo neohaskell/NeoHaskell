@@ -116,8 +116,10 @@ recipient email = Recipient (Address { name = Nothing, email })
 
 -- | Send a transactional email with a single sender and a single recipient.
 --
--- Reads the API key from the user's project config via the implicit
--- ?config parameter.
+-- Enable @ImplicitParams@ and supply @?config@ with a record that has
+-- @brevoApiKey :: Redacted Text@. After startup, bind
+-- @let ?config = Config.get \@AppConfig@ in the block that calls @Brevo.send@.
+-- In tests, bind a record with a dummy credential instead.
 send ::
   forall command config.
   ( ?config :: config
