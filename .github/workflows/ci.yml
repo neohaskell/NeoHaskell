@@ -28,14 +28,15 @@ jobs:
       pull-requests: read
     outputs:
       filters: ${{ steps.paths.outputs.changes }}
+      shared: ${{ steps.share.outputs.shared }}
       adr-index: ${{ steps.paths.outputs.adr-index }}
       agent-tools: ${{ steps.paths.outputs.agent-tools }}
       dialect: ${{ steps.select.outputs.rehearse == 'true' || steps.paths.outputs.dialect == 'true' }}
-      framework: ${{ steps.select.outputs.rehearse == 'true' || steps.scope.outputs.mode != 'none' || steps.paths.outputs.framework == 'true' }}
+      framework: &select-framework ${{ steps.select.outputs.rehearse == 'true' || steps.scope.outputs.mode != 'none' || steps.paths.outputs.framework == 'true' }}
       cabal-input: ${{ steps.scope.outputs.cabal-input }}
       framework-mode: ${{ steps.scope.outputs.mode }}
       full-framework: ${{ steps.select.outputs.full == 'true' || steps.scope.outputs.mode != 'affected' }}
-      package: ${{ steps.select.outputs.rehearse == 'true' || (steps.select.outputs.full == 'true' && (steps.paths.outputs.package == 'true' || steps.scope.outputs.cabal-input == 'package')) }}
+      package: &select-package ${{ steps.select.outputs.rehearse == 'true' || (steps.select.outputs.full == 'true' && (steps.paths.outputs.package == 'true' || steps.scope.outputs.cabal-input == 'package')) }}
       consumer: ${{ steps.select.outputs.rehearse == 'true' || steps.paths.outputs.consumer == 'true' || steps.scope.outputs.cabal-input == 'package' }}
       publish-cache: ${{ steps.select.outputs.publish == 'true' && (steps.scope.outputs.cabal-input != 'none' || steps.paths.outputs.framework == 'true' || steps.paths.outputs.package == 'true') }}
       trusted-queue: ${{ steps.select.outputs.publish }}
@@ -75,6 +76,16 @@ jobs:
           rehearse=false
           if [[ "$REHEARSAL_PR" == true && "$CI_IMPLEMENTATION" == true ]]; then rehearse=true; fi
           printf 'full=%s\npublish=%s\nevidence=%s\nrehearse=%s\n' "$FULL" "$TRUSTED_QUEUE" "$evidence" "$rehearse" >> "$GITHUB_OUTPUT"
+      - name: Select shared nhcore for two trusted consumers
+        id: share
+        env:
+          TRUSTED_QUEUE: ${{ steps.select.outputs.publish }}
+          FRAMEWORK: *select-framework
+          PACKAGE: *select-package
+        run: |
+          shared=false
+          if [[ "$TRUSTED_QUEUE:$FRAMEWORK:$PACKAGE" == true:true:true ]]; then shared=true; fi
+          echo "shared=$shared" >> "$GITHUB_OUTPUT"
 
   secrets:
     runs-on: ubuntu-latest
@@ -175,9 +186,52 @@ jobs:
       - run: sh infra/cicd/lint-dialect.sh
       - run: python3 -B .hlint/tests.py
 
-  framework:
+  shared:
     needs: changes
-    if: needs.changes.outputs.framework == 'true'
+    if: &share needs.changes.outputs.shared == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.prepare.outputs.digest }}
+    steps:
+      - *checkout
+      - &nix
+        uses: DeterminateSystems/determinate-nix-action@dc616ff0f765e3d16f5719801515cdfbddd37cd2 # v3.24.4
+        with:
+          extra-conf: |
+            accept-flake-config = true
+            http2 = false
+            extra-substituters = https://neohaskell.cachix.org?priority=30
+            extra-trusted-public-keys = neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
+      - name: Prepare the shared nhcore closure
+        id: prepare
+        run: |
+          stage="$RUNNER_TEMP/shared"
+          mkdir "$stage"
+          python3 infra/cicd/nix_outputs.py x86_64-linux --prepare > "$stage/outputs.json"
+          cd "$stage"
+          jq -c '.outputs[] | {attr, cached, narSize, narHash}' outputs.json
+          mapfile -t misses < <(jq -r '.outputs[] | select(.cached == false) | .outPath' outputs.json)
+          if (( ${#misses[@]} )); then
+            nix-store --export "${misses[@]}" | zstd -T0 -q > outputs.zst
+          fi
+          wc -c outputs.*
+          echo "digest=$(sha256sum outputs.* | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        id: upload
+        with:
+          name: shared-nhcore-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/shared/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  framework:
+    needs: [changes, shared]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.framework == 'true' &&
+      (needs.shared.result == 'success' || (needs.changes.outputs.shared == 'false' && needs.shared.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -204,14 +258,7 @@ jobs:
           --health-retries 15
     steps:
       - *checkout-history
-      - &nix
-        uses: DeterminateSystems/determinate-nix-action@dc616ff0f765e3d16f5719801515cdfbddd37cd2 # v3.24.4
-        with:
-          extra-conf: |
-            accept-flake-config = true
-            http2 = false
-            extra-substituters = https://neohaskell.cachix.org?priority=30
-            extra-trusted-public-keys = neohaskell.cachix.org-1:mo2cLaGbwqbrxs9xhqKK8jeNsn3osi7t6XoAmxSZssc=
+      - *nix
       - name: Check the locked compiler and Cabal on cache.nixos.org
         if: contains(fromJSON(needs.changes.outputs.filters), 'nix-lock')
         run: |
@@ -233,6 +280,23 @@ jobs:
         with:
           name: neohaskell
           skipPush: true
+      - &download-shared
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: *share
+        with:
+          artifact-ids: ${{ needs.shared.outputs.artifact }}
+          digest-mismatch: error
+          path: ${{ runner.temp }}/shared
+      - &restore-shared
+        name: Restore shared nhcore before the build
+        if: *share
+        env:
+          SHARED_DIGEST: ${{ needs.shared.outputs.digest }}
+        run: |
+          stage="$RUNNER_TEMP/shared"
+          digest=$(cd "$stage" && sha256sum outputs.* | sha256sum | cut -d' ' -f1)
+          test "$digest" = "$SHARED_DIGEST"
+          python3 infra/cicd/nix_outputs.py x86_64-linux --restore "$stage"
       - name: Build and test affected derivations
         id: affected
         if: needs.changes.outputs.full-framework != 'true'
@@ -441,8 +505,10 @@ jobs:
         run: nix develop .#neo --no-update-lock-file --command cargo clippy --manifest-path neo/Cargo.toml --locked
 
   package:
-    needs: changes
-    if: needs.changes.outputs.package == 'true'
+    needs: [changes, shared]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.package == 'true' &&
+      (needs.shared.result == 'success' || (needs.changes.outputs.shared == 'false' && needs.shared.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -452,6 +518,8 @@ jobs:
           persist-credentials: false
       - *nix
       - *cachix
+      - *download-shared
+      - *restore-shared
       - name: Build and verify the Nix CLI package
         run: |
           nix build .#neo --no-update-lock-file --out-link "$RUNNER_TEMP/neo" --print-build-logs
@@ -601,7 +669,7 @@ jobs:
   verify:
     name: Verify selected jobs
     if: always()
-    needs: [changes, secrets, release-fragments, dialect, framework, rust, package, ide, installer, adr-index, agent-tools]
+    needs: [changes, secrets, release-fragments, dialect, shared, framework, rust, package, ide, installer, adr-index, agent-tools]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -640,6 +708,7 @@ jobs:
                 . as $job | $out[$job] == (($rehearsal or
                   (($queue or $full == "true") and
                    (($job == "package" and $cabal) or ($paths | index($job) != null)))) | tostring))
+            and (.shared == (($queue and .framework == "true" and .package == "true") | tostring))
             and (.consumer == (($rehearsal or $cabal or ($paths | index("consumer") != null)) | tostring))
             and (.["publish-cache"] == (($queue and
               (.["cabal-input"] != "none" or ($paths | any(. == "framework" or . == "package")))) | tostring))
