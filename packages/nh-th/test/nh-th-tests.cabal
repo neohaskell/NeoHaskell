@@ -57,13 +57,16 @@ test-suite nh-th-test
   other-modules:
     Parity.CommandSpec
     Parity.ConfigSpec
+    Parity.RedactedConfigSpec
     Parity.QuerySpec
     Parity.QueryTypeAliasSpec
   build-depends:
     base,
     hspec,
     nh-contracts,
+    nh-contracts-test-kit,
     nh-foundations,
     nh-schema,
     nh-th,
-    nh-transport-web
+    nh-transport-web,
+    opt-env-conf

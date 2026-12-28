@@ -18,7 +18,7 @@ import Appendable ((++))
 import Basics
 import Char (Char)
 import Maybe (Maybe (..))
-import Text (Text)
+import Redacted qualified
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as AesonKey
 
@@ -26,6 +26,7 @@ import Data.Char qualified as GhcChar
 import Data.Default (Default)
 import Data.Default qualified as GhcDefault
 import Data.Maybe qualified as GhcMaybe
+import Data.Text (Text)
 import Data.Text qualified as Text
 import LinkedList qualified
 import GHC.Err qualified as GhcErr
@@ -134,8 +135,7 @@ fieldToVarBangType fd = do
 -- @
 generateShowInstance :: TH.Name -> [FieldDef] -> TH.Q TH.Dec
 generateShowInstance configName fields = do
-  -- Create a variable for the config parameter
-  configVar <- TH.newName "config"
+  configVar <- TH.newName "_config"
 
   -- Build the show body
   showBody <- buildShowBody configName configVar fields
@@ -219,18 +219,16 @@ hasNestedModifier mods =
     _ -> False
 
 
--- | Check if a TH type is Text or String.
---
--- These types need the 'str' reader (IsString-based) instead of 'auto' (Read-based)
--- because Read for strings expects quoted values like @"hello"@, but environment
--- variables contain raw unquoted strings.
-isTextLikeType :: TH.Type -> Bool
-isTextLikeType thType =
-  case thType of
-    TH.ConT name -> do
-      let nameStr = TH.nameBase name
-      nameStr == "Text" || nameStr == "String"
-    _ -> False
+fieldReader :: TH.Type -> TH.Q TH.Exp
+fieldReader fieldType =
+  case fieldType of
+    TH.AppT (TH.ConT wrapper) (TH.ConT inner)
+      | wrapper == ''Redacted.Redacted && inner == ''Text ->
+          [|OptEnvConf.reader (fmap Redacted.wrap OptEnvConf.str)|]
+    TH.ConT name
+      | TH.nameBase name == "Text" || TH.nameBase name == "String" ->
+          [|OptEnvConf.reader OptEnvConf.str|]
+    _ -> [|OptEnvConf.reader OptEnvConf.auto|]
 
 
 -- | Find the ModEnvPrefix value if present.
@@ -389,8 +387,7 @@ fieldToParseExp objVar fd = do
 -- Secret fields output "<REDACTED>" instead of the actual value.
 generateToJsonInstance :: TH.Name -> [FieldDef] -> TH.Q TH.Dec
 generateToJsonInstance configName fields = do
-  -- Create parameter for the config value
-  configVar <- TH.newName "config"
+  configVar <- TH.newName "_config"
 
   -- Build the encoding body
   encodeBody <- buildToJsonBody configVar fields
@@ -493,11 +490,7 @@ fieldToSettingExp fd = do
 
     else do
       builders <- fieldModifiersToBuilders fd
-      -- Use 'str' reader for Text/String types (IsString-based, accepts raw values)
-      -- Use 'auto' reader for everything else (Read-based, expects Haskell syntax)
-      readerExp <- if isTextLikeType fd.fieldType
-        then [|OptEnvConf.reader OptEnvConf.str|]
-        else [|OptEnvConf.reader OptEnvConf.auto|]
+      readerExp <- fieldReader fd.fieldType
       let allBuilders = builders ++ [readerExp]
       let builderListExp = TH.ListE allBuilders
       return (TH.AppE (TH.VarE 'OptEnvConf.setting) builderListExp)
